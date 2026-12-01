@@ -14,6 +14,7 @@
 #include "engine/graphics/DebugDraw.h"
 #include "engine/rail/SplineRail.h"
 #include "engine/utils/Easing.h"
+#include "engine/utils/Level/LevelEditor.h"
 #include "engine/utils/Level/RailEditor.h"
 #include "game/camera/PlayCameraController.h"
 #include "game/editor/SceneEditContext.h"
@@ -153,6 +154,8 @@ bool WorldFlip::Load(){
         sw.hitRadius = entry.value("hitRadius", sw.hitRadius);
         sw.linkRail = entry.value("linkRail", -1);
         sw.backRail = entry.value("backRail", -1);
+        for ( const auto& rail : entry.value("summonRails", nlohmann::json::array()) ) { sw.summonRails.push_back(rail.get<int>()); }
+        for ( const auto& rail : entry.value("hideRails", nlohmann::json::array()) ) { sw.hideRails.push_back(rail.get<int>()); }
         MakeSwitchObject(sw);
         switches_.push_back(std::move(sw));
     }
@@ -183,6 +186,8 @@ nlohmann::json WorldFlip::SaveData() const{
             { "hitRadius", sw.hitRadius },
             { "linkRail", sw.linkRail },
             { "backRail", sw.backRail },
+            { "summonRails", sw.summonRails },
+            { "hideRails", sw.hideRails },
         });
     }
     root["switches"] = list;
@@ -227,12 +232,73 @@ void WorldFlip::ResetToFront(){
     if ( context_.camCtrl ) { context_.camCtrl->SetFlip(0.0f, 1.0f, false); }
 }
 
+void WorldFlip::ResetSummons(){
+    for ( Switch& sw : switches_ ) { sw.summoned = false; }
+    ApplyGates(true);
+}
+
+// 出す道・隠す道を、今の状態どおりにレールへ。レールは作り直されると出し入れの印が消えるので、毎フレーム渡す。
+//   隠す道は、プレイヤーが乗っている間は隠さない（足元が消えて落ちないように。降りたら隠す）
+void WorldFlip::ApplyGates(bool instant){
+    if ( !context_.railField ) { return; }
+    const int riding = ( context_.player && context_.player->IsGrounded() ) ? context_.player->GetCurrentRail() : -1;
+    for ( const Switch& sw : switches_ ) {
+        for ( int rail : sw.summonRails ) { context_.railField->SetRailGate(rail, sw.summoned, instant); }
+        for ( int rail : sw.hideRails ) {
+            const bool hide = sw.summoned && back_ && rail != riding;
+            context_.railField->SetRailGate(rail, !hide, instant);
+        }
+    }
+}
+
+// レールの番号が変わった：番号を付け替える。消えたレール・形が変わったレールに載っていたスイッチとポイントは、
+//   今の場所（pos）から載せ直す（UpdateSwitchAnchors / UpdatePointAnchors が次のフレームに一番近いレールを探す）
+void WorldFlip::ApplyRailRemap(const std::vector<int>& oldToNew, const std::vector<int>& reshaped){
+    auto mapped = [&](int rail) -> int {
+        if ( rail < 0 || rail >= ( int ) oldToNew.size() ) { return rail; }
+        return oldToNew[rail];
+    };
+    auto moved = [&](int rail) -> bool {
+        return std::find(reshaped.begin(), reshaped.end(), rail) != reshaped.end() || mapped(rail) < 0;
+    };
+    auto remapList = [&](std::vector<int>& rails){
+        std::vector<int> next;
+        for ( int rail : rails ) {
+            const int to = mapped(rail);
+            if ( to >= 0 && std::find(next.begin(), next.end(), to) == next.end() ) { next.push_back(to); }
+        }
+        rails = next;
+    };
+    for ( Switch& sw : switches_ ) {
+        if ( sw.rail >= 0 && sw.rail < ( int ) oldToNew.size() ) { sw.rail = moved(sw.rail) ? -1 : mapped(sw.rail); }
+        sw.linkRail = mapped(sw.linkRail);
+        sw.backRail = mapped(sw.backRail);
+        remapList(sw.summonRails);
+        remapList(sw.hideRails);
+    }
+    for ( FlipPoint& point : points_ ) {
+        if ( point.rail >= 0 && point.rail < ( int ) oldToNew.size() ) { point.rail = moved(point.rail) ? -1 : mapped(point.rail); }
+        point.valid = false;
+    }
+    std::vector<int> sides;
+    for ( int rail = 0; rail < ( int ) railSides_.size(); ++rail ) {
+        const int to = mapped(rail);
+        if ( to < 0 ) { continue; }
+        if ( to >= ( int ) sides.size() ) { sides.resize(to + 1, ( int ) Side::Both); }
+        sides[to] = railSides_[rail];
+    }
+    railSides_ = sides;
+}
+
 void WorldFlip::BeginTurn(bool withHit, int switchIndex){
     back_ = !back_;
     lookFrom_ = look_;
     time_ = 0.0f;
     phase_ = withHit ? Phase::Hit : Phase::Turn;
-    if ( switchIndex >= 0 && switchIndex < ( int ) switches_.size() ) { switches_[switchIndex].spin = 1.0f; }
+    if ( switchIndex >= 0 && switchIndex < ( int ) switches_.size() ) {
+        switches_[switchIndex].spin = 1.0f;
+        if ( withHit ) { switches_[switchIndex].summoned = true; } // 出す道は、回り終わった所からせり上がる
+    }
     AudioManager::GetInstance()->PlayWave(withHit ? kHitSe : kFlipSe, false, withHit ? 0.8f : 0.6f);
     Time::GetInstance()->SetTimeScale(0.0f);
 }
@@ -248,6 +314,7 @@ void WorldFlip::FinishTurn(){
 bool WorldFlip::Update(bool debugCameraActive){
     const float dt = Time::GetInstance()->GetUnscaledDeltaTime();
     Player* player = context_.player;
+    ApplyGates(false);
 
     if ( phase_ == Phase::None ) {
         if ( cooldown_ > 0.0f ) { cooldown_ -= dt; }
@@ -313,10 +380,22 @@ void WorldFlip::UpdatePointAnchors(){
     if ( !context_.railField ) { return; }
     const auto& rails = context_.railField->GetRails();
     for ( FlipPoint& point : points_ ) {
+        if ( point.rail < 0 && point.hasPos ) {
+            // レールの番号が変わって外れた：前の場所に一番近いレールへ載せ直す（1.5m 以内）
+            float bestGap = 1.5f;
+            for ( int r = 0; r < ( int ) rails.size(); ++r ) {
+                if ( rails[r].Nodes().size() < 2 ) { continue; }
+                const float d = rails[r].GetClosestDistance(point.pos);
+                const Vector3 p = rails[r].GetPositionByDistance(d);
+                const float gap = std::sqrt(( p.x - point.pos.x ) * ( p.x - point.pos.x ) + ( p.y - point.pos.y ) * ( p.y - point.pos.y ) + ( p.z - point.pos.z ) * ( p.z - point.pos.z ));
+                if ( gap < bestGap ) { bestGap = gap; point.rail = r; point.dist = d; }
+            }
+        }
         point.valid = point.rail >= 0 && point.rail < ( int ) rails.size() && rails[point.rail].Nodes().size() >= 2;
         if ( !point.valid ) { continue; }
         point.dist = std::clamp(point.dist, 0.0f, rails[point.rail].GetLength());
         point.pos = rails[point.rail].GetPositionByDistance(point.dist);
+        point.hasPos = true;
     }
 }
 
@@ -577,9 +656,128 @@ void WorldFlip::FrameEditorCamera(Camera* camera, int switchIndex, bool back) co
 
 void WorldFlip::UpdateEditor(const SceneEditContext& context){
     panelOpen_ = context.editor && context.editor->IsPanelVisible(EditorManager::Panel_WorldFlip);
+    if ( context.editing ) { UpdatePointAnchors(); } // 番号が変わって外れたポイントを、編集中も載せ直す（パネルの一覧・保存に出る）
+    FollowMapSave(context);
     DrawEditorWindow(context);
+    UpdatePointDrag(context);
     UpdateGameViewTool(context);
     DrawGameViewLabels(context);
+}
+
+// マウスの近くの切り替えポイント（名札の所か、道の上の所）。ポイントを見せている時（パネルを開いた編集中）だけ
+int WorldFlip::PointNearMouse(const SceneEditContext& context, float maxPixels) const{
+    if ( !showDebug_ || !panelOpen_ || !context.editing || !context.gameView ) { return -1; }
+    int best = -1;
+    float bestDistance = maxPixels;
+    for ( int i = 0; i < ( int ) points_.size(); ++i ) {
+        const FlipPoint& point = points_[i];
+        if ( point.rail < 0 || !point.valid ) { continue; }
+        const float onRoad = context.ScreenDistanceToMouse({ point.pos.x, point.pos.y + 0.5f, point.pos.z });
+        const float onLabel = context.ScreenDistanceToMouse({ point.pos.x, point.pos.y + 3.3f, point.pos.z });
+        const float distance = ( std::min )( onRoad, onLabel );
+        if ( distance < bestDistance ) { bestDistance = distance; best = i; }
+    }
+    return best;
+}
+
+void WorldFlip::ErasePoint(int index){
+    if ( index < 0 || index >= ( int ) points_.size() ) { return; }
+    points_.erase(points_.begin() + index);
+    if ( selectedPoint_ == index ) { selectedPoint_ = -1; }
+    else if ( selectedPoint_ > index ) { --selectedPoint_; }
+    draggingPoint_ = -1;
+}
+
+// Game View：ポイントをつかんでドラッグ＝マウスの下の道へ動かす（別の道にも移せる）。選んで Delete＝消す。
+//   ポイントの上にマウスがある間・動かしている間は、クリックをレール編集へ渡さない
+void WorldFlip::UpdatePointDrag(const SceneEditContext& context){
+#ifdef USE_IMGUI
+    if ( !panelOpen_ || !showDebug_ || tool_ != Tool::None || !context.editing || !context.gameView || !context.rails ) {
+        draggingPoint_ = -1;
+        return;
+    }
+    if ( draggingPoint_ >= 0 && draggingPoint_ < ( int ) points_.size() ) {
+        context.editor->SetExternalDragActive(true);
+        if ( !ImGui::IsMouseDown(ImGuiMouseButton_Left) ) { draggingPoint_ = -1; return; }
+        SceneEditContext::RailPick pick;
+        if ( context.PickRailPoint(0.0f, 60.0f, -1, 0.0f, pick) ) {
+            FlipPoint& point = points_[draggingPoint_];
+            point.rail = pick.rail;
+            point.dist = pick.dist;
+            point.pos = context.Rails()[pick.rail].GetPositionByDistance(pick.dist);
+            point.valid = true;
+            point.hasPos = true;
+        }
+        return;
+    }
+    draggingPoint_ = -1;
+    const auto& view = context.View();
+    if ( !view.hovered || view.gizmoActive ) { return; }
+    if ( selectedPoint_ >= 0 && ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !ImGui::GetIO().WantTextInput ) {
+        ErasePoint(selectedPoint_);
+        return;
+    }
+    const int hover = PointNearMouse(context, 28.0f);
+    if ( hover < 0 ) { return; }
+    context.editor->SetExternalDragActive(true);
+    ImGui::SetTooltip("切り替えポイント %d：ドラッグで動かす / 右クリックで消す（選んで Delete でも消せる）", hover);
+    if ( ImGui::IsMouseClicked(ImGuiMouseButton_Left) ) {
+        selectedPoint_ = hover;
+        draggingPoint_ = hover;
+    }
+#else
+    ( void ) context;
+#endif
+}
+
+// マップの保存についていく（反転のデータは別のファイル。パネルの「保存」を押さないと、
+//   レールの番号の付け替えや置いた物が消えていた）。マップを保存したら一緒に保存し、
+//   未保存の変更がある間はマップも未保存にする（[未保存] の印・自動保存・Ctrl+S に乗る）
+void WorldFlip::FollowMapSave(const SceneEditContext& context){
+    if ( !context.levelEditor ) { return; }
+    const bool dirty = savedJson_ != SaveData().dump();
+    const int saveVersion = context.levelEditor->GetSaveVersion();
+    if ( seenMapSave_ < 0 ) { seenMapSave_ = saveVersion; }
+    if ( saveVersion != seenMapSave_ ) {
+        seenMapSave_ = saveVersion;
+        if ( dirty ) { Save(); return; }
+    }
+    if ( !dirty ) { markedMapDirty_ = false; return; }
+    if ( !markedMapDirty_ ) {
+        context.levelEditor->MarkDirty();
+        markedMapDirty_ = true;
+    }
+}
+
+// パネル：道の番号の一覧（× で外す・「選んでいる路線を足す」）
+void WorldFlip::DrawRailList(const char* title, std::vector<int>& rails, int pickRail, const char* help){
+#ifdef USE_IMGUI
+    ImGui::PushID(title);
+    ImGui::TextUnformatted(title);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("%s", help); }
+    int removeAt = -1;
+    for ( int i = 0; i < ( int ) rails.size(); ++i ) {
+        ImGui::PushID(i);
+        if ( i > 0 ) { ImGui::SameLine(); }
+        char label[32];
+        snprintf(label, sizeof(label), "路線 %d ×", rails[i]);
+        if ( ImGui::SmallButton(label) ) { removeAt = i; }
+        ImGui::PopID();
+    }
+    if ( rails.empty() ) { ImGui::TextDisabled("（なし）"); }
+    if ( removeAt >= 0 ) { rails.erase(rails.begin() + removeAt); }
+    const bool canAdd = pickRail >= 0 && std::find(rails.begin(), rails.end(), pickRail) == rails.end();
+    if ( !canAdd ) { ImGui::BeginDisabled(); }
+    char addLabel[64];
+    snprintf(addLabel, sizeof(addLabel), "選んでいる路線（%d）を足す", pickRail);
+    if ( ImGui::SmallButton(addLabel) ) { rails.push_back(pickRail); }
+    if ( !canAdd ) { ImGui::EndDisabled(); }
+    ImGui::PopID();
+#else
+    ( void ) title; ( void ) rails; ( void ) pickRail; ( void ) help;
+#endif
 }
 
 // Game View の道をクリック：スイッチを置く・レールの向きを塗る。選んでいる間はクリックをレール編集へ渡さない（右クリック・Esc でやめる）
@@ -753,8 +951,13 @@ void WorldFlip::DrawEditorWindow(const SceneEditContext& context){
         const FlipPoint& point = points_[i];
         char label[96];
         snprintf(label, sizeof(label), "%d：%s　レール%d %.1fm##pt%d", i, kPointModes[point.mode], point.rail, point.dist, i);
+        ImGui::PushID(i);
+        if ( ImGui::SmallButton("×") ) { ErasePoint(i); ImGui::PopID(); break; }
+        ImGui::SameLine();
+        ImGui::PopID();
         if ( ImGui::Selectable(label, selectedPoint_ == i) ) { selectedPoint_ = i; }
     }
+    if ( !points_.empty() ) { ImGui::TextDisabled("Game View：ポイントをドラッグで動かす / 右クリックか Delete で消す"); }
     if ( points_.empty() ) { ImGui::TextDisabled("まだありません（上の「切り替えポイント」を押して道をクリック）"); }
     if ( selectedPoint_ >= 0 && selectedPoint_ < ( int ) points_.size() ) {
         FlipPoint& point = points_[selectedPoint_];
@@ -825,6 +1028,21 @@ void WorldFlip::DrawEditorWindow(const SceneEditContext& context){
         if ( !canBuild ) { ImGui::EndDisabled(); }
         ImGui::TextDisabled("まっすぐ延びる道（変えない）と、その先の横の道（裏から見る）");
         if ( exists ) { ImGui::TextColored(kOk, "延びる道：レール%d　裏の道：レール%d", sw.linkRail, sw.backRail); }
+
+        // 卵を当てた時に出す道・隠す道
+        ImGui::SeparatorText("卵を当てた時に出す道・隠す道");
+        const int pickRail = context.railEditor ? context.railEditor->GetCurrentRailIndex() : -1;
+        DrawRailList("出す道", sw.summonRails, pickRail,
+            "プレイ中、この時計に卵を当てるまでは見えず、通れない道。\n当てると、カメラが回り終わった所で下からせり上がって現れる（そのプレイの間は出たまま）。");
+        DrawRailList("隠す道", sw.hideRails, pickRail,
+            "時計に卵を当てた後、裏から見ている間は沈んで見えなくなり、通れない道。\n表から見るカメラに戻ると、また現れる。乗っている間は隠さない。");
+        if ( exists ) {
+            const bool same = sw.summonRails.size() == 2 && sw.summonRails[0] == sw.linkRail && sw.summonRails[1] == sw.backRail;
+            if ( same ) { ImGui::BeginDisabled(); }
+            if ( ImGui::SmallButton("つなぐ道を「出す道」にする") ) { sw.summonRails = { sw.linkRail, sw.backRail }; }
+            if ( same ) { ImGui::EndDisabled(); }
+        }
+        ImGui::TextDisabled("編集中はどちらも見えています（プレイ中だけ出し入れする）");
     }
 
     ImGui::SeparatorText("ためす");

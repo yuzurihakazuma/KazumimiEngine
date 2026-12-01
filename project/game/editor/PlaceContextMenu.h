@@ -1,4 +1,6 @@
 #pragma once
+#include "engine/math/struct.h"
+
 struct SceneEditContext;
 
 // =====================================================================
@@ -31,6 +33,9 @@ private:
     int   enemyIndex_ = -1;
     int   blockIndex_ = -1;
     int   coinIndex_  = -1;
+    int   flipPoint_  = -1;                      // 近くにあった切り替えポイント（WorldFlip の番号）
+    int   jointIndex_ = -1;                      // 近くにあった道のつなぎ目の部品（SceneEditContext::roadJoints の番号）
+    KazumimiEngine::Vector3 jointPos_ {};        //   その場所（メニューを開いている間に道が作り直されても、この場所で消す）
 
     bool  testPlayRequested_ = false;
     int   testPlayRail_ = -1;

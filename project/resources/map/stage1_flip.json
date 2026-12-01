@@ -1,47 +1,41 @@
 {
-  "railSides": [],
-  "hitStop": 0.25,
-  "flipTime": 0.9,
-  "cooldown": 1.2,
-  "radiusGrow": 0.3,
-  "occludeGap": 1.0,
-  "switches": [
-    {
-      "rail": 2,
-      "dist": 8.726,
-      "height": 2.31,
-      "pos": [
-        17.0,
-        4.6,
-        7.42
-      ],
-      "hitRadius": 1.1,
-      "linkRail": 23,
-      "backRail": 22
-    }
-  ],
-  "points": [
-    {
-      "rail": 23,
-      "dist": 1.5,
-      "mode": 1,
-      "radius": 0.9
-    },
-    {
-      "rail": 23,
-      "dist": 4.0,
-      "mode": 2,
-      "radius": 1.2
-    }
-  ],
+  "cooldown": 1.2000000476837158,
   "evening": {
     "enabled": true,
-    "strength": 1.0,
     "light": [
       1.0,
-      0.6,
-      0.38
+      0.6000000238418579,
+      0.3799999952316284
     ],
-    "tint": 0.12
-  }
+    "strength": 1.0,
+    "tint": 0.11999999731779099
+  },
+  "flipTime": 0.8999999761581421,
+  "hitStop": 0.25,
+  "occludeGap": 1.0,
+  "points": [],
+  "radiusGrow": 0.30000001192092896,
+  "railSides": [],
+  "switches": [
+    {
+      "backRail": 19,
+      "dist": 64.49600219726563,
+      "height": 2.309999942779541,
+      "hideRails": [
+        21
+      ],
+      "hitRadius": 1.100000023841858,
+      "linkRail": 20,
+      "pos": [
+        16.95029640197754,
+        4.600457191467285,
+        7.42431640625
+      ],
+      "rail": 0,
+      "summonRails": [
+        20,
+        19
+      ]
+    }
+  ]
 }

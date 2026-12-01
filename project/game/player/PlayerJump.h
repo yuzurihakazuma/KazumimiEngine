@@ -47,12 +47,16 @@ public:
     //   レール外の空中（自由落下）でも同じ式を使う
     static bool StepFlutterOrGravity(float& upVelocity, float& flutterTimeLeft, float target,
                                      float gravityAccel, bool held, float dt);
-    // レール外の空中（自由落下）の上下速度を 1 フレーム進める（ふんばりの残り時間と重力は自分の物を使う。回数での減衰は無し）
-    bool StepAirVelocity(float& upVelocity, bool held, float dt){
-        return StepFlutterOrGravity(upVelocity, flutterTime_, kFlutterTarget, gravity_, held, dt);
-    }
+    // レール外の空中（自由落下）の上下速度を 1 フレーム進める。レールの上の空中と同じ決まり：
+    //   押し直すとふんばりの時間を満たし（押し直すたびに弱くなる）、押している間はふんばり、離すと重力
+    bool StepAirVelocity(float& upVelocity, bool pressed, bool held, float dt);
+    // 足場を離れた直後（コヨーテタイム）に押したジャンプ：地上と同じ初速で跳び、ふんばりも地上のジャンプと同じに戻す
+    void JumpAfterLeaving();
 
 private:
+    // ふんばりで近づく上向きの速さ（押し直すたびに kFlutterDecay 倍ずつ弱くなる）
+    float FlutterTarget() const;
+
     float height_ = 0.0f;      // 足のレール面からの高さ (m)
     float velocity_ = 0.0f;    // 上下速度 (m/s)
     bool  grounded_ = true;    // 接地しているか（空中で再ジャンプ不可）

@@ -49,6 +49,11 @@ public:
     void DrawMarkers() const{ markers_.Draw(); }
     void RebuildMarkers(){ markers_.Build(rails_, camera_, whiteTexIndex_); } // マーカーだけ作り直す（デバッグUI用）
 
+    // ゲームの出来事で道を出す・隠す（反転スイッチの「出す道・隠す道」。SplineRail::SetGate）
+    void SetRailGate(int rail, bool open, bool instant){
+        if ( rail >= 0 && rail < ( int ) rails_.size() ) { rails_[rail].SetGate(open, instant); }
+    }
+
     // ゲーム側が参照する実行時レール
     const std::vector<KazumimiEngine::SplineRail>& GetRails() const { return rails_; }
 

@@ -19,6 +19,11 @@ namespace {
 
     // ここより下に落ちたらスタートへリスポーン
     constexpr float kKillY = -10.0f;
+    // 空中（レールの外）の前後の操作
+    constexpr float kAirResponse = 0.05f;     // 押した速さ・止まるまでにかかる秒（レールの上はすぐ。ほぼ同じ手ごたえにする）
+    constexpr float kAirInputDeadZone = 0.2f; // 進む向きとほぼ直角のキーは、前後の入力にしない
+    // コヨーテタイム：歩いて足場（端・穴・ブロックの縁）を離れた直後は、まだジャンプを受け付ける（押すのが少し遅れても跳べる）
+    constexpr float kCoyoteTime = 0.1f;
 
     // 水平(x,z)を単位ベクトル化（長さ0なら0ベクトル）
     Vector3 HorizDir(float x, float z){
@@ -63,9 +68,12 @@ void Player::Update(const std::vector<SplineRail>& allRails){
     if ( allRails.empty() ) return;
     if ( currentRailIndex_ < 0 || currentRailIndex_ >= ( int ) allRails.size() ) return;
     if ( fellOut_ ) return; // 落ちて止まっている（シーンが Respawn するまで）
+    // 押したジャンプは、使われるまで覚えておく（端を越えたフレームはジャンプの処理まで行かないので、次のフレームの空中で使う）
+    if ( input_.JumpPressed() ) { pendingJump_ = true; }
 
     const float dt = Time::GetInstance()->GetDeltaTime(); // フレームレート非依存
     knock_.TickInvincible(dt);
+    if ( coyoteTimer_ > 0.0f ) { coyoteTimer_ -= dt; }
 
     // デバッガ用の記録（このフレームの乗り換え・端での停止）。最後に位置を書き込む
     debugStep_.transferCount = 0;
@@ -321,7 +329,7 @@ bool Player::HandleRailEnds(const std::vector<SplineRail>& rails, const SplineRa
         return false;
     }
     if ( rail.Config().groundType == SplineRail::GroundType::Gap && kFallOffEdges ) {
-        DetachToAir(rail, edge); // Gap レール：明示的に「落ちてよい端」（キーを離した瞬間でも飛び出せる）
+        DetachToAir(rail, edge, Time::GetInstance()->GetDeltaTime()); // Gap レール：明示的に「落ちてよい端」（キーを離した瞬間でも飛び出せる）
         return true;
     }
     debugStep_.clampedAtEnd = true; // 未接続の端で止まった（行き止まり。違和感の対象外だが記録はする）
@@ -447,7 +455,15 @@ void Player::TransferTo(const std::vector<SplineRail>& rails, int rail, float di
 
 // ジャンプ＋ふんばり＋着地。穴の上で降りてきて空中状態になったら true（呼び出し側は return）。
 bool Player::UpdateJumpAndLand(const SplineRail& rail, const std::vector<SplineRail>& rails, float dt){
-    jump_.UpdateVelocity(input_.JumpPressed(), input_.JumpHeld(), movementLocked_, dt);
+    bool jumpPressed = pendingJump_;
+    pendingJump_ = false;
+    if ( jumpPressed && coyoteTimer_ > 0.0f && !jump_.IsGrounded() && !movementLocked_ ) {
+        // ブロックの縁から歩いて出た直後：押すのが少し遅れても、ふつうのジャンプにする
+        jump_.JumpAfterLeaving();
+        coyoteTimer_ = 0.0f;
+        jumpPressed = false; // この 1 回は、ふんばりの押し直しには数えない
+    }
+    jump_.UpdateVelocity(jumpPressed, input_.JumpHeld(), movementLocked_, dt);
 
     float prevFootY = jump_.Height(); // 貫通防止：移動前の足の高さ（着地の掃引判定に使う）
     jump_.AddHeight(jump_.Velocity() * dt);
@@ -489,10 +505,19 @@ bool Player::UpdateJumpAndLand(const SplineRail& rail, const std::vector<SplineR
         } else {
             jump_.SetGrounded(false);
             jump_.SetVelocity(0.0f);
+            coyoteTimer_ = kCoyoteTime; // 歩いて縁から出た：少しの間はまだ跳べる
         }
     }
 
-    if ( jump_.Height() > groundHeight || jump_.Velocity() > 0.0f ) return false;
+    if ( jump_.Height() > groundHeight || jump_.Velocity() > 0.0f ) {
+        // 動く足場の上で足が離れた（ジャンプ・ジャンプ台・ブロックの縁から出た）：
+        //   「ついて行く」以外なら、ここでレールを離れる（跳んでいる間に足場の動きに引っぱられない）
+        if ( rail.HasMotion() && rail.JumpCarryMode() != SplineRail::JumpCarry::Follow ) {
+            LeaveMovingRail(rail);
+            return true;
+        }
+        return false;
+    }
 
     if ( groundHeight <= 0.0f && PlayerRailQuery::IsOverHole(rails, FootOnRail(rails)) ) {
         // 穴の上で降りてきた（ブロックにも乗っていない）→ レールを離れて自由落下
@@ -502,6 +527,7 @@ bool Player::UpdateJumpAndLand(const SplineRail& rail, const std::vector<SplineR
     // 地面あり＆降りてきた → 着地（ブロックの上面 or レール面）
     const float landVelocity = jump_.Velocity(); // 着地の瞬間の落下速度（ジャンプ台の判定に使う）
     jump_.Land(groundHeight);
+    coyoteTimer_ = 0.0f;
 
     // ジャンプ台ブロック：空中から乗ったら必ず大きく跳ね返る（歩いて乗っただけでは跳ねない）。
     //   前は「落ちる速さ 4m/s 以上」の時だけで、地面から跳び乗った程度（約3.7m/s）では跳ねず、
@@ -545,9 +571,12 @@ void Player::FinalizePosition(const SplineRail& rail, const Vector3& worldBefore
 //   ・kKillY より下に落ちたらスタートへリスポーン
 // =====================================================================
 void Player::EnterAir(const Vector3& startPos, const Vector3& tangent, float upVelocity, float landCooldown){
+    // 歩いて（跳ばずに）離れた時だけ、少しの間はまだジャンプを受け付ける。跳んでいる途中なら、残りをそのまま使う
+    if ( jump_.IsGrounded() ) { coyoteTimer_ = kCoyoteTime; }
     inAir_       = true;
     position_    = startPos;
-    airVelocity_ = { tangent.x * dsSign_ * moveSpeed_, upVelocity, tangent.z * dsSign_ * moveSpeed_ };
+    airSpeed_    = moveSpeed_ * moveSpeedScale_; // レールの上で歩いていた速さのまま（前は 0.9 倍に落ちていた）
+    airVelocity_ = { tangent.x * dsSign_ * airSpeed_, upVelocity, tangent.z * dsSign_ * airSpeed_ };
     airDir_      = HorizDir(tangent.x * dsSign_, tangent.z * dsSign_);
     if ( Length(airDir_) < 1e-4f ) {
         // 合流直後などで進行符号が0のまま落ちると airDir_ がゼロになり、
@@ -568,10 +597,26 @@ void Player::EnterAir(const Vector3& startPos, const Vector3& tangent, float upV
     airFromRail_     = currentRailIndex_; // この間は元レールへの即再着地を抑止
 }
 
-void Player::DetachToAir(const SplineRail& rail, float edgeDistance){
+// 動く足場の上で足が離れた：レールを離れて、今の見た目の位置から空中へ（足場の動きは持ち越さない）
+void Player::LeaveMovingRail(const SplineRail& rail){
+    const Vector3 railPoint = rail.GetPositionByDistance(currentDistance_);
+    const Vector3 startPos { railPoint.x + posSmooth_.x, railPoint.y + jump_.Height() + posSmooth_.y, railPoint.z + posSmooth_.z };
+    EnterAir(startPos, rail.GetTangentByDistance(currentDistance_), jump_.Velocity(), 0.0f);
+}
+
+void Player::DetachToAir(const SplineRail& rail, float edgeDistance, float dt){
     Vector3 edgePos = rail.GetPositionByDistance(edgeDistance);
     Vector3 tangent = rail.GetTangentByDistance(edgeDistance);
-    EnterAir({ edgePos.x, edgePos.y + jump_.Height(), edgePos.z }, tangent, jump_.Velocity(), 0.25f);
+    // 端を越えた分（このフレームに進んだ残り）は、レールの外へそのまま進める。上下もこのフレームぶん進める
+    //   （前は端の位置で 1 フレーム止まってから空中の動きが始まり、飛び出す瞬間にカクッとしていた）
+    const float overshoot = std::abs(currentDistance_ - edgeDistance);
+    const float outSign   = ( currentDistance_ >= edgeDistance ) ? 1.0f : -1.0f;
+    const Vector3 out     = HorizDir(tangent.x * outSign, tangent.z * outSign);
+    const float upVelocity = jump_.IsGrounded() ? 0.0f : jump_.Velocity();
+    const Vector3 startPos { edgePos.x + out.x * overshoot,
+                             edgePos.y + jump_.Height() + upVelocity * dt,
+                             edgePos.z + out.z * overshoot };
+    EnterAir(startPos, tangent, upVelocity, 0.25f);
     currentDistance_ = edgeDistance;
 }
 
@@ -580,20 +625,34 @@ void Player::UpdateAir(const std::vector<SplineRail>& rails, float dt){
     //   空中に出た時の進行方向(airDir_)に沿った前後だけ速度を増減できる。
     //   横方向の自由移動は不可（落下中に WASD で自由に動き回れないようにする）。
     //   airDir_ が0（真下に落下）の時は水平入力を受け付けない＝その場でまっすぐ落ちる
+    //   レールの上のジャンプと同じ手ごたえにする：押している向きへレールと同じ速さ・離すと止まる・逆を押すとすぐ戻る
+    //   （前は 0.9 倍の速さで、離しても進み続け、逆を押しても止まるまで 0.4 秒かかっていた）。
+    //   弾かれている間・構えている間は操作できない（勢いのまま）
     if ( Length(airDir_) > 1e-4f ) {
-        const float forwardInput = input_.ReadAirForward(airDir_); // 進行方向成分(+前/-後)
-        const float kAccelFwd = 12.0f;            // 前後の加速
-        const float kMaxFwd   = moveSpeed_ * 0.9f; // 前後の最高速度
-        airVelocity_.x += airDir_.x * forwardInput * kAccelFwd * dt;
-        airVelocity_.z += airDir_.z * forwardInput * kAccelFwd * dt;
-        // 速度を進行方向(±)に分解してクランプ。横ブレ分は捨てる＝軌道は直線のまま
-        float forwardSpeed = std::clamp(airVelocity_.x * airDir_.x + airVelocity_.z * airDir_.z, -kMaxFwd, kMaxFwd);
+        float forwardSpeed = airVelocity_.x * airDir_.x + airVelocity_.z * airDir_.z;
+        if ( !knock_.IsKnocked() && !movementLocked_ ) {
+            const float forwardInput = input_.ReadAirForward(airDir_); // 進行方向成分(+前/-後)
+            const float wanted = ( std::abs(forwardInput) < kAirInputDeadZone ) ? 0.0f
+                               : ( ( forwardInput > 0.0f ) ? airSpeed_ : -airSpeed_ );
+            const float maxChange = airSpeed_ / kAirResponse * dt;
+            forwardSpeed += std::clamp(wanted - forwardSpeed, -maxChange, maxChange);
+        }
+        // 横ブレ分は捨てる＝軌道は直線のまま
         airVelocity_.x = airDir_.x * forwardSpeed;
         airVelocity_.z = airDir_.z * forwardSpeed;
     }
 
-    // ふんばり（空中でも SPACE 長押しで滞空できる。回数での減衰は無し）
-    jump_.StepAirVelocity(airVelocity_.y, input_.JumpHeld(), dt);
+    // ジャンプのキー：歩いて離れた直後（コヨーテタイム）なら、ふつうのジャンプ。それ以外は、ふんばりの押し直し
+    bool jumpPressed = pendingJump_;
+    pendingJump_ = false;
+    if ( jumpPressed && coyoteTimer_ > 0.0f && !movementLocked_ ) {
+        jump_.JumpAfterLeaving();
+        airVelocity_.y = jump_.Velocity();
+        coyoteTimer_ = 0.0f;
+        jumpPressed = false; // この 1 回は、ふんばりの押し直しには数えない
+    }
+    // ふんばり（空中でも SPACE 長押しで滞空できる。押し直すと満たす＝レールの上と同じ）
+    jump_.StepAirVelocity(airVelocity_.y, jumpPressed, input_.JumpHeld(), dt);
 
     // 移動前の位置を覚えておく：着地はレール面を上→下に通過した瞬間に判定
     const Vector3 prevPos = position_;
@@ -688,6 +747,7 @@ void Player::LandFromAir(const std::vector<SplineRail>& rails, int rail, float d
     facing_.SetGroundTangent(rails[rail].GetTangentByDistance(dist)); // 着地したレールの坂（このフレームから使われる）
     // ふんばりの回数は持ち越す（次のジャンプかレール上の着地でリセット。以前からの挙動）
     jump_.Settle(footHeight);
+    coyoteTimer_ = 0.0f;
     onLanded_.Emit(); // 空中からレールへ着いた
     airVelocity_    = { 0.0f, 0.0f, 0.0f };
     dsSign_         = 0.0f; // 次の入力で進行方向を決め直す

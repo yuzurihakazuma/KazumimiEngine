@@ -386,6 +386,7 @@ exit 0</Command>
     <ClCompile Include="game\enemy\EnemyBehavior.cpp" />
     <ClCompile Include="game\editor\BackdropHistory.cpp" />
     <ClCompile Include="game\combat\EnemyHit.cpp" />
+    <ClCompile Include="engine\utils\Level\RailSplitMerge.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -615,6 +616,7 @@ exit 0</Command>
     <ClInclude Include="game\editor\strip\IStripTool.h" />
     <ClInclude Include="game\editor\BackdropHistory.h" />
     <ClInclude Include="game\combat\EnemyHit.h" />
+    <ClInclude Include="engine\utils\Level\RailSplitMerge.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

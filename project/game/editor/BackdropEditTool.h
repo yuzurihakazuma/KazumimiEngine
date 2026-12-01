@@ -40,6 +40,16 @@ public:
     void Cancel(const SceneEditContext& context);
 
     bool IsDirty() const { return dirty_; }
+    // 右クリックメニューの「ここからテストプレイ」が押された（読むと消える。PlaySceneEditor がシーンへ渡す）
+    bool ConsumeTestPlayRequest(int& outRail, float& outDist){
+        if ( !testPlayRequested_ ) { return false; }
+        testPlayRequested_ = false;
+        outRail = menuRail_;
+        outDist = menuDist_;
+        return true;
+    }
+    // マップの保存についていく（毎フレーム呼ぶ）：マップを保存したら手直しも保存し、手直しが残っている間はマップも未保存にする
+    void FollowMapSave(const SceneEditContext& context);
     // コンボの道を見せる（選んだ的から、卵が当たった時にはじける順。EggCombo::DrawPreview）
     bool ShowComboPreview() const;
     const std::vector<int>& Selection() const { return selection_; }
@@ -131,6 +141,8 @@ private:
     std::vector<int> selection_;     // 選んでいる物（先頭＝ギズモの対象）
     BackdropHistory history_;        // 元に戻す・やり直す（操作 1 回ぶんのコマンドの並び）
     bool dirty_ = false;
+    int  seenMapSave_ = -1;        // 最後に見たマップの保存回数（-1＝まだ見ていない）
+    bool markedMapDirty_ = false;  // 手直しが残っていることを、マップの未保存として知らせた
     std::string status_;
 
     // 選ぶ道具のマウス
@@ -150,6 +162,11 @@ private:
 
     // 右クリックメニュー
     int menuItem_ = -1;
+    int   menuRail_ = -1;          // 右クリックした所の近くのレール（-1＝無い。「ここからテストプレイ」用）
+    int   menuJoint_ = -1;         // 右クリックした所の近くの、道のつなぎ目の部品（-1＝無い）
+    KazumimiEngine::Vector3 menuJointPos_ {};
+    float menuDist_ = 0.0f;
+    bool  testPlayRequested_ = false;
     KazumimiEngine::Matrix4x4 rightPressViewProj_ {}; // 右ボタンを押した時のカメラ（離すまでに動いたらメニューを開かない）
 
     // ギズモ（背景は Obj3d を持たないので、選んだ物の代わりの Obj3d を動かして差を当てる）

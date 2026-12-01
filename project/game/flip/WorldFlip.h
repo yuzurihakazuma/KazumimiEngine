@@ -52,9 +52,14 @@ public:
     void Initialize(const Context& context, const std::string& stage);
     void Finalize();
 
-    void OnPlayStart(){ ResetToFront(); }
-    void OnEditStart(){ ResetToFront(); }
+    void OnPlayStart(){ ResetToFront(); ResetSummons(); }
+    void OnEditStart(){ ResetToFront(); ResetSummons(); }
     void ResetToFront(); // 表のカメラへ戻す（プレイ開始・落ちた・やりなおし）
+    // 時計で出した道を、最初の状態（まだ出ていない）へ戻す（プレイ開始・やりなおし。落ちて戻る時は出したまま）
+    void ResetSummons();
+    // レールの番号が変わった（消す・分ける・まとめる・Undo）：スイッチ・ポイント・道の番号を付け替える。
+    //   形が変わったレール（reshaped）に載っていたスイッチ・ポイントは、今の場所から一番近いレールへ載せ直す
+    void ApplyRailRemap(const std::vector<int>& oldToNew, const std::vector<int>& reshaped);
 
     // プレイ中の進行のはじめ。回り込み中（ゲームの時間を止めている）なら true → シーンはそのフレームのゲームを進めない
     //   debugCameraActive：デバッグカメラを使っている間はカメラを動かさない
@@ -75,6 +80,12 @@ public:
 
     // エディタ（ImGui の中で毎フレーム呼ぶ）：パネル「カメラ反転」・Game View のクリックで置く・名札
     void UpdateEditor(const SceneEditContext& context);
+    // 切り替えポイント（Game View の右クリックメニューから使う）。マウスの近くのポイント（-1＝無い・見せていない）
+    int  PointNearMouse(const SceneEditContext& context, float maxPixels) const;
+    int  PointCount() const{ return ( int ) points_.size(); }
+    int  PointMode(int index) const{ return ( index >= 0 && index < PointCount() ) ? points_[index].mode : 0; }
+    void SetPointMode(int index, int mode){ if ( index >= 0 && index < PointCount() ) { points_[index].mode = mode; } }
+    void ErasePoint(int index);
 
 private:
     // 切り替えポイント：レールの上の1点。通った（入った）時に、mode のとおりカメラの向きを決める
@@ -85,6 +96,7 @@ private:
         float radius = 1.5f;     // 通ったとみなす半径(m)
         KazumimiEngine::Vector3 pos {};          // レールの上の位置（毎フレーム求め直す）
         bool  valid = false;     // pos が求まっているか（レールが無い・まだ求めていない間は見ない）
+        bool  hasPos = false;    // pos を一度でも求めたか（レールの番号が変わった時に、この場所から載せ直す）
         bool  inside = false;    // 今、半径の中にいるか（入った瞬間だけ切り替える）
     };
     // 「？」スイッチ 1 つ（載せているレールと距離・高さ・当たりの大きさ・見た目）
@@ -97,6 +109,11 @@ private:
         float spin = 0.0f;          // くるっと回る（当たった時）
         int   linkRail = -1;        // 「つなぐ道を作る」で作った、奥へ延びる道（置き直し用）
         int   backRail = -1;        //   その先の、裏から見る道
+        // 卵を当てた時に出す道（それまでは見えず、通れない。下からせり上がって現れる）
+        std::vector<int> summonRails;
+        // 出した後、裏から見ている間は隠す道（沈んで消え、通れない。表へ戻ると戻る）
+        std::vector<int> hideRails;
+        bool  summoned = false;     // 今のプレイで、もう卵を当てて道を出したか
         std::unique_ptr<FlipDial> dial; // 見た目
     };
     enum class Phase { None, Hit, Turn };
@@ -114,6 +131,10 @@ private:
     void MakeSwitchObject(Switch& sw);
     void UpdateSwitchAnchors();
     void UpdatePointAnchors();
+    void ApplyGates(bool instant);  // 出す道・隠す道を、今の状態どおりにレールへ（毎フレーム）
+    void DrawRailList(const char* title, std::vector<int>& rails, int pickRail, const char* help); // パネル：道の番号の一覧
+    void FollowMapSave(const SceneEditContext& context); // マップを保存したら、反転のデータも保存する
+    void UpdatePointDrag(const SceneEditContext& context); // Game View：ポイントをつかんで動かす・Delete で消す
     bool UpdatePoints();       // 入ったポイントがあれば回り始める（回り始めたら true）
     bool SwitchRailPoint(const Switch& sw, KazumimiEngine::Vector3& outPos, KazumimiEngine::Vector3& outTangent) const;
     KazumimiEngine::Vector3 CameraSideOf(const KazumimiEngine::Vector3& tangent) const; // 表のレールから見て、表のカメラ側（手前）の向き
@@ -166,6 +187,7 @@ private:
     int  paintSide_ = 2;         // レールを塗る時の向き（0=両方 / 1=表 / 2=裏）
     int  pointMode_ = 2;         // 置くポイントの切り替え方（0=反転 / 1=表へ / 2=裏へ）
     int  selectedPoint_ = -1;
+    int  draggingPoint_ = -1;    // Game View でつかんで動かしているポイント
     float linkDepth_ = 12.0f;    // つなぐ道：スイッチの道からどれだけ離すか(m)
     bool  linkTowardCamera_ = true; // true＝表のカメラ側（手前）へ＝裏から見て奥へ延びる / false＝表の奥へ
     float linkBefore_ = 8.0f;    //   裏から見る道の、つなぐ所より前の長さ(m)
@@ -173,4 +195,6 @@ private:
     bool  previewBack_ = false;  // 編集中に「裏のカメラで見る」を押した（背の高い背景を隠す）
     KazumimiEngine::Vector3 previewPivot_ {};    //   その時に見ている所
     std::string savedJson_;      // 最後に読んだ・保存した中身（未保存の印）
+    int  seenMapSave_ = -1;      // 最後に見たマップの保存回数（-1＝まだ見ていない）
+    bool markedMapDirty_ = false; // 未保存の変更を、マップの未保存として知らせた
 };

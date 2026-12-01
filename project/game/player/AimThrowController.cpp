@@ -176,9 +176,34 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
     float lockThreshold = aimLocked_ ? 120.0f : 80.0f; // 粘り（付く<外れる）
     aimLocked_ = ( lockEnemy != nullptr && bestPixelDist < lockThreshold );
 
-    // 敵にロックしていない時：カーソルの先の背景（木・柵・岩・看板・花）をロック＝奥へ投げる
+    // 敵にロックしていない時：時計（反転スイッチ）などの球。画面で球の大きさ＋少しの所まで吸い付く
+    Vector3 sphereCenter {};
+    float   sphereX = 0.0f, sphereY = 0.0f, sphereScreenRadius = 0.0f;
+    {
+        const bool wasLocked = sphereLocked_;
+        sphereLocked_ = false;
+        float bestSphereDist = 1e9f;
+        for ( size_t i = 0; !aimLocked_ && i < lockCenters_.size(); ++i ) {
+            float sx, sy, ex, ey;
+            if ( !project(lockCenters_[i], sx, sy) ) { continue; }
+            const float radius = i < lockRadii_.size() ? lockRadii_[i] : 1.0f;
+            const Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, Subtract(lockCenters_[i], camera->GetWorldPosition())));
+            float screenRadius = 40.0f;
+            if ( project(Add(lockCenters_[i], Multiply(radius, right)), ex, ey) ) { screenRadius = std::abs(ex - sx); }
+            const float pixelDist = std::sqrt(( sx - cursorX_ ) * ( sx - cursorX_ ) + ( sy - cursorY_ ) * ( sy - cursorY_ ));
+            const float reach = screenRadius + ( wasLocked ? 110.0f : 70.0f ); // 粘り（付く<外れる）
+            if ( pixelDist < reach && pixelDist < bestSphereDist ) {
+                bestSphereDist = pixelDist;
+                sphereLocked_ = true;
+                sphereCenter = lockCenters_[i];
+                sphereX = sx; sphereY = sy; sphereScreenRadius = screenRadius;
+            }
+        }
+    }
+
+    // 敵にも時計にもロックしていない時：カーソルの先の背景（木・柵・岩・看板・花）をロック＝奥へ投げる
     EggCombo::Pick depthPick;
-    depthLocked_ = !aimLocked_ && combo_
+    depthLocked_ = !aimLocked_ && !sphereLocked_ && combo_
         && combo_->PickForAim(*camera, cursorX_, cursorY_, screenWidth, screenHeight, playerPos, depthPick);
     depthTarget_ = depthLocked_ ? depthPick.target : -1;
 
@@ -197,6 +222,14 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
         if ( targetDist > 1e-4f ) throwDir = { toTarget.x / targetDist, toTarget.y / targetDist, toTarget.z / targetDist };
         throwSpeed = throwSpeedLock_;
         depthRingSize_ = std::clamp(depthPick.screenRadius * 2.2f, 70.0f, 260.0f);
+    } else if ( sphereLocked_ ) {
+        // 時計にロック：照準は時計に吸い付き、卵は時計の真ん中へ速く
+        displayX = sphereX; displayY = sphereY;
+        cursorWorld = sphereCenter;
+        Vector3 toTarget = cursorWorld - origin;
+        float targetDist = Length(toTarget);
+        if ( targetDist > 1e-4f ) throwDir = { toTarget.x / targetDist, toTarget.y / targetDist, toTarget.z / targetDist };
+        throwSpeed = throwSpeedLock_;
     } else if ( aimLocked_ ) {
         // ロック中：その敵へ。命中しやすいよう速度を上げる。カーソルは敵にピタッと合わせる。
         displayX = bestEnemyX; displayY = bestEnemyY;
@@ -255,6 +288,8 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
     float reticleTarget = 110.0f * uiScale;
     if ( depthLocked_ ) {
         reticleTarget = std::clamp(depthPick.screenRadius * 2.4f, 90.0f * uiScale, 300.0f * uiScale);
+    } else if ( sphereLocked_ ) {
+        reticleTarget = std::clamp(sphereScreenRadius * 2.4f, 90.0f * uiScale, 300.0f * uiScale);
     } else if ( aimLocked_ ) {
         float edgeX, edgeY;
         const Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, Subtract(lockEnemy->GetPosition(), camera->GetWorldPosition())));
@@ -262,7 +297,7 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
             reticleTarget = std::clamp(std::abs(edgeX - bestEnemyX) * 2.6f, 80.0f * uiScale, 260.0f * uiScale);
         }
     }
-    UpdateReticle(displayX, displayY, reticleTarget, depthLocked_ || aimLocked_, dt, uiScale,
+    UpdateReticle(displayX, displayY, reticleTarget, depthLocked_ || aimLocked_ || sphereLocked_, dt, uiScale,
                   depthLocked_ ? depthPick.aimX : displayX, depthLocked_ ? depthPick.aimY : displayY);
 
     // はじける向き：物の真ん中から、その向きへ小さな紙の点を 3 つ（どこに当てるとどっちへ飛ぶかが分かる）
@@ -326,6 +361,7 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
         state_ = State::Idle;
         aimLocked_ = false;
         depthLocked_ = false;
+        sphereLocked_ = false;
         burstT_ = 0.0f; // 照準がぱっと開いて消える
         trailCount_ = 0;
         if ( combo_ ) { combo_->SetAimHighlight(-1); }

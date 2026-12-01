@@ -28,6 +28,11 @@ void RoadMesh::PlaceJointPiece(const std::vector<SplineRail>& rails, int railIdx
                                const Vector3& railPos, float yaw){
     Model* jointM = ModelManager::GetInstance()->FindModel("roadJoint");
     if ( !jointM ) return;
+    // 消したジョイント：その近くには置かない
+    for ( const Vector3& removed : removedJoints_ ) {
+        if ( Length(Subtract(removed, railPos)) < kJointRemoveReach ) { return; }
+    }
+    jointPositions_.push_back(railPos);
     // 上面の高さ(0.25)+5mm に載せ、kTopOffset で「上面がレール線ぴったり」の座標系へ合わせる
     const float jointY = railPos.y + kTopH + 0.005f;
     Vector3 p = { railPos.x, jointY + kTopOffset, railPos.z };
@@ -103,6 +108,7 @@ void RoadMesh::Build(const std::vector<SplineRail>& rails, Camera* camera, bool 
     slots_.BeginBuild(camera, atlasSrv);
     // 静的ジョイントのまとめメッシュ（容量は使い回す＝clearのみでヒープ再確保しない）
     bakeJoints_.Clear();
+    jointPositions_.clear();
 
     // ジャンクションの検出＋パッチ配置。各レールの「掃引しない区間」も決まる
     std::vector<std::vector<RoadCut>> cuts(rails.size());

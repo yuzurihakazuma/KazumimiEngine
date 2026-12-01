@@ -62,6 +62,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
     const auto& motionTriggers = editor.GetEditorRailMotionTriggers();
     const auto& appearTriggers = editor.GetEditorRailAppearTriggers();
     const auto& guideAligns    = editor.GetEditorRailGuideAligns();
+    const auto& jumpCarries    = editor.GetEditorRailJumpCarries();
     const auto& guideDwells    = editor.GetEditorRailGuideDwells();
     const auto& trains         = editor.GetEditorRailTrains();
     for ( size_t i = 0; i < rails_.size(); ++i ) {
@@ -80,6 +81,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
         rail.SetMotionTrigger(ValueAt(motionTriggers, i, 0));
         rail.SetAppearTrigger(ValueAt(appearTriggers, i, -1));
         rail.SetGuideAlign(ValueAt(guideAligns, i, 0));
+        rail.SetJumpCarry(ValueAt(jumpCarries, i, 0));
         const RailTrain train = ( i < trains.size() ) ? trains[i] : RailTrain {};
         rail.SetTrain(train.enabled);
         rail.SetTrainDepart(train.departSec);

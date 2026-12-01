@@ -38,6 +38,9 @@ public:
     // ============================================================
     enum class GroundType { Safe = 0, Gap = 1, NoGround = 2 };
 
+    // 動く足場の上でジャンプした時の動き方（マップの railJumpCarries の番号）
+    enum class JumpCarry { Auto = 0, Follow = 1, Stay = 2 };
+
     // 列車の状態（駅で待つ → 発車を待つ → 走る）
     enum class TrainState { Wait = 0, Depart = 1, Run = 2 };
 
@@ -141,6 +144,7 @@ public:
         // 列車式の回転（ガイド追従で、足場の向きを経路のカーブに合わせて回す）
         //   回転も剛体変換なので距離テーブル・全長はそのまま使える（接線は位置差分から自動で回る）
         int     guideAlign = 0;              // 0=向きそのまま（平行移動のみ）/ 1=経路の向きに合わせて回る
+        int     jumpCarry = 0;               // この上でジャンプした時の動き方（JumpCarry の番号）
         float   animYaw    = 0.0f;           // 現在のヨー回転（ラジアン。animPivot 中心にレール全体を回す）
         Vector3 animPivot { 0.0f, 0.0f, 0.0f }; // 回転の中心（基準位置でのレール中点。Syncで計測）
         float   restYaw    = 0.0f;           // 基準位置でのレールの向き（atan2(tan.x, tan.z)。Syncで計測）
@@ -149,6 +153,8 @@ public:
         int   appearTrigger = -1;    // -1=最初からある / >=0 = そのレール番号に乗ったら出現
         bool  appeared      = true;  // 出現済みか（実行時状態。トリガー無しなら常にtrue）
         float appearAnim    = 1.0f;  // 出現アニメ（0=隠れている → 1=完全に出現。下からせり上がる）
+        // ゲームの出来事で出し入れする道（反転スイッチの「出す道・隠す道」）。appeared をゲーム側が決める（SetGate）
+        bool  gated         = false;
     };
 
     // 列車（RailMotion の列車の動き。ガイド追従の足場だけ）の設定と、今の状態。
@@ -251,12 +257,19 @@ public:
     void SetMotionTime(float value) { motion_.motionTime = value; }
     void SetMotionStarted(bool value) { motion_.motionStarted = value; }
     void SetGuideAlign(int value) { motion_.guideAlign = value; }
+    void SetJumpCarry(int value) { motion_.jumpCarry = value; }
     void SetAnimYaw(float value) { motion_.animYaw = value; }
     void SetAnimPivot(const Vector3& value) { motion_.animPivot = value; }
     void SetRestYaw(float value) { motion_.restYaw = value; }
     void SetAppearTrigger(int value) { motion_.appearTrigger = value; }
     void SetAppeared(bool value) { motion_.appeared = value; }
     void SetAppearAnim(float value) { motion_.appearAnim = value; }
+    // ゲームの出来事で出し入れする：open＝出す（下からせり上がる）/ 隠す（沈んで消える・乗れない）。instant＝動きなしで今すぐ
+    void SetGate(bool open, bool instant) {
+        motion_.gated = true;
+        motion_.appeared = open;
+        if ( instant ) { motion_.appearAnim = open ? 1.0f : 0.0f; }
+    }
 
     // --- 列車（TrainData）の書き換え ---
     void SetTrain(int value) { train_.train = value; }
@@ -370,10 +383,18 @@ public:
     // ============================================================
     // まだ出現していない道か（＝プレイ中は見えない・乗れない・着地できない）
     //   渡し板は、開ききるまで乗れない
-    bool IsRideBlocked() const { return ( motion_.appearTrigger >= 0 && !motion_.appeared ) || ( board_.boardKind != 0 && board_.boardOpen < 0.95f ); }
+    // 出たり消えたりする道か（後から出現する道・ゲームが出し入れする道）
+    bool HasAppear() const { return motion_.appearTrigger >= 0 || motion_.gated; }
+    bool IsRideBlocked() const { return ( HasAppear() && !motion_.appeared ) || ( board_.boardKind != 0 && board_.boardOpen < 0.95f ); }
     bool IsBoard() const { return board_.boardKind != 0; }
     bool IsRollBoard() const { return board_.boardKind == 2; }
     bool IsTrain() const { return train_.train != 0 && motion_.motionType == 3 && motion_.guideRail >= 0; }
+    // この上でジャンプした時の動き方（自動＝列車はついて行く・ほかの動く足場はその場で跳ぶ。動かないレールは関係ない）
+    JumpCarry JumpCarryMode() const {
+        if ( motion_.jumpCarry == static_cast<int>( JumpCarry::Follow ) ) { return JumpCarry::Follow; }
+        if ( motion_.jumpCarry == static_cast<int>( JumpCarry::Auto ) ) { return IsTrain() ? JumpCarry::Follow : JumpCarry::Stay; }
+        return JumpCarry::Stay; // 2 以上（前に保存した「勢いだけ持ち越す」も含む）は、その場で跳ぶ
+    }
     // 走っている最中か（降りられない・乗れない）
     bool IsTrainRunning() const { return IsTrain() && train_.trainState == TrainState::Run; }
     // 端どうしの連結・分岐・端の寄せから外すレール（動くレールと線路）

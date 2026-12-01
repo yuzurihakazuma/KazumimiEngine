@@ -15,6 +15,7 @@ void PlaySceneEditor::DrawPanels(const SceneEditContext& context){
 		DrawStripPanel(context);
 	}
 	backdropTool_.DrawPanel(context);
+	backdropTool_.FollowMapSave(context); // パネルを閉じていても、マップの保存で手直しも保存する
 }
 
 // 敵配置用エディタのUIウィンドウ。

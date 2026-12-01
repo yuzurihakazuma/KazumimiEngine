@@ -16,6 +16,7 @@ class RailField;
 namespace KazumimiEngine { class Camera; }
 class Player;
 class StageBackdrop;
+class WorldFlip;
 struct EnemySpawnData;
 
 // =====================================================================
@@ -41,6 +42,8 @@ struct SceneEditContext {
     bool                                editing     = false;   // Edit モード中か
     StageBackdrop*                      backdrop    = nullptr; // クラフトの背景（背景エディタ用）
     const char*                         stageName   = nullptr; // 今のステージの名前（背景の手直しファイル名に使う）
+    const std::vector<KazumimiEngine::Vector3>*         roadJoints  = nullptr; // 道のつなぎ目の部品の場所（右クリックで消す）
+    WorldFlip*                          flip        = nullptr; // カメラ反転（切り替えポイントを右クリックで消す）
 
     const std::vector<KazumimiEngine::SplineRail>& Rails() const { return *rails; }
     const KazumimiEngine::EditorManager::GameViewMouse& View() const { return *gameView; }
@@ -53,6 +56,17 @@ struct SceneEditContext {
     bool MouseRay(KazumimiEngine::Vector3& outOrigin, KazumimiEngine::Vector3& outDir) const { return ScreenRay(View().mousePos, outOrigin, outDir); }
     // ワールドの点とマウスの画面距離(px)。カメラの後ろなら非常に大きい値
     float ScreenDistanceToMouse(const KazumimiEngine::Vector3& world) const;
+    // マウスの近く（maxPixels 以内）の、道のつなぎ目の部品（roadJoints の番号。無ければ -1）
+    int FindJointNearMouse(float maxPixels) const{
+        if ( !roadJoints ) { return -1; }
+        int best = -1;
+        float bestDistance = maxPixels;
+        for ( int i = 0; i < ( int ) roadJoints->size(); ++i ) {
+            const float distance = ScreenDistanceToMouse(( *roadJoints )[i]);
+            if ( distance < bestDistance ) { bestDistance = distance; best = i; }
+        }
+        return best;
+    }
 
     // レール上の点（レール番号・距離・レール線からの高さ）のワールド位置。レールが無効なら false
     bool RailPoint(int railIndex, float distance, float height, KazumimiEngine::Vector3& out) const;

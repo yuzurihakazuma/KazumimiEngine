@@ -162,6 +162,7 @@ public:
 	const std::vector<float>& GetEditorRailGuideEnds() const;   // ガイド区間の終了(m)。-1=終点まで
 	const std::vector<int>&   GetEditorRailGuideModes() const;  // 0=一周ループ/1=往復
 	const std::vector<int>&   GetEditorRailGuideAligns() const; // 0=向き固定/1=列車式（経路に合わせ転回）
+	const std::vector<int>&   GetEditorRailJumpCarries() const; // 動く足場の上でジャンプした時（LevelData::railJumpCarries）
 	const std::vector<float>& GetEditorRailGuideDwells() const; // 停車時間(秒)：往復=両端/片道=出発待ち
 	const std::vector<CoinData>& GetEditorCoins() const; // 収集物（コイン）の配置
 
@@ -222,6 +223,9 @@ public:
 	void SetGameViewGuideDragging(bool v){ gameViewGuideDragging_ = v; }
 	// ジョイント表示モード（0=エディタのみ/1=常に/2=非表示。RoadMesh が参照）
 	int GetEditorJointVisible() const;
+	// 道のつなぎ目の部品を消した所（マップに保存）・1 個消す
+	const std::vector<Vector3>& GetEditorRemovedJoints() const;
+	void RemoveEditorJoint(const Vector3& at);
 	// レールノードをギズモ/フリーハンド/リフト経路エディタでドラッグ中か（ドラッグ中は道の再生成を間引く）
 	bool IsRailDragging() const;
 	const std::vector<int>&   GetEditorRailMotionTypes() const;  // 動きの波形（0=sin/1=停止つき/2=円）

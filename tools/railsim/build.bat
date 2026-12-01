@@ -9,7 +9,7 @@ if not exist obj mkdir obj
 set INC=/I"%P%" /I"%P%\engine\graphics" /I"%P%\engine\base" /I"%P%\engine\audio" /I"%P%\engine\2d" /I"%P%\engine\3d\obj" /I"%P%\engine\3d\model" /I"%P%\engine\3d" /I"%P%\engine\math" /I"%P%\engine\particle" /I"%P%\engine\utils" /I"%P%\game\scene" /I"%P%\game" /I"%P%\game\base" /I"%P%\externals\assimp\include" /I"%P%\engine\collision" /I"%P%\engine\postEffect" /I"%P%\engine\3d\animation" /I"%P%\externals\DirectXTex" /I"%P%\externals\imgui" /I"%P%\externals"
 cl /nologo /std:c++20 /EHsc /utf-8 /O2 /D_ALLOW_KEYWORD_MACROS /DDIRECTINPUT_VERSION=0x0800 %INC% /Foobj\ ^
   main.cpp ..\blocksim\stubs.cpp ^
-  "%P%\engine\rail\SplineRail.cpp" "%P%\engine\math\VectorMath.cpp" ^
+  "%P%\engine\rail\SplineRail.cpp" "%P%\engine\math\VectorMath.cpp" "%P%\engine\utils\Level\RailSplitMerge.cpp" ^
   "%P%\game\rail\RailConnections.cpp" "%P%\game\rail\RailMotion.cpp" ^
   "%P%\game\rail\road\RoadJunctionDetector.cpp" "%P%\game\rail\road\RoadJunctionPatchBuilder.cpp" ^
   "%P%\game\rail\road\RoadSweepBuilder.cpp" "%P%\game\rail\road\RoadClothBuilder.cpp" "%P%\game\rail\road\RoadMeshBuilder.cpp" ^

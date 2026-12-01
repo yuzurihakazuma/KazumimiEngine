@@ -159,7 +159,126 @@ static int SweepEmbeds(const char* name, const std::vector<BlockData>& blocks, f
     return found;
 }
 
+// ---------------------------------------------------------------------
+//  gap：穴をはさんだ 2 本のレール（左 x=0〜10・端は Gap ／ 右 x=13〜30）で、飛び越えの操作を確かめる。
+//   毎フレーム x・高さ・空中状態（レールの外か）・横の速さ・ふんばり中かを出す
+// ---------------------------------------------------------------------
+struct GapCase {
+    std::string name;
+    int frames = 150;
+    // 台本：frame・今の x・レールの外か から、押すキーを決める
+    std::function<void(int frame, float x, bool inAir, bool& right, bool& left, bool& jump)> script;
+};
+
+static void RunGap(const GapCase& gc, bool verbose){
+    std::vector<SplineRail> rails(3);
+    rails[0].AddNode({ 0.0f, 0.0f, 0.0f }); rails[0].AddNode({ 5.0f, 0.0f, 0.0f }); rails[0].AddNode({ 10.0f, 0.0f, 0.0f });
+    rails[1].AddNode({ 13.0f, 0.0f, 0.0f }); rails[1].AddNode({ 20.0f, 0.0f, 0.0f }); rails[1].AddNode({ 30.0f, 0.0f, 0.0f });
+    // 穴の下の床（一段低い道）。ここに着いたら「穴に落ちた」
+    rails[2].AddNode({ 8.0f, -1.5f, 0.0f }); rails[2].AddNode({ 11.5f, -1.5f, 0.0f }); rails[2].AddNode({ 15.0f, -1.5f, 0.0f });
+    for ( auto& rail : rails ) {
+        rail.SetType(SplineRail::RailType::Horizontal);
+        rail.SetGroundType(SplineRail::GroundType::Gap);
+        rail.BuildDistanceTable();
+    }
+    BlockSystem blocks;
+    blocks.Sync({}, &rails);
+    Player player;
+    player.SetBlocks(&blocks);
+    player.SetSpawn(0, 5.0f);
+    player.SetCameraYaw(0.0f);
+    player.Initialize();
+    Time::GetInstance()->deltaTime_ = 1.0f / 60.0f;
+
+    std::printf("=== %s\n", gc.name.c_str());
+    float prevX = player.GetPosition().x;
+    float maxY = 0.0f;
+    int leftRailAt = -1, landedAt = -1;
+    bool wasAir = false;
+    for ( int f = 0; f < gc.frames; ++f ) {
+        bool right = false, left = false, jump = false;
+        gc.script(f, player.GetPosition().x, player.GetDebugStep().inAir, right, left, jump);
+        std::memcpy(g_keyPrev, g_keyNow, 256);
+        std::memset(g_keyNow, 0, 256);
+        if ( right ) g_keyNow[DIK_D] = 1;
+        if ( left )  g_keyNow[DIK_A] = 1;
+        if ( jump )  g_keyNow[DIK_SPACE] = 1;
+        player.Update(rails);
+        const Vector3 p = player.GetPosition();
+        const bool inAir = player.GetDebugStep().inAir;
+        const float speed = ( p.x - prevX ) * 60.0f;
+        prevX = p.x;
+        maxY = ( std::max )( maxY, p.y );
+        if ( inAir && !wasAir && leftRailAt < 0 ) { leftRailAt = f; }
+        if ( !inAir && wasAir ) { landedAt = f; }
+        wasAir = inAir;
+        if ( verbose || f % 5 == 0 ) {
+            std::printf("  f%03d x=%6.2f y=%5.2f %s rail=%d 速さ=%5.2f %s %s%s%s\n", f, p.x, p.y, inAir ? "空中" : "レール",
+                player.GetCurrentRail(), speed, player.IsFluttering() ? "ふんばり" : "        ",
+                right ? "R" : " ", left ? "L" : " ", jump ? "J" : " ");
+        }
+    }
+    const Vector3 p = player.GetPosition();
+    std::printf("  → 結果：rail=%d x=%.2f y=%.2f 最高 %.2f m／レールの外へ出た f%d／着地 f%d\n",
+        player.GetCurrentRail(), p.x, p.y, maxY, leftRailAt, landedAt);
+}
+
+static int GapMain(bool verbose){
+    std::vector<GapCase> cases;
+    // ① 走って、穴の手前(x=9.3)でジャンプ。押しっぱなし
+    cases.push_back({ "G1: 走って穴の手前でジャンプ（右もジャンプも押しっぱなし）", 140,
+        [](int, float x, bool, bool& r, bool&, bool& j){ r = true; j = x > 9.3f || j; } });
+    // ② ジャンプして、レールの外へ出たら右を離す（その場で止まってほしい）
+    cases.push_back({ "G2: ジャンプして、レールの外へ出たら右を離す", 90,
+        [](int, float x, bool inAir, bool& r, bool&, bool& j){ r = !inAir; j = x > 9.3f; } });
+    // ③ 歩いて穴へ落ちた直後（3 フレーム後）にジャンプを押す（遅れたジャンプ）
+    cases.push_back({ "G3: 歩いて端から出た 3 フレーム後にジャンプ", 90,
+        [](int f, float, bool inAir, bool& r, bool&, bool& j){
+            static int airFrame = -1;
+            if ( f == 0 ) { airFrame = -1; }
+            if ( inAir && airFrame < 0 ) { airFrame = f; }
+            r = true;
+            j = airFrame >= 0 && f >= airFrame + 3;
+        } });
+    // ④ ジャンプ → 頂点の後で一度離して、押し直す（ふんばりの押し直し）
+    cases.push_back({ "G4: ジャンプ → 離す → レールの外で押し直してふんばり", 140,
+        [](int f, float x, bool inAir, bool& r, bool&, bool& j){
+            static int jumpFrame = -1;
+            if ( f == 0 ) { jumpFrame = -1; }
+            r = true;
+            if ( x > 9.0f && jumpFrame < 0 ) { jumpFrame = f; }
+            if ( jumpFrame < 0 ) { j = false; return; }
+            const int t = f - jumpFrame;
+            j = t < 8 || ( inAir && t > 24 ); // 短く跳んで、外に出てから押し直す
+        } });
+    // ⑤ ジャンプして、レールの外で逆（左）を押す（引き返したい）
+    cases.push_back({ "G5: ジャンプして、レールの外で左を押す", 90,
+        [](int, float x, bool inAir, bool& r, bool& l, bool& j){ r = !inAir; l = inAir; j = x > 9.3f; } });
+    // ⑥ 端ぎりぎりでジャンプ：端を越えるフレームを 0 として、押すフレームを -2〜+2 にずらす（右は押しっぱなし）
+    for ( int offset = -2; offset <= 2; ++offset ) {
+        char name[96];
+        std::snprintf(name, sizeof(name), "G6: 端ぎりぎりでジャンプ（端を越えるフレーム %+d で押す）", offset);
+        cases.push_back({ name, 100,
+            [offset](int f, float x, bool, bool& r, bool&, bool& j){
+                // 1 フレームに 5/60 m 進む。端(x=10)を越えるのは x が 10-5/60 を超えたフレーム
+                static int crossFrame = -1;
+                if ( f == 0 ) { crossFrame = -1; }
+                r = true;
+                if ( crossFrame < 0 && x + 5.0f / 60.0f > 10.0f ) { crossFrame = f; }
+                const int pressAt = ( crossFrame < 0 ) ? 100000 : crossFrame + offset;
+                j = ( f >= pressAt ) && ( f < pressAt + 20 );
+                if ( offset < 0 ) { // 越える前に押す：x から先に分かる
+                    const int framesLeft = ( int ) std::ceil(( 10.0f - x ) / ( 5.0f / 60.0f ));
+                    j = j || ( framesLeft <= -offset && framesLeft >= -offset - 19 && x < 10.0f );
+                }
+            } });
+    }
+    for ( const GapCase& gc : cases ) { RunGap(gc, verbose); }
+    return 0;
+}
+
 int main(int argc, char** argv){
+    if ( argc > 1 && std::string(argv[1]) == "gap" ) { return GapMain(argc > 2); }
     if ( argc > 1 && std::string(argv[1]) == "sweep" ) {
         // 1段ずつの階段（塗りの「階段」で置いた形＝下は空いている）
         std::printf("=== 階段（1段ずつ・下は空き）\n");

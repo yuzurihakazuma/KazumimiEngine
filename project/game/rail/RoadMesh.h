@@ -66,6 +66,11 @@ public:
 
     // ジョイント（road_joint）の表示：0=エディタのみ / 1=常に / 2=非表示
     void SetJointVisible(int mode){ jointVisible_ = mode; }
+    // 消したジョイント（部品を置く道の上の点）。この近く（kJointRemoveReach）には置かない。Build の前に渡す
+    void SetRemovedJoints(const std::vector<KazumimiEngine::Vector3>& removed){ removedJoints_ = removed; }
+    // 前の Build で置いたジョイントの場所（道の上の点。右クリックで消す部品を探す）
+    const std::vector<KazumimiEngine::Vector3>& JointPositions() const{ return jointPositions_; }
+    static constexpr float kJointRemoveReach = 0.4f;
 
     // 穴の警告帯（赤ストライプ）を敷く長さ(m)。変更後は Build で反映
     void  SetWarnLength(float m){ warnLength_ = m; }
@@ -114,4 +119,6 @@ private:
 
     // 静的レールのジョイントをまとめるベイク先（Build 中だけ使い、最後に EmitMesh する）
     RoadMeshBuilder bakeJoints_;
+    std::vector<KazumimiEngine::Vector3> removedJoints_;  // 消したジョイント（SetRemovedJoints）
+    std::vector<KazumimiEngine::Vector3> jointPositions_; // 置いたジョイント（JointPositions）
 };

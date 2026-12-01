@@ -163,7 +163,9 @@ private:
     // レールを離れて空中(弾道)状態へ移行する。landCooldown=元のレールへすぐ再着地しない猶予
     void EnterAir(const KazumimiEngine::Vector3& startPos, const KazumimiEngine::Vector3& tangent, float upVelocity, float landCooldown);
     // 端から空中へ飛び出す（Gap レール用）。飛び出す端は今の高さを保つ
-    void DetachToAir(const KazumimiEngine::SplineRail& rail, float edgeDistance);
+    // 動く足場の上で足が離れた：足場の設定が「ついて行く」でなければ、レールを離れて空中へ
+    void LeaveMovingRail(const KazumimiEngine::SplineRail& rail);
+    void DetachToAir(const KazumimiEngine::SplineRail& rail, float edgeDistance, float dt);
     // 自由落下・着地判定・落下死
     void UpdateAir(const std::vector<KazumimiEngine::SplineRail>& rails, float dt);
     // 空中でも真下のレールのブロックと当たる（側面・天井・上面）。ブロックの上に着地したら true
@@ -221,6 +223,9 @@ private:
     float   runTime_ = 0.0f;                    // 壁に止められずに歩き続けている秒
     KazumimiEngine::Vector3 airVelocity_ { 0.0f, 0.0f, 0.0f };  // 空中の速度 (m/s)
     float   airLandCooldown_ = 0.0f;            // 飛び出した直後に "元のレール" へ即着地しない猶予 (秒)
+    float   airSpeed_ = 0.0f;                   // 空中の前後の速さ（レールの上で歩いていた速さと同じ）(m/s)
+    float   coyoteTimer_ = 0.0f;                // 歩いて足場を離れてから、まだジャンプを受け付ける残り秒（コヨーテタイム）
+    bool    pendingJump_ = false;               // 押したジャンプがまだ使われていない（端を越えたフレームに押した分を次のフレームへ）
     int     airFromRail_ = -1;                  // 飛び出した元のレール番号
     KazumimiEngine::Vector3 airDir_ { 0.0f, 0.0f, 0.0f };       // 空中に出た時の進行方向(水平・単位)。前後だけ操作できる
 

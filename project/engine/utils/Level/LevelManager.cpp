@@ -117,18 +117,21 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
     json guideEndArray   = json::array();
     json guideModeArray  = json::array();
     json guideAlignArray = json::array();
+    json jumpCarryArray  = json::array();
     json guideDwellArray = json::array();
     for ( size_t i = 0; i < levelData.railLines.size(); ++i ) {
         guideStartArray.push_back(( i < levelData.railGuideStarts.size() ) ? levelData.railGuideStarts[i] : 0.0f);
         guideEndArray.push_back(( i < levelData.railGuideEnds.size() ) ? levelData.railGuideEnds[i] : -1.0f);
         guideModeArray.push_back(( i < levelData.railGuideModes.size() ) ? levelData.railGuideModes[i] : 0);
         guideAlignArray.push_back(( i < levelData.railGuideAligns.size() ) ? levelData.railGuideAligns[i] : 0);
+        jumpCarryArray.push_back(( i < levelData.railJumpCarries.size() ) ? levelData.railJumpCarries[i] : 0);
         guideDwellArray.push_back(( i < levelData.railGuideDwells.size() ) ? levelData.railGuideDwells[i] : 0.0f);
     }
     rootJson["railGuideStarts"] = guideStartArray;
     rootJson["railGuideEnds"]   = guideEndArray;
     rootJson["railGuideModes"]  = guideModeArray;
     rootJson["railGuideAligns"] = guideAlignArray;
+    rootJson["railJumpCarries"] = jumpCarryArray;
     rootJson["railGuideDwells"] = guideDwellArray;
 
     // 路線のグループ名（railLines と数を合わせて保存）
@@ -223,6 +226,12 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
     rootJson["startNodeIndex"] = levelData.startNodeIndex;
     rootJson["goalRailIndex"]  = levelData.goalRailIndex;
     rootJson["goalNodeIndex"]  = levelData.goalNodeIndex;
+
+    // 道のつなぎ目の部品（消した所・表示のしかた）
+    json jointArray = json::array();
+    for ( const auto& joint : levelData.removedJoints ) { jointArray.push_back({ joint.x, joint.y, joint.z }); }
+    rootJson["removedJoints"] = jointArray;
+    rootJson["roadJointVisible"] = levelData.roadJointVisible;
 
     // カメラ演出ゾーン
     json camArray = json::array();
@@ -416,6 +425,9 @@ LevelData LevelManager::Load(const std::string& fileName){
     if ( rootJson.contains("railGuideAligns") && rootJson["railGuideAligns"].is_array() ) {
         for ( const auto& guideAlignJson : rootJson["railGuideAligns"] ) { levelData.railGuideAligns.push_back(guideAlignJson.get<int>()); }
     }
+    if ( rootJson.contains("railJumpCarries") && rootJson["railJumpCarries"].is_array() ) {
+        for ( const auto& jumpCarryJson : rootJson["railJumpCarries"] ) { levelData.railJumpCarries.push_back(jumpCarryJson.get<int>()); }
+    }
     if ( rootJson.contains("railGuideDwells") && rootJson["railGuideDwells"].is_array() ) {
         for ( const auto& guideDwellJson : rootJson["railGuideDwells"] ) { levelData.railGuideDwells.push_back(guideDwellJson.get<float>()); }
     }
@@ -526,6 +538,17 @@ LevelData LevelManager::Load(const std::string& fileName){
     levelData.goalRailIndex  = rootJson.value("goalRailIndex", -1);
     levelData.goalNodeIndex  = rootJson.value("goalNodeIndex", 0);
 
+    // 道のつなぎ目の部品（無ければ：消した所なし・常に表示）
+    levelData.removedJoints.clear();
+    if ( rootJson.contains("removedJoints") && rootJson["removedJoints"].is_array() ) {
+        for ( const auto& joint : rootJson["removedJoints"] ) {
+            if ( joint.is_array() && joint.size() >= 3 ) {
+                levelData.removedJoints.push_back({ joint[0].get<float>(), joint[1].get<float>(), joint[2].get<float>() });
+            }
+        }
+    }
+    levelData.roadJointVisible = rootJson.value("roadJointVisible", 1);
+
     // カメラ演出ゾーン
     if ( rootJson.contains("cameraZones") && rootJson["cameraZones"].is_array() ) {
         for ( const auto& zoneJson : rootJson["cameraZones"] ) {
@@ -591,6 +614,7 @@ LevelData LevelManager::Load(const std::string& fileName){
     levelData.railGuideEnds.resize(levelData.railLines.size(), -1.0f);
     levelData.railGuideModes.resize(levelData.railLines.size(), 0);
     levelData.railGuideAligns.resize(levelData.railLines.size(), 0);
+    levelData.railJumpCarries.resize(levelData.railLines.size(), 0);
     levelData.railGuideDwells.resize(levelData.railLines.size(), 0.0f);
     levelData.railGroups.resize(levelData.railLines.size());
     levelData.railMotionTypes.resize(levelData.railLines.size(), 0);

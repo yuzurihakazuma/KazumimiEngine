@@ -62,6 +62,7 @@ public:
     const std::vector<float>& GetRailGuideEnds() const{ return data_->railGuideEnds; }     // ガイド区間の終了(m)。-1=終点
     const std::vector<int>&   GetRailGuideModes() const{ return data_->railGuideModes; }   // 0=一周/1=往復
     const std::vector<int>&   GetRailGuideAligns() const{ return data_->railGuideAligns; } // 0=向き固定/1=列車式回転
+    const std::vector<int>&   GetRailJumpCarries() const{ return data_->railJumpCarries; } // 動く足場の上でジャンプした時
     const std::vector<float>& GetRailGuideDwells() const{ return data_->railGuideDwells; } // 停車時間(秒)
     const std::vector<int>&   GetRailOneWay() const{ return data_->railOneWay; }
     const std::vector<float>& GetRailSpeedMuls() const{ return data_->railSpeedMuls; }
@@ -279,6 +280,11 @@ public:
     void DeleteSelectedNodes();
     void DuplicateRail(int railIdx);
 
+    // レールのつなぎ直し（RailSplitMerge を呼び、敵の付け替えをゲーム側へ知らせる。Undo は形の変化で自動で積まれる）
+    bool SplitRail(int rail, int node);        // node の所で 2 本に分ける
+    bool SplitRailEqual(int rail, int pieces); // 同じ長さの pieces 本に分ける
+    bool MergeRails(int keep, int other);      // 端でつながった other を keep へまとめて 1 本にする
+
     // 近いレール同士を連結する：各レールの端点が他レール「本体（途中含む）」の
     // すぐ近くにあれば、その最近点へ端点を寄せて相手にも共有ノードを挿入する。
     // 端点溶接（端点同士）では届かない「線の途中での合流」も繋げられる。
@@ -319,7 +325,11 @@ public:
     // 編集対象の固定：ONの間は Game View のクリックで編集対象レールが切り替わらない
     //   （リフト調整中に他のレールへ触れて、動きタブの内容が消えてしまう事故を防ぐ）
     bool  IsEditTargetLocked() const{ return lockEditTarget_; }
-    int   GetJointVisible() const{ return railJointVisible_; } // 0=エディタのみ/1=常に/2=非表示
+    int   GetJointVisible() const{ return data_ ? data_->roadJointVisible : 1; } // 0=エディタのみ/1=常に/2=非表示
+    // 道のつなぎ目の部品を消した所（マップに保存）。消す・全部戻すと道を作り直す
+    const std::vector<Vector3>& GetRemovedJoints() const;
+    void  RemoveJointAt(const Vector3& at);
+    void  RestoreAllJoints();
 
 private:
     // 編集対象（所有しない）。アドレスは LevelEditor の levelData_ メンバで安定。
@@ -412,6 +422,7 @@ private:
     void DrawManageTab();            // 「管理」タブ：下の 4 つを順に呼ぶ（＋元に戻す・操作ヘルプ）
     void DrawVerifySection();        //   検証（ジャンプの予測線・動きのプレビュー・到達チェック・ゴースト走行）
     void DrawRailListSection();      //   路線の一覧（選ぶ・複製・削除・グループで絞る）
+    void DrawSplitMergeSection();    //   つなぎ直し（選んだレールを分ける・となりのレールとまとめる）
     void DrawSelectedRailSection();  //   選んだレールの設定（操作の向き・地面・表示・道の見た目・スタートとゴール）
     void DrawNodeListSection();      //   ノードの一覧（足す・はさむ・消す・座標を打つ）
     void DrawRailCameraSettings();   //   （選んだレールの設定の中）このレールに乗っている間のカメラ
@@ -425,7 +436,6 @@ private:
     void DrawGroupMotionSection();   //   グループをまとめて動かす
     void DrawItemsTab();             // 「配置物」タブ：穴（落ちる区間）
     void DrawJointsTab();            // 「接続」タブ：つなぐ道具・つながりの一覧と切断・つながっていない端の一覧
-    int   railJointVisible_  = 1;     // ジョイント表示：0=エディタのみ / 1=常に / 2=非表示
 
     // 接続一覧（接続タブ）で選択中の行（-1=なし）
     int   selectedConnection_ = -1;
@@ -459,6 +469,9 @@ public:
     struct RailRemap {
         std::vector<int> oldToNew;               // 変わる前のレール番号 → 変わった後の番号（-1=そのレールは無くなった）
         std::vector<LevelEnemyData> revived;     // よみがえったレールに載っていた敵（変わった後の番号で）
+        // 番号は残るが、形が変わって載っている物の距離が付け替わったレール（変わる前の番号。分けた・まとめた・それを戻した）。
+        //   敵はこのレールの分をいったん外して revived で置き直す。レール＋距離で物を持つ側は、場所から載せ直す
+        std::vector<int> reshaped;
     };
     // 付け替えを1つ取り出す（無ければ false）。起きた順に返すので、順番どおりに当てはめればよい
     bool ConsumeRailRemap(RailRemap& out);
@@ -529,7 +542,7 @@ private:
     //   レールの数や並びが変わる手（削除・追加）を戻す時に一緒に戻す（戻さないと後ろのレールの設定が1つずつずれる）
     struct RailSettings {
         std::vector<int>   groundTypes, visible, lineModes, roadModes, endPlazas;
-        std::vector<int>   guideRails, guideModes, guideAligns;
+        std::vector<int>   guideRails, guideModes, guideAligns, jumpCarries;
         std::vector<float> guideStarts, guideEnds, guideDwells;
         std::vector<std::string> groups;
         std::vector<std::vector<int>> nodeHoles;
@@ -553,11 +566,18 @@ private:
         std::vector<int> railIds;            // その時のレールの固定ID（並びの変化を正確に知るため）
         RailSettings settings;               // レールごとの設定
         std::vector<LevelEnemyData> enemies; // 敵の配置（消えたレールに載っていた敵をよみがえらせる）
+        // レールを番号で指している物（スタート・ゴール・カメラゾーン）
+        int startRail = 0, startNode = 0, goalRail = -1, goalNode = 0;
+        std::vector<LevelCameraZone> cameraZones;
     };
     // 今の状態を履歴の1コマとして写し取る（レールの固定IDはここでそろえる）
     RailSnapshot CaptureSnapshot();
-    // レールの並びが restoredIds の状態へ変わる時に、ゲーム側へ敵の付け替えを知らせる
-    void QueueRailRemap(const std::vector<int>& restoredIds, const std::vector<LevelEnemyData>& restoredEnemies);
+    // レールの並びが restoredIds の状態へ変わる時に、ゲーム側へ敵の付け替えを知らせる。
+    //   両方にあるレールでも形が違う物（分けた・まとめたレール）は、そのレールの敵を戻した先の配置で置き直す
+    void QueueRailRemap(const std::vector<int>& restoredIds, const std::vector<LevelEnemyData>& restoredEnemies,
+                        const std::vector<std::vector<Vector3>>& restoredLines);
+    // 分ける・まとめるの後：dropped のレールの敵をゲーム側で外し、kept のレールに載った敵（data_->enemies の今の値）を置き直す
+    void QueueEnemyRewrite(int oldRailCount, const std::vector<int>& dropped, const std::vector<int>& kept);
     std::vector<RailSnapshot> undoStack_;
     std::vector<RailSnapshot> redoStack_;
     RailSnapshot committed_;        // 直近の安定状態（チェックポイント）

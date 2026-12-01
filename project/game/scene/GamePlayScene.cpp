@@ -440,7 +440,11 @@ void GamePlayScene::ApplyRailRemaps(){
 	if ( !enemyEditor_ || !levelEditor ) return;
 	RailEditor::RailRemap remap;
 	while ( levelEditor->GetRailEditor()->ConsumeRailRemap(remap) ) {
-		enemyEditor_->ApplyRailRemap(remap.oldToNew, EnemyLevelConvert::ToSpawnDatas(remap.revived));
+		// 形が変わったレールの敵は、いったん外して revived で置き直す
+		std::vector<int> enemyMap = remap.oldToNew;
+		for ( int rail : remap.reshaped ) { if ( rail >= 0 && rail < ( int ) enemyMap.size() ) { enemyMap[rail] = -1; } }
+		enemyEditor_->ApplyRailRemap(enemyMap, EnemyLevelConvert::ToSpawnDatas(remap.revived));
+		flip_.ApplyRailRemap(remap.oldToNew, remap.reshaped); // 反転のスイッチ・ポイント・道の番号もついていく
 		railErasedPending_ = true; // 番号が変わったので、この後のレール作り直しで距離を張り直さない
 	}
 }
@@ -558,6 +562,7 @@ void GamePlayScene::SyncRailsFromEditor(bool simple){
 	}
 
 	railField_.Sync(GetCamera(), whiteTex);               // レール本体＋緑線を作り直す
+	roadMesh_.SetRemovedJoints(editorManager->GetEditorRemovedJoints()); // 消したジョイントは置かない
 	roadMesh_.Build(railField_.GetRails(), GetCamera());  // レール下の道メッシュも敷き直す
 	dissolveRoad_.Build(railField_.GetRails());             // SDF溶け道のパネル敷設点も打ち直す
 	trainVisuals_.Build(railField_.GetRails(), textures_["noise0"].srvIndex); // 列車と線路
@@ -753,6 +758,7 @@ void GamePlayScene::UpdatePlayMode(){
 		std::vector<EggCombo::Blocker> blockers;
 		for ( size_t i = 0; i < centers.size(); ++i ) { blockers.push_back({ centers[i], radii[i] }); }
 		eggCombo_.SetAimBlockers(blockers);
+		aimThrow_.SetLockSpheres(centers, radii); // 時計（反転スイッチ）にもロックオンする
 	}
 	// 狙いの線・球（デバッグ）は「当たり判定を表示」の時だけ
 	aimThrow_.SetDebugVisible(showHitShapes_);
@@ -1005,6 +1011,7 @@ void GamePlayScene::ResetStageForRetry(){
 	coinSystem_.ResetPlay();
 	blockSystem_.ResetPlay();
 	flip_.ResetToFront();
+	flip_.ResetSummons(); // 時計で出した道も、最初の状態へ
 }
 
 // =====================================================================
@@ -1049,6 +1056,8 @@ SceneEditContext GamePlayScene::MakeEditContext(){
 	context.editing     = ( editorManager->GetMode() == EngineMode::Edit );
 	context.backdrop    = &backdrop_;
 	context.stageName   = kStageName;
+	context.roadJoints  = &roadMesh_.JointPositions();
+	context.flip        = &flip_;
 	return context;
 }
 

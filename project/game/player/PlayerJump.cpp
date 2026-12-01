@@ -32,8 +32,27 @@ void PlayerJump::UpdateVelocity(bool pressed, bool held, bool locked, float dt){
     }
     // ふんばり中はSPACE長押しで「弱い重力＋ゆるい上昇」へなめらかに移行。目標の上向き速度は
     // 回数ごとに 0.65 倍ずつ減衰（1回目フル → 2回目65% → 3回目42%...）。それ以外は通常重力
-    float target = kFlutterTarget * std::pow(kFlutterDecay, ( float ) flutterCount_);
-    fluttering_ = StepFlutterOrGravity(velocity_, flutterTime_, target, gravity_, held && !grounded_, dt);
+    fluttering_ = StepFlutterOrGravity(velocity_, flutterTime_, FlutterTarget(), gravity_, held && !grounded_, dt);
+}
+
+float PlayerJump::FlutterTarget() const{
+    return kFlutterTarget * std::pow(kFlutterDecay, ( float ) flutterCount_);
+}
+
+bool PlayerJump::StepAirVelocity(float& upVelocity, bool pressed, bool held, float dt){
+    if ( pressed ) {
+        // レールの上の空中と同じ：押し直すとふんばりを満たす（回数ごとに弱くなる）
+        flutterTime_ = kFlutterTime;
+        ++flutterCount_;
+    }
+    fluttering_ = StepFlutterOrGravity(upVelocity, flutterTime_, FlutterTarget(), gravity_, held, dt);
+    return fluttering_;
+}
+
+void PlayerJump::JumpAfterLeaving(){
+    Launch(power_);
+    flutterTime_  = kFlutterTime;
+    flutterCount_ = 0;
 }
 
 bool PlayerJump::StepFlutterOrGravity(float& upVelocity, float& flutterTimeLeft, float target,

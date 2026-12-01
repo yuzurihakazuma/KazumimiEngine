@@ -165,6 +165,7 @@ struct LevelData{
     std::vector<float> railGuideEnds;   // ガイド上の終了距離(m)。-1=ガイドの終点まで
     std::vector<int>   railGuideModes;  // 0=一周ループ / 1=往復（端でコサイン緩急の滑らか折り返し）/ 2=片道
     std::vector<int>   railGuideAligns; // 0=向きそのまま / 1=列車式（経路のカーブに合わせて転回する）
+    std::vector<int>   railJumpCarries; // 動く足場の上でジャンプした時：0=自動（列車はついて行く・ほかはその場で跳ぶ）/ 1=ついて行く / 2=その場で跳ぶ
     std::vector<float> railGuideDwells; // 停車時間(秒)：往復=両端で停まる / 片道=出発までの待ち（0=なし）
     std::vector<std::string> railGroups; // 路線のグループ名（空=未分類。リスト絞り込み/一括操作用）
     std::vector<CoinData> coins;         // 収集物（コイン）の配置
@@ -204,6 +205,10 @@ struct LevelData{
     // ゴール地点（レール番号＋ノード番号）。railIndex=-1 なら未設定
     int goalRailIndex = -1;
     int goalNodeIndex = 0;
+
+    // 道のつなぎ目の部品（road_joint）：消した所（部品を置く道の上の点。近くの部品を出さない）と、表示のしかた
+    std::vector<Vector3> removedJoints;
+    int roadJointVisible = 1; // 0=エディタのみ / 1=常に / 2=非表示
 
     // レール上のカメラ演出ゾーン（プレイヤーが近づくとカメラが指定位置・画角になる）
     std::vector<LevelCameraZone> cameraZones;

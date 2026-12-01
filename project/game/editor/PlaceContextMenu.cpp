@@ -2,6 +2,7 @@
 #include "game/editor/SceneEditContext.h"
 #include "game/enemy/Enemy.h"
 #include "game/enemy/EnemyEditor.h"
+#include "game/flip/WorldFlip.h"
 #include "game/stage/BlockSystem.h"
 #include "engine/utils/Level/LevelEditor.h"
 #include "engine/utils/Level/RailEditor.h"
@@ -76,7 +77,10 @@ void PlaceContextMenu::OpenIfRequested(const SceneEditContext& context, bool any
 			if ( d < best ) { best = d; coinIndex_ = i; }
 		}
 	}
-	if ( hasRail || enemyIndex_ >= 0 || blockIndex_ >= 0 || coinIndex_ >= 0 ) {
+	flipPoint_ = context.flip ? context.flip->PointNearMouse(context, 28.0f) : -1;
+	jointIndex_ = context.FindJointNearMouse(kNearPx);
+	if ( jointIndex_ >= 0 ) { jointPos_ = ( *context.roadJoints )[jointIndex_]; }
+	if ( hasRail || enemyIndex_ >= 0 || blockIndex_ >= 0 || coinIndex_ >= 0 || jointIndex_ >= 0 || flipPoint_ >= 0 ) {
 		placeRail_ = hasRail ? pick.rail : -1;
 		placeDist_ = hasRail ? pick.dist : 0.0f;
 		ImGui::OpenPopup(kPopupId);
@@ -159,6 +163,29 @@ void PlaceContextMenu::DrawExistingItems(const SceneEditContext& context){
 				context.levelEditor->MarkDirty(); // コイン削除も[未保存]・自動保存の対象にする
 			}
 			coinIndex_ = -1;
+		}
+	}
+	if ( flipPoint_ >= 0 && context.flip && flipPoint_ < context.flip->PointCount() ) {
+		ImGui::Separator();
+		static const char* kModes[] = { "ここで反転", "ここから表", "ここから裏" };
+		const int mode = context.flip->PointMode(flipPoint_);
+		ImGui::TextDisabled("切り替えポイント %d（%s）", flipPoint_, kModes[mode < 0 || mode > 2 ? 0 : mode]);
+		if ( ImGui::BeginMenu("切り替え方を変える") ) {
+			for ( int m = 0; m < 3; ++m ) {
+				if ( ImGui::MenuItem(kModes[m], nullptr, m == mode) ) { context.flip->SetPointMode(flipPoint_, m); }
+			}
+			ImGui::EndMenu();
+		}
+		if ( ImGui::MenuItem("この切り替えポイントを消す") ) {
+			context.flip->ErasePoint(flipPoint_);
+			flipPoint_ = -1;
+		}
+	}
+	if ( jointIndex_ >= 0 ) {
+		ImGui::Separator();
+		if ( ImGui::MenuItem("このジョイント（つなぎ目の部品）を消す") ) {
+			context.editor->RemoveEditorJoint(jointPos_);
+			jointIndex_ = -1;
 		}
 	}
 }

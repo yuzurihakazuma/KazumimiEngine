@@ -11,6 +11,7 @@
 #include "engine/utils/ImGuiManager.h"
 #include "engine/base/Input.h"
 #include "engine/rail/SplineRail.h" // ブロックのノード錨の更新（弧長の計測）に使う
+#include "engine/utils/Level/RailSplitMerge.h"
 
 namespace KazumimiEngine {
 
@@ -714,6 +715,7 @@ void RailEditor::SyncRailArraySizes(){
 	data_->railGuideEnds.resize(n, -1.0f);
 	data_->railGuideModes.resize(n, 0);
 	data_->railGuideAligns.resize(n, 0);
+	data_->railJumpCarries.resize(n, 0);
 	data_->railGuideDwells.resize(n, 0.0f);
 	data_->railGroups.resize(n);
 	data_->railNodeHoles.resize(n);
@@ -782,6 +784,7 @@ int RailEditor::AppendRail(std::vector<Vector3> line, const std::string& group){
 	data_->railGuideEnds.push_back(-1.0f);
 	data_->railGuideModes.push_back(0);
 	data_->railGuideAligns.push_back(0);
+	data_->railJumpCarries.push_back(0);
 	data_->railGuideDwells.push_back(0.0f);
 	data_->railGroups.push_back(group);
 	data_->railNodeHoles.push_back(std::vector<int>(nodeCount, 0));
@@ -838,6 +841,7 @@ void RailEditor::EraseRail(int idx){
 	data_->railGuideEnds.erase(data_->railGuideEnds.begin() + idx);
 	data_->railGuideModes.erase(data_->railGuideModes.begin() + idx);
 	data_->railGuideAligns.erase(data_->railGuideAligns.begin() + idx);
+	if ( idx < ( int ) data_->railJumpCarries.size() ) { data_->railJumpCarries.erase(data_->railJumpCarries.begin() + idx); }
 	data_->railGuideDwells.erase(data_->railGuideDwells.begin() + idx);
 	data_->railGroups.erase(data_->railGroups.begin() + idx);
 	data_->railNodeHoles.erase(data_->railNodeHoles.begin() + idx);
@@ -864,6 +868,15 @@ void RailEditor::EraseRail(int idx){
 	for ( auto& train : data_->railTrains ) {
 		if ( train.boardFor == idx ) { train.boardFor = -1; }
 		else if ( train.boardFor > idx ) { --train.boardFor; }
+	}
+	// スタート・ゴール・カメラゾーン：消したレールを指していたら外し（スタートは 0 番の始点へ）、後ろは番号を1つ前へ
+	if ( data_->startRailIndex == idx ) { data_->startRailIndex = 0; data_->startNodeIndex = 0; }
+	else if ( data_->startRailIndex > idx ) { --data_->startRailIndex; }
+	if ( data_->goalRailIndex == idx ) { data_->goalRailIndex = -1; }
+	else if ( data_->goalRailIndex > idx ) { --data_->goalRailIndex; }
+	std::erase_if(data_->cameraZones, [idx](const LevelCameraZone& zone){ return zone.railIndex == idx; });
+	for ( auto& zone : data_->cameraZones ) {
+		if ( zone.railIndex > idx ) { --zone.railIndex; }
 	}
 	// コインの付け替え：消したレール上のコインは削除、後ろのレールのコインは番号を1つ前へ
 	std::erase_if(data_->coins, [idx](const CoinData& coin){ return coin.rail == idx; });
@@ -1604,37 +1617,72 @@ void RailEditor::DeleteSelectedNodes(){
 // 路線を複製して選択（少し奥にずらしたコピー）
 void RailEditor::DuplicateRail(int railIdx){
 	if ( railIdx < 0 || railIdx >= ( int ) data_->railLines.size() ) return;
-
+	SyncRailArraySizes();
 	std::vector<Vector3> copy = data_->railLines[railIdx];
 	for ( auto& n : copy ) { n.z += 2.0f; }
-	data_->railLines.push_back(std::move(copy));
-	data_->railTypes.push_back(data_->railTypes[railIdx]);
-	data_->railMotions.push_back(data_->railMotions[railIdx]);
-	data_->railGroundTypes.push_back(( railIdx < ( int ) data_->railGroundTypes.size() ) ? data_->railGroundTypes[railIdx] : 0);
-	data_->railVisible.push_back(( railIdx < ( int ) data_->railVisible.size() ) ? data_->railVisible[railIdx] : 1);
-	data_->railLineModes.push_back(( railIdx < ( int ) data_->railLineModes.size() ) ? data_->railLineModes[railIdx] : 0);
-	data_->railRoadModes.push_back(( railIdx < ( int ) data_->railRoadModes.size() ) ? data_->railRoadModes[railIdx] : 0);
-	data_->railEndPlazas.push_back(( railIdx < ( int ) data_->railEndPlazas.size() ) ? data_->railEndPlazas[railIdx] : 0);
-	data_->railGuideRails.push_back(( railIdx < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[railIdx] : -1);
-	data_->railGuideStarts.push_back(( railIdx < ( int ) data_->railGuideStarts.size() ) ? data_->railGuideStarts[railIdx] : 0.0f);
-	data_->railGuideEnds.push_back(( railIdx < ( int ) data_->railGuideEnds.size() ) ? data_->railGuideEnds[railIdx] : -1.0f);
-	data_->railGuideModes.push_back(( railIdx < ( int ) data_->railGuideModes.size() ) ? data_->railGuideModes[railIdx] : 0);
-	data_->railGuideAligns.push_back(( railIdx < ( int ) data_->railGuideAligns.size() ) ? data_->railGuideAligns[railIdx] : 0);
-	data_->railGuideDwells.push_back(( railIdx < ( int ) data_->railGuideDwells.size() ) ? data_->railGuideDwells[railIdx] : 0.0f);
-	data_->railGroups.push_back(( railIdx < ( int ) data_->railGroups.size() ) ? data_->railGroups[railIdx] : "");
-	if ( railIdx < ( int ) data_->railNodeHoles.size() ) data_->railNodeHoles.push_back(data_->railNodeHoles[railIdx]);
-	else                                                 data_->railNodeHoles.push_back(std::vector<int>(data_->railLines.back().size(), 0));
-	data_->railMotionTypes.push_back(( railIdx < ( int ) data_->railMotionTypes.size() ) ? data_->railMotionTypes[railIdx] : 0);
-	data_->railMotionPhases.push_back(( railIdx < ( int ) data_->railMotionPhases.size() ) ? data_->railMotionPhases[railIdx] : 0.0f);
-	data_->railMotionTriggers.push_back(( railIdx < ( int ) data_->railMotionTriggers.size() ) ? data_->railMotionTriggers[railIdx] : 0);
-	data_->railAppearTriggers.push_back(( railIdx < ( int ) data_->railAppearTriggers.size() ) ? data_->railAppearTriggers[railIdx] : -1);
-	data_->railOneWay.push_back(( railIdx < ( int ) data_->railOneWay.size() ) ? data_->railOneWay[railIdx] : 0);
-	data_->railSpeedMuls.push_back(( railIdx < ( int ) data_->railSpeedMuls.size() ) ? data_->railSpeedMuls[railIdx] : 1.0f);
-	data_->railCameras.push_back(( railIdx < ( int ) data_->railCameras.size() ) ? data_->railCameras[railIdx] : RailCamera {});
-	data_->railTrains.push_back(( railIdx < ( int ) data_->railTrains.size() ) ? data_->railTrains[railIdx] : RailTrain {});
-	data_->railSkins.push_back(( railIdx < ( int ) data_->railSkins.size() ) ? data_->railSkins[railIdx] : RailSkin {});
-	SelectWholeRail(( int ) data_->railLines.size() - 1);
+	const int newRail = RailSplitMerge::AppendCopy(*data_, railIdx, std::move(copy));
+	SelectWholeRail(newRail);
 	RebuildRailPoints();
+}
+
+// =====================================================================
+//  つなぎ直し（分ける・まとめる）
+// =====================================================================
+// 分ける・まとめるの後の敵の付け替え：dropped のレールの敵はゲーム側でいったん外し、
+//   kept のレールに今載っている敵（RailSplitMerge が距離を引き直した data_->enemies）を置き直す
+void RailEditor::QueueEnemyRewrite(int oldRailCount, const std::vector<int>& dropped, const std::vector<int>& kept){
+	RailRemap remap;
+	remap.oldToNew.resize(oldRailCount);
+	for ( int rail = 0; rail < oldRailCount; ++rail ) { remap.oldToNew[rail] = rail; }
+	for ( int rail : dropped ) {
+		if ( rail >= 0 && rail < oldRailCount ) { remap.reshaped.push_back(rail); }
+	}
+	for ( const LevelEnemyData& enemy : data_->enemies ) {
+		if ( std::find(kept.begin(), kept.end(), enemy.railIndex) != kept.end() ) { remap.revived.push_back(enemy); }
+	}
+	railRemaps_.push_back(std::move(remap));
+}
+
+bool RailEditor::SplitRail(int rail, int node){
+	SyncRailArraySizes();
+	const int oldCount = ( int ) data_->railLines.size();
+	const int newRail = RailSplitMerge::SplitAtNode(*data_, rail, node);
+	if ( newRail < 0 ) return false;
+	QueueEnemyRewrite(oldCount, { rail }, { rail, newRail });
+	SyncRailArraySizes();
+	++blockVersion_;
+	selectedRailNode_ = -1;
+	SelectWholeRail(newRail); // 分けた先を選ぶ（どこで切れたか見て分かるように）
+	RebuildRailPoints();
+	return true;
+}
+
+bool RailEditor::SplitRailEqual(int rail, int pieces){
+	SyncRailArraySizes();
+	const int oldCount = ( int ) data_->railLines.size();
+	const std::vector<int> rails = RailSplitMerge::SplitEqual(*data_, rail, pieces);
+	if ( rails.size() < 2 ) return false;
+	QueueEnemyRewrite(oldCount, { rail }, rails);
+	SyncRailArraySizes();
+	++blockVersion_;
+	selectedRailNode_ = -1;
+	SelectWholeRail(rail);
+	RebuildRailPoints();
+	return true;
+}
+
+bool RailEditor::MergeRails(int keep, int other){
+	SyncRailArraySizes();
+	const int oldCount = ( int ) data_->railLines.size();
+	if ( !RailSplitMerge::MergeInto(*data_, keep, other) ) return false;
+	QueueEnemyRewrite(oldCount, { keep, other }, { keep });
+	EraseRail(other); // other の上の物はもう keep へ移してある（番号の詰め直しと、その知らせは EraseRail が行う）
+	const int kept = ( keep > other ) ? keep - 1 : keep;
+	selectedRailNode_ = -1;
+	ClearMultiSelection();
+	SelectWholeRail(kept);
+	RebuildRailPoints();
+	return true;
 }
 
 // 近いレール同士を連結する（端点 → 他レール本体の最近点へ寄せて共有ノードを挿入）。
@@ -1980,6 +2028,7 @@ RailEditor::RailSettings RailEditor::CaptureRailSettings() const{
 	settings.guideRails     = data_->railGuideRails;
 	settings.guideModes     = data_->railGuideModes;
 	settings.guideAligns    = data_->railGuideAligns;
+	settings.jumpCarries    = data_->railJumpCarries;
 	settings.guideStarts    = data_->railGuideStarts;
 	settings.guideEnds      = data_->railGuideEnds;
 	settings.guideDwells    = data_->railGuideDwells;
@@ -2006,6 +2055,7 @@ void RailEditor::ApplyRailSettings(const RailSettings& settings){
 	data_->railGuideRails     = settings.guideRails;
 	data_->railGuideModes     = settings.guideModes;
 	data_->railGuideAligns    = settings.guideAligns;
+	data_->railJumpCarries    = settings.jumpCarries;
 	data_->railGuideStarts    = settings.guideStarts;
 	data_->railGuideEnds      = settings.guideEnds;
 	data_->railGuideDwells    = settings.guideDwells;
@@ -2034,6 +2084,11 @@ RailEditor::RailSnapshot RailEditor::CaptureSnapshot(){
 	snapshot.railIds  = railIds_;
 	snapshot.settings = CaptureRailSettings();
 	snapshot.enemies  = data_->enemies;
+	snapshot.startRail   = data_->startRailIndex;
+	snapshot.startNode   = data_->startNodeIndex;
+	snapshot.goalRail    = data_->goalRailIndex;
+	snapshot.goalNode    = data_->goalNodeIndex;
+	snapshot.cameraZones = data_->cameraZones;
 	return snapshot;
 }
 
@@ -2041,17 +2096,35 @@ RailEditor::RailSnapshot RailEditor::CaptureSnapshot(){
 //   ・今あるレールのうち、戻った先にも同じ ID があるもの → その番号へ付け替え（敵の編集はそのまま残る）
 //   ・戻った先に無いレール（戻すと無くなるレール）→ そのレールの敵は外す
 //   ・戻った先にだけあるレール（よみがえるレール）→ その時点に載っていた敵をよみがえらせる
-void RailEditor::QueueRailRemap(const std::vector<int>& restoredIds, const std::vector<LevelEnemyData>& restoredEnemies){
+void RailEditor::QueueRailRemap(const std::vector<int>& restoredIds, const std::vector<LevelEnemyData>& restoredEnemies,
+                                const std::vector<std::vector<Vector3>>& restoredLines){
 	RailRemap remap;
 	remap.oldToNew.assign(railIds_.size(), -1);
+	// 両方にあっても形が違うレール（分けた・まとめた手）は、今の敵を外して、戻した先の敵を置き直す
+	//   （距離が付け替わっているので、番号だけ付け替えると場所がずれる・まとめた相手の敵が二重になる）
+	std::vector<char> reshaped(restoredIds.size(), 0);
+	auto sameLine = [](const std::vector<Vector3>& lhs, const std::vector<Vector3>& rhs){
+		if ( lhs.size() != rhs.size() ) return false;
+		for ( size_t i = 0; i < lhs.size(); ++i ) {
+			if ( lhs[i].x != rhs[i].x || lhs[i].y != rhs[i].y || lhs[i].z != rhs[i].z ) return false;
+		}
+		return true;
+	};
 	for ( size_t oldIndex = 0; oldIndex < railIds_.size(); ++oldIndex ) {
 		auto found = std::find(restoredIds.begin(), restoredIds.end(), railIds_[oldIndex]);
-		if ( found != restoredIds.end() ) { remap.oldToNew[oldIndex] = ( int ) ( found - restoredIds.begin() ); }
+		if ( found == restoredIds.end() ) continue;
+		const int newIndex = ( int ) ( found - restoredIds.begin() );
+		const bool hasLines = oldIndex < data_->railLines.size() && newIndex < ( int ) restoredLines.size();
+		remap.oldToNew[oldIndex] = newIndex;
+		if ( hasLines && !sameLine(data_->railLines[oldIndex], restoredLines[newIndex]) ) {
+			reshaped[newIndex] = 1;
+			remap.reshaped.push_back(( int ) oldIndex); // 今の敵は外して、戻した先の敵を置き直す
+		}
 	}
 	for ( const LevelEnemyData& enemy : restoredEnemies ) {
 		if ( enemy.railIndex < 0 || enemy.railIndex >= ( int ) restoredIds.size() ) continue;
 		const int railId = restoredIds[enemy.railIndex];
-		if ( std::find(railIds_.begin(), railIds_.end(), railId) == railIds_.end() ) {
+		if ( reshaped[enemy.railIndex] || std::find(railIds_.begin(), railIds_.end(), railId) == railIds_.end() ) {
 			remap.revived.push_back(enemy);
 		}
 	}
@@ -2073,14 +2146,21 @@ void RailEditor::RestoreSnapshot(const RailSnapshot& s){
 	const bool idsKnown = ( s.railIds.size() == s.lines.size() );
 	const bool structureChanges = idsKnown && ( s.railIds != railIds_ );
 	if ( structureChanges ) {
-		QueueRailRemap(s.railIds, s.enemies);
+		QueueRailRemap(s.railIds, s.enemies, s.lines);
 	}
 	data_->railLines = s.lines;
 	data_->railTypes = s.types;
 	if ( !s.motions.empty() ) { data_->railMotions = s.motions; } // 動くレール設定も復元
 	data_->coins = s.coins; // コイン配置も復元（レール削除のUndoでrail番号がズレないように）
 	data_->blocks = s.blocks; // ブロック配置も復元
-	if ( structureChanges ) { ApplyRailSettings(s.settings); }
+	if ( structureChanges ) {
+		ApplyRailSettings(s.settings);
+		data_->startRailIndex = s.startRail;
+		data_->startNodeIndex = s.startNode;
+		data_->goalRailIndex  = s.goalRail;
+		data_->goalNodeIndex  = s.goalNode;
+		data_->cameraZones    = s.cameraZones;
+	}
 	else if ( s.settings.skins.size() == data_->railLines.size() ) {
 		data_->railSkins = s.settings.skins; // 道の見た目（布ロード）は、変えた手そのものを戻せるように毎回戻す
 	}
@@ -2170,7 +2250,7 @@ void RailEditor::ResetToInitial(){
 	// 読込の後にレールを消した/足した時は、レールごとの設定と敵の番号も読込の時へ戻す
 	const bool idsKnown = ( initialRailIds_.size() == initialLines_.size() );
 	const bool structureChanges = idsKnown && ( initialRailIds_ != railIds_ );
-	if ( structureChanges ) { QueueRailRemap(initialRailIds_, initialEnemies_); }
+	if ( structureChanges ) { QueueRailRemap(initialRailIds_, initialEnemies_, initialLines_); }
 
 	data_->railLines   = initialLines_;
 	data_->railTypes   = initialTypes_;
@@ -2816,6 +2896,80 @@ void RailEditor::DrawRailListSection(){
 #endif
 }
 
+// つなぎ直し：選んだレールを分ける（選んだ点で 2 本に・同じ長さで何本かに）／端でつながったレールとまとめて 1 本にする
+void RailEditor::DrawSplitMergeSection(){
+#ifdef USE_IMGUI
+	const int rail = currentEditRailIndex_;
+	if ( rail < 0 || rail >= ( int ) data_->railLines.size() ) return;
+	if ( !ImGui::CollapsingHeader("つなぎ直し（分ける・まとめる）", ImGuiTreeNodeFlags_DefaultOpen) ) return;
+	ImGui::PushID("splitMerge");
+	const ImVec4 reasonColor(0.95f, 0.65f, 0.35f, 1.0f);
+
+	// --- 分ける：選んだ点で ---
+	const int node = selectedRailNode_;
+	const std::string nodeReason = RailSplitMerge::SplitBlockReason(*data_, rail, node);
+	if ( node < 0 ) {
+		ImGui::TextDisabled("道の途中の点を 1 つ選ぶと、そこで 2 本に分けられます");
+	} else if ( !nodeReason.empty() ) {
+		ImGui::TextColored(reasonColor, "%s", nodeReason.c_str());
+	} else {
+		char splitLabel[96];
+		snprintf(splitLabel, sizeof(splitLabel), "点 %d で 2 本に分ける", node);
+		if ( ImGui::Button(splitLabel) ) { SplitRail(rail, node); }
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip("点 %d より先を新しい路線（%d 番）にします。\n"
+				"切れ目の点は両方の路線が持つので、つながったまま歩けます。\n"
+				"コイン・ブロック・敵は、載っている場所しだいでどちらかへ移ります。", node, ( int ) data_->railLines.size());
+		}
+	}
+
+	// --- 分ける：同じ長さで ---
+	static int pieces = 2;
+	const std::string railReason = RailSplitMerge::SplitBlockReason(*data_, rail, -1);
+	ImGui::SetNextItemWidth(110.0f);
+	ImGui::SliderInt("本##splitPieces", &pieces, 2, 8);
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!railReason.empty());
+	if ( ImGui::Button("同じ長さで分ける") ) { SplitRailEqual(rail, pieces); }
+	ImGui::EndDisabled();
+	if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) {
+		ImGui::SetTooltip("%s", railReason.empty()
+			? "路線を同じ長さの何本かに分けます（切れ目に点が無ければ、道の上に点を足します）。\n新しい路線は番号の最後に足されます。"
+			: railReason.c_str());
+	}
+
+	// --- まとめる：端でつながった相手と ---
+	std::vector<int> partners;
+	for ( int other = 0; other < ( int ) data_->railLines.size(); ++other ) {
+		if ( other != rail && RailSplitMerge::FindWeld(*data_, rail, other).found ) { partners.push_back(other); }
+	}
+	if ( partners.empty() ) {
+		ImGui::TextDisabled("端どうしでつながった路線がありません（まとめる相手なし）");
+	}
+	for ( int other : partners ) {
+		ImGui::PushID(other);
+		const std::string mergeReason = RailSplitMerge::MergeBlockReason(*data_, rail, other);
+		char mergeLabel[96];
+		snprintf(mergeLabel, sizeof(mergeLabel), "路線 %d とまとめて 1 本にする", other);
+		ImGui::BeginDisabled(!mergeReason.empty());
+		if ( ImGui::Button(mergeLabel) ) { MergeRails(rail, other); }
+		ImGui::EndDisabled();
+		if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) { hoveredListRail_ = other; } // Game View で相手を光らせる
+		if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) {
+			if ( mergeReason.empty() ) {
+				ImGui::SetTooltip("路線 %d の番号・設定・向きを残して、路線 %d をつなげます。\n"
+					"路線 %d の上のコイン・ブロック・敵は路線 %d へ移り、路線 %d は無くなります\n"
+					"（それより後ろの路線の番号は 1 つずつ詰まります）。", rail, other, other, rail, other);
+			} else {
+				ImGui::SetTooltip("%s", mergeReason.c_str());
+			}
+		}
+		ImGui::PopID();
+	}
+	ImGui::PopID();
+#endif
+}
+
 // 管理タブ：選んだレールの設定（操作の向き・地面・表示・線のつなぎ方・丸広場・片方向・道の見た目・スタートとゴール）
 void RailEditor::DrawSelectedRailSection(){
 #ifdef USE_IMGUI
@@ -2907,6 +3061,8 @@ void RailEditor::DrawSelectedRailSection(){
 			}
 		}
 
+		DrawSplitMergeSection();
+
 		// --- 線のつなぎ方（ノードの位置は同じで「つなぎ方」だけが変わる）---
 		//   スプライン=置いた点を全部通るなめらかな曲線 / 直線=点をそのまま直線でつなぐ（カクカク）
 		data_->railLineModes.resize(data_->railLines.size(), 0);
@@ -2953,6 +3109,7 @@ void RailEditor::DrawSelectedRailSection(){
 					data_->railGuideEnds.resize(railTotal, -1.0f);
 					data_->railGuideModes.resize(railTotal, 0);
 					data_->railGuideAligns.resize(railTotal, 0);
+					data_->railJumpCarries.resize(railTotal, 0);
 					data_->railGuideDwells.resize(railTotal, 0.0f);
 					for ( int g = 0; g < ( int ) data_->railLines.size(); ++g ) {
 						if ( g == currentEditRailIndex_ || data_->railGroups[g] != currentGroup ) continue;
@@ -2975,6 +3132,7 @@ void RailEditor::DrawSelectedRailSection(){
 						data_->railGuideEnds[g]   = data_->railGuideEnds[currentEditRailIndex_];
 						data_->railGuideModes[g]  = data_->railGuideModes[currentEditRailIndex_];
 						data_->railGuideAligns[g] = data_->railGuideAligns[currentEditRailIndex_];
+						data_->railJumpCarries[g] = data_->railJumpCarries[currentEditRailIndex_];
 						data_->railGuideDwells[g] = data_->railGuideDwells[currentEditRailIndex_];
 					}
 					++railVersion_;
@@ -4335,6 +4493,25 @@ void RailEditor::DrawRailMotionSection(){
 				"ガイド追従リフトに設定すると、乗ってから出発する列車になる");
 		}
 
+		// ジャンプした時：跳んでいる間も足場と一緒に動くか（列車のように乗り続ける足場はついて行く。ほかは離れる）
+		data_->railJumpCarries.resize(data_->railLines.size(), 0);
+		{
+			int& jumpCarry = data_->railJumpCarries[currentEditRailIndex_];
+			if ( jumpCarry > 2 ) { jumpCarry = 2; } // 前の「勢いだけ持ち越す」(2)・「その場で跳ぶ」(3) は、どちらも「その場で跳ぶ」
+			const char* carryLabels[] = { "自動（列車はついて行く・ほかはその場で跳ぶ）",
+			                              "ついて行く（跳んでいる間も足場と一緒に動く）",
+			                              "その場で跳ぶ（足場から離れる。足場の動きは持ち越さない）" };
+			ImGui::SetNextItemWidth(320.0f);
+			if ( ImGui::Combo("ジャンプした時##jumpCarry", &jumpCarry, carryLabels, 3) ) { motionChanged = true; }
+			if ( ImGui::IsItemHovered() ) {
+				ImGui::SetTooltip("この足場の上でジャンプした・縁から落ちた時の動き方。\n"
+					"・ついて行く：跳んでいる間も足場に乗ったまま、足場と一緒に動く（列車・ずっと乗っている足場向け）。\n"
+					"・その場で跳ぶ：足場から離れ、足場の動きは持ち越さない（動く足場の上で真上に跳ぶと、足場だけ先へ行く）。\n"
+					"・自動：列車は「ついて行く」、ほかの動く足場は「その場で跳ぶ」。\n"
+					"動かないレールでは使わない");
+			}
+		}
+
 		// 渡し板：列車がこのレールの駅に止まった時だけ、ぱたんと倒れて開く板にする
 		{
 			data_->railTrains.resize(data_->railLines.size());
@@ -4712,10 +4889,45 @@ void RailEditor::DrawJointsTab(){
 	{
 		const char* jointModes[] = { "エディタのみ", "常に表示", "非表示" };
 		ImGui::SetNextItemWidth(140.0f);
-		ImGui::Combo("ジョイント表示", &railJointVisible_, jointModes, 3);
+		int jointVisible = data_->roadJointVisible;
+		if ( ImGui::Combo("ジョイント表示", &jointVisible, jointModes, 3) ) {
+			data_->roadJointVisible = jointVisible;
+			++blockVersion_; // マップの未保存に数える（LevelEditor がブロックの変化と一緒に見ている）
+		}
+		ImGui::SameLine();
+		ImGui::TextDisabled("(?)");
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip("道のつなぎ目に自動で置く部品（プラレールのジョイントのような物）。\n"
+				"1 個ずつ消す時は、Game View で部品の近くを右クリック →「このジョイントを消す」。");
+		}
+		ImGui::Text("消したジョイント：%d 個", ( int ) data_->removedJoints.size());
+		if ( !data_->removedJoints.empty() ) {
+			ImGui::SameLine();
+			if ( ImGui::SmallButton("全部戻す##joints") ) { RestoreAllJoints(); }
+		}
 	}
 	ImGui::Separator();
 #endif
+}
+
+// 道のつなぎ目の部品：消した所（部品を置く道の上の点）。道を作り直す時に、その近くの部品を置かない
+const std::vector<Vector3>& RailEditor::GetRemovedJoints() const{
+	static const std::vector<Vector3> kEmpty;
+	return data_ ? data_->removedJoints : kEmpty;
+}
+
+void RailEditor::RemoveJointAt(const Vector3& at){
+	if ( !data_ ) return;
+	data_->removedJoints.push_back(at);
+	++blockVersion_;     // マップの未保存に数える（LevelEditor がブロックの変化と一緒に見ている）
+	RebuildRailPoints(); // 道を作り直す
+}
+
+void RailEditor::RestoreAllJoints(){
+	if ( !data_ || data_->removedJoints.empty() ) return;
+	data_->removedJoints.clear();
+	++blockVersion_; // マップの未保存に数える
+	RebuildRailPoints();
 }
 
 // =====================================================================

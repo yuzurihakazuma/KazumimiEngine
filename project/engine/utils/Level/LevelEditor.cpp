@@ -64,6 +64,7 @@ void LevelEditor::ScanMaps(){
 void LevelEditor::QuickSave(){
 	LevelManager::GetInstance()->Save(currentMapFile_, levelData_);
 	dirty_ = false;
+	++saveVersion_;
 	autoSaveTimer_ = 0.0f;
 	ScanMaps(); // 新規に作られたファイルを一覧へ反映
 }

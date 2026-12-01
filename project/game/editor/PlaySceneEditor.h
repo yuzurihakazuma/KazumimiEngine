@@ -35,7 +35,7 @@ public:
     const BackdropEditTool& BackdropTool() const { return backdropTool_; }
     // 右クリックメニューの「ここからテストプレイ」の要求（あれば true）
     bool ConsumeTestPlayRequest(int& outRail, float& outDist) {
-        return contextMenu_.ConsumeTestPlayRequest(outRail, outDist);
+        return contextMenu_.ConsumeTestPlayRequest(outRail, outDist) || backdropTool_.ConsumeTestPlayRequest(outRail, outDist);
     }
 
 private:

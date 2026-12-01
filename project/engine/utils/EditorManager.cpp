@@ -2075,6 +2075,10 @@ const std::vector<int>& EditorManager::GetEditorRailGuideAligns() const{
     static const std::vector<int> kEmpty;
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetRailGuideAligns() : kEmpty;
 }
+const std::vector<int>& EditorManager::GetEditorRailJumpCarries() const{
+    static const std::vector<int> kEmpty;
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetRailJumpCarries() : kEmpty;
+}
 const std::vector<float>& EditorManager::GetEditorRailGuideDwells() const{
     static const std::vector<float> kEmpty;
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetRailGuideDwells() : kEmpty;
@@ -2133,6 +2137,13 @@ void EditorManager::SetEditorRailMotionPreview(bool v){
 }
 int EditorManager::GetEditorJointVisible() const{
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetJointVisible() : 1;
+}
+const std::vector<Vector3>& EditorManager::GetEditorRemovedJoints() const{
+    static const std::vector<Vector3> kEmpty;
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetRemovedJoints() : kEmpty;
+}
+void EditorManager::RemoveEditorJoint(const Vector3& at){
+    if ( levelEditor_ ) { levelEditor_->GetRailEditor()->RemoveJointAt(at); }
 }
 const std::vector<int>& EditorManager::GetEditorRailMotionTypes() const{
     static const std::vector<int> kEmpty;

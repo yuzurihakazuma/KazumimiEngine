@@ -13,15 +13,18 @@ namespace {
 
     Vector3 Scaled(const Vector3& amp, float w){ return { amp.x * w, amp.y * w, amp.z * w }; }
 
-    // 後から出現する道：発動レールに乗ったら出現（以後は下からせり上がるアニメで現れる）
+    // 後から出現する道：発動レールに乗ったら出現（以後は下からせり上がるアニメで現れる）。
+    //   ゲームが出し入れする道（gated）は、出す・隠すをゲームが決める（隠す時は沈んで消える）
     void UpdateAppear(SplineRail& rail, float dt, int ridingRail){
-        if ( rail.Motion().appearTrigger < 0 ) return;
-        if ( !rail.Motion().appeared && ( ridingRail == rail.Motion().appearTrigger || ridingRail == RailMotion::kStartAll ) ) {
+        if ( !rail.HasAppear() ) return;
+        if ( !rail.Motion().gated && !rail.Motion().appeared
+            && ( ridingRail == rail.Motion().appearTrigger || ridingRail == RailMotion::kStartAll ) ) {
             rail.SetAppeared(true);
         }
-        if ( rail.Motion().appeared && rail.Motion().appearAnim < 1.0f ) {
-            rail.SetAppearAnim(( std::min )( 1.0f, rail.Motion().appearAnim + dt / 0.6f ));
-        }
+        const float target = rail.Motion().appeared ? 1.0f : 0.0f;
+        const float anim = rail.Motion().appearAnim;
+        if ( anim < target ) { rail.SetAppearAnim(( std::min )( target, anim + dt / 0.6f )); }
+        if ( anim > target ) { rail.SetAppearAnim(( std::max )( target, anim - dt / 0.6f )); }
     }
 
     // 1: 端で一時停止つき往復（各端で周期の15%停止。移動はコサインで滑らか）
@@ -406,7 +409,7 @@ void RailMotion::Reset(std::vector<SplineRail>& rails, bool keepRolls){
         rail.SetAnimOffset({ 0.0f, 0.0f, 0.0f });
         rail.SetMotionTime(0.0f);
         rail.SetMotionStarted(false);
-        rail.SetAppeared(( rail.Motion().appearTrigger < 0 ));
+        if ( !rail.Motion().gated ) { rail.SetAppeared(( rail.Motion().appearTrigger < 0 )); } // ゲームが出し入れする道は、その時の状態のまま
         rail.SetAppearAnim(rail.Motion().appeared ? 1.0f : 0.0f);
         rail.SetAnimYaw(0.0f); // 列車式の回転も基準向きへ戻す
         // 列車：元の駅で待つ

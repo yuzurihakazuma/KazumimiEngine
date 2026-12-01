@@ -360,6 +360,9 @@
     <ClCompile Include="engine\utils\Level\RailEditor.cpp">
       <Filter>engine\utils\Level</Filter>
     </ClCompile>
+    <ClCompile Include="engine\utils\Level\RailSplitMerge.cpp">
+      <Filter>engine\utils\Level</Filter>
+    </ClCompile>
     <ClCompile Include="engine\utils\LogManager.cpp">
       <Filter>engine\utils</Filter>
     </ClCompile>
@@ -987,6 +990,9 @@
       <Filter>engine\utils\Level</Filter>
     </ClInclude>
     <ClInclude Include="engine\utils\Level\RailEditor.h">
+      <Filter>engine\utils\Level</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\utils\Level\RailSplitMerge.h">
       <Filter>engine\utils\Level</Filter>
     </ClInclude>
     <ClInclude Include="engine\utils\LogManager.h">

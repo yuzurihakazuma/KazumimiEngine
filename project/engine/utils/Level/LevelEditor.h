@@ -69,6 +69,8 @@ public:
     const std::vector<LevelEnemyData>& GetEnemyData() const{ return levelData_.enemies; }
     // マップを読み込んだ回数（増えたら＝新しいマップが読み込まれた合図）
     int GetMapLoadVersion() const{ return mapLoadVersion_; }
+    // マップを保存した回数（増えたら＝今保存した合図。背景の手直しなど、別のファイルも一緒に保存するのに使う）
+    int GetSaveVersion() const{ return saveVersion_; }
 
     // --- マップファイル管理（master_engine から移植） ---
     void ScanMaps();    // resources/map/ の *.json 一覧を更新する
@@ -137,6 +139,7 @@ private:
 
     LevelData levelData_; // 現在のマップデータ（レールの実データもここに置く）
     int mapLoadVersion_ = 0; // マップ読込のたびに増やす（シーンが敵を読み直す合図）
+    int saveVersion_ = 0;    // 保存のたびに増やす
     std::vector<std::unique_ptr<Obj3d>> object3ds_; // 配置された3Dオブジェクト
     int selectedObjectIndex_ = -1; // 選択中のオブジェクト番号
 

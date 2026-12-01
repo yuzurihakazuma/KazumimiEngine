@@ -3,6 +3,7 @@
 #include <array>
 #include <memory>
 #include <cstdint>
+#include <vector>
 
 class Player;
 class EnemyManager;
@@ -42,9 +43,13 @@ public:
     void DrawSprite();
 
     // 構えを解除して通常状態へ（モード切替時などに呼ぶ）
-    void Reset(){ state_ = State::Idle; aimLocked_ = false; depthLocked_ = false; burstT_ = -1.0f; reticleShown_ = false; }
+    void Reset(){ state_ = State::Idle; aimLocked_ = false; depthLocked_ = false; sphereLocked_ = false; burstT_ = -1.0f; reticleShown_ = false; }
     // 奥投げ：カーソルを背景の木・柵などに合わせるとロックして、奥へ投げる（EggCombo）
     void SetCombo(EggCombo* combo){ combo_ = combo; }
+    // 敵のほかにロックオンする物（時計＝反転スイッチなど）の当たりの球。毎フレーム渡す
+    void SetLockSpheres(const std::vector<KazumimiEngine::Vector3>& centers, const std::vector<float>& radii){
+        lockCenters_ = centers; lockRadii_ = radii;
+    }
 
     bool IsAiming() const { return state_ == State::Aiming; }
 
@@ -67,6 +72,9 @@ private:
     float cursorY_ = 0.0f;   // 狙いカーソルの画面位置Y(px)
     bool  aimLocked_ = false; // 敵にロックオン中か（カーソルの色/サイズ変更）
     bool  depthLocked_ = false; // 背景の物にロック中か（奥投げ。カーソルは水色）
+    bool  sphereLocked_ = false; // 時計などの球にロック中か
+    std::vector<KazumimiEngine::Vector3> lockCenters_; // SetLockSpheres の球
+    std::vector<float>   lockRadii_;
     int   depthTarget_ = -1;
     float depthRingSize_ = 96.0f;
     EggCombo* combo_ = nullptr;

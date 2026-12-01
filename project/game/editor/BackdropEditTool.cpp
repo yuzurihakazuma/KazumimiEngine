@@ -1151,6 +1151,12 @@ void BackdropEditTool::UpdateContextMenu(const SceneEditContext& context, int ho
         && !cameraMoved;
     if ( view.hovered && !view.gizmoActive && rightClickedStill && drag_ == Drag::None && !stroking_ ) {
         menuItem_ = hover;
+        // 近くのレール（レールのメニューと同じ探し方）：「ここからテストプレイ」を出す
+        SceneEditContext::RailPick pick;
+        menuRail_ = context.PickRailPoint(0.0f, 60.0f, -1, 0.0f, pick) ? pick.rail : -1;
+        menuDist_ = menuRail_ >= 0 ? pick.dist : 0.0f;
+        menuJoint_ = context.FindJointNearMouse(26.0f);
+        if ( menuJoint_ >= 0 ) { menuJointPos_ = ( *context.roadJoints )[menuJoint_]; }
         if ( hover >= 0 && std::find(selection_.begin(), selection_.end(), hover) == selection_.end() ) {
             selection_ = { hover };
             SyncProxy(backdrop);
@@ -1158,6 +1164,22 @@ void BackdropEditTool::UpdateContextMenu(const SceneEditContext& context, int ho
         ImGui::OpenPopup("bdContext");
     }
     if ( ImGui::BeginPopup("bdContext") ) {
+        if ( menuRail_ >= 0 && context.rails && menuRail_ < ( int ) context.Rails().size() ) {
+            ImGui::TextDisabled("路線%d の %.1fm 地点", menuRail_, menuDist_);
+            if ( ImGui::MenuItem("ここからテストプレイ") ) {
+                // この地点を1回だけスタート地点にして即Play（レールの右クリックメニューと同じ）
+                testPlayRequested_ = true;
+                context.editor->RequestPlay();
+            }
+            ImGui::Separator();
+        }
+        if ( menuJoint_ >= 0 ) {
+            if ( ImGui::MenuItem("このジョイント（つなぎ目の部品）を消す") ) {
+                context.editor->RemoveEditorJoint(menuJointPos_);
+                menuJoint_ = -1;
+            }
+            ImGui::Separator();
+        }
         if ( !selection_.empty() ) {
             const std::string model = backdrop.Items()[selection_.front()].model;
             ImGui::TextDisabled("%s%s", model.c_str(), selection_.size() > 1 ? "（ほか）" : "");
@@ -1311,6 +1333,25 @@ void BackdropEditTool::SnapSelectionToGround(StageBackdrop& backdrop){
     }
     SyncProxy(backdrop);
     Changed();
+}
+
+// マップの保存についていく。背景の Ctrl+S は背景のパネルか Game View が手前の時しか効かないので、
+//   ファイルメニューや別のパネルから保存すると、マップ（stage1.json）だけ保存されて地面の手直しが消えていた。
+//   ・マップを保存したら、手直しも保存する
+//   ・手直しが残っている間はマップも未保存にする（[未保存] の印・自動保存・Ctrl+S に乗る）
+void BackdropEditTool::FollowMapSave(const SceneEditContext& context){
+    if ( !context.levelEditor ) return;
+    const int saveVersion = context.levelEditor->GetSaveVersion();
+    if ( seenMapSave_ < 0 ) { seenMapSave_ = saveVersion; }
+    if ( saveVersion != seenMapSave_ ) {
+        seenMapSave_ = saveVersion;
+        if ( dirty_ ) { Save(context); }
+    }
+    if ( !dirty_ ) { markedMapDirty_ = false; return; }
+    if ( !markedMapDirty_ ) {
+        context.levelEditor->MarkDirty();
+        markedMapDirty_ = true;
+    }
 }
 
 void BackdropEditTool::Save(const SceneEditContext& context){
