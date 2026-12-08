@@ -109,6 +109,8 @@ public:
     static constexpr float kTongueModelHalfThin = 0.041f; // モデルのベロの断面：厚さの半分(m)
     static constexpr float kTongueRestLength  = 0.27f; // Tongue の骨のスケールが 1 の時の長さ(m)（口の中にしまってある長さ）
     static constexpr float kTongueHalfWidth   = 0.09f; // ベロの太さの半分(m)
+    static constexpr float kTongueThickGrow   = 0.1f;  // ベロが伸びた時に太くなる割合
+    static constexpr float kTongueThickLength = 1.2f;  // しまった長さからこれだけ伸びると太さが最大になる(m)
 
     // 新規アクションの禁止（卵の構え中など）。ベロ(E)と産卵(左Ctrl)の発動を止める
     void SetActionBlocked(bool blocked){ actionBlocked_ = blocked; }

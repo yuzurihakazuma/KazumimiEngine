@@ -32,6 +32,8 @@ namespace {
     constexpr float kSlowRecover = 0.2f; // そこから元の速さへ戻す長さ(実時間の秒)
     constexpr float kBendIn = 0.18f;     // 仰け反り切るまで(実時間の秒)
     constexpr float kLandTimeout = 4.0f; // 着地を待つ限り（どこにも着かない時の保険）
+    constexpr int kResumeCameraSettleFrames = 120; // 再開カメラを落ち着かせるために前もって回すフレーム数
+    constexpr float kSideTurn = 1.5707963f;        // 画面から見て横向きにする回転（90度・ラジアン）
 
 }
 
@@ -197,7 +199,7 @@ void GameOverFlow::RestoreCheckpoint(){
     }
     resumeCamera_->SetAspectRatio(( float ) WindowProc::GetInstance()->GetClientWidth() / ( float ) ( std::max )( 1, WindowProc::GetInstance()->GetClientHeight() ));
     resumeCamera_->SetFarClip(context_.farClip);
-    for ( int i = 0; i < 120; ++i ) {
+    for ( int i = 0; i < kResumeCameraSettleFrames; ++i ) {
         context_.camCtrl->Update(resumeCamera_.get(), start, true, rails, false, Time::kFixedDeltaTime);
     }
     resumeCamera_->Update();
@@ -221,8 +223,8 @@ void GameOverFlow::UpdateVisuals(bool playing, const Vector3& playerPos){
                 const Vector3 cam = context_.camera->GetWorldPosition();
                 const float toCamera = std::atan2(cam.x - playerPos.x, cam.z - playerPos.z);
                 auto wrap = [](float angle){ return Math::WrapAngle(angle); };
-                const float left = wrap(toCamera + 1.5707963f - yaw);
-                const float right = wrap(toCamera - 1.5707963f - yaw);
+                const float left = wrap(toCamera + kSideTurn - yaw);
+                const float right = wrap(toCamera - kSideTurn - yaw);
                 const float diff = std::fabs(left) < std::fabs(right) ? left : right;
                 yaw += diff * pose.spin + pose.wobble;
             }

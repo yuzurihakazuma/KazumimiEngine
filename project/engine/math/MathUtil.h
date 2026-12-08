@@ -24,20 +24,22 @@ namespace Math {
     inline constexpr float kPi = 3.14159265358979323846f;
     inline constexpr float kTwoPi = kPi * 2.0f;
     inline constexpr float kHalfPi = kPi * 0.5f;
-    inline constexpr float kDegToRad = kPi / 180.0f; // 度 → ラジアン（掛ける）
-    inline constexpr float kRadToDeg = 180.0f / kPi; // ラジアン → 度（掛ける）
+    inline constexpr float kHalfTurnDegrees = 180.0f; // 半回転の角度(度)
+    inline constexpr float kFullTurnDegrees = 360.0f; // 1 回転の角度(度)
+    inline constexpr float kDegToRad = kPi / kHalfTurnDegrees; // 度 → ラジアン（掛ける）
+    inline constexpr float kRadToDeg = kHalfTurnDegrees / kPi; // ラジアン → 度（掛ける）
 
     // --- 度とラジアン（関数テンプレート）---
     // 整数を渡すと小数が切れるので、float か Vector で渡す
     template <class T>
     constexpr T ToRadians(const T& degrees){
         static_assert( !std::is_integral_v<T>, "ToRadians: pass float or Vector (an integer would lose the fraction)" );
-        return degrees * kPi / 180.0f;
+        return degrees * kPi / kHalfTurnDegrees;
     }
     template <class T>
     constexpr T ToDegrees(const T& radians){
         static_assert( !std::is_integral_v<T>, "ToDegrees: pass float or Vector (an integer would lose the fraction)" );
-        return radians * 180.0f / kPi;
+        return radians * kHalfTurnDegrees / kPi;
     }
 
     // --- 補間（関数テンプレート）---
@@ -56,8 +58,8 @@ namespace Math {
     }
     // 度の角度を -180〜180 に収める
     inline float WrapDegrees(float degrees){
-        while ( degrees > 180.0f ) { degrees -= 360.0f; }
-        while ( degrees < -180.0f ) { degrees += 360.0f; }
+        while ( degrees > kHalfTurnDegrees ) { degrees -= kFullTurnDegrees; }
+        while ( degrees < -kHalfTurnDegrees ) { degrees += kFullTurnDegrees; }
         return degrees;
     }
     // from から to への角度の差（近い回り方。-π〜π）

@@ -23,14 +23,24 @@ const float kCurveAngle = Math::ToRadians(3.0f);            // リングを置�
 const float kSlopeIn    = 0.45f;                            // 坂UVに入る |tangent.y|（ヒステリシス上側）
 const float kSlopeOut   = 0.35f;                            // 坂UVから抜ける（下側）
 const float kSimpleStep = 1.0f;                             // 簡易ビルド（ドラッグ中）のリング間隔(m)
+constexpr float kSameSEps = 1e-4f;                          // 同じレール距離とみなす誤差(m)
+constexpr float kDualProbe = 1e-3f;                         // 二重リングの手前・奥の状態を調べる距離(m)
+constexpr float kSameRingEps = 1e-3f;                       // ほぼ同じ位置のリングとみなす距離(m)
+constexpr float kDarkCapUBase = 0.10f;                      // 奈落フタの u の始まり
+constexpr float kDarkCapUScale = 0.15f;                     // 奈落フタの u の幅(断面の横位置に対する倍率)
+constexpr uint32_t kDarkCapTriangles = 4;                   // 奈落フタの三角形の数（外形の点の扇）
+constexpr float kMinFlatLength = 0.2f;                      // 水平の向きとして使える最小の長さ
+constexpr int kTopLeftVertex = 4;                           // 断面の上面 左の頂点番号
+constexpr int kTopRightVertex = 5;                          // 断面の上面 右の頂点番号
+constexpr size_t kMinConnectorNodes = 3;                    // コネクタを作るのに要る点の数
 
 } // namespace
 
 // 距離 s が危険帯（穴の手前後 warnLength_）か
 bool RoadSweepBuilder::DangerAt(const Holes& holes, float s) const{
     for ( const auto& h : holes ) {
-        if ( ( s >= h.d0 - warnLength_ && s <= h.d0 + 1e-4f ) ||
-             ( s >= h.d1 - 1e-4f && s <= h.d1 + warnLength_ ) ) return true;
+        if ( ( s >= h.d0 - warnLength_ && s <= h.d0 + kSameSEps ) ||
+             ( s >= h.d1 - kSameSEps && s <= h.d1 + warnLength_ ) ) return true;
     }
     return false;
 }
@@ -106,16 +116,16 @@ void RoadSweepBuilder::InsertBoundaryRings(std::vector<Ring>& rings, float len, 
     for ( const Forced& fc : forced ) {
         // 挿入位置（s昇順を保つ）
         size_t at = 0;
-        while ( at < rings.size() && rings[at].s < fc.s - 1e-4f ) { ++at; }
+        while ( at < rings.size() && rings[at].s < fc.s - kSameSEps ) { ++at; }
         bool slopeHere = ( at > 0 ) ? rings[at - 1].slope : rings.front().slope;
         if ( fc.dual ) {
             // 危険帯の境目：同位置の二重リング（手前側の状態 → 奥側の状態）
-            rings.insert(rings.begin() + at, { fc.s, slopeHere, DangerAt(holes, fc.s + 1e-3f) });
-            rings.insert(rings.begin() + at, { fc.s, slopeHere, DangerAt(holes, fc.s - 1e-3f) });
+            rings.insert(rings.begin() + at, { fc.s, slopeHere, DangerAt(holes, fc.s + kDualProbe) });
+            rings.insert(rings.begin() + at, { fc.s, slopeHere, DangerAt(holes, fc.s - kDualProbe) });
         } else {
             // 既に（ほぼ）同位置のリングがあれば挿入しない
-            bool exists = ( at < rings.size() && std::abs(rings[at].s - fc.s) < 1e-3f ) ||
-                          ( at > 0 && std::abs(rings[at - 1].s - fc.s) < 1e-3f );
+            bool exists = ( at < rings.size() && std::abs(rings[at].s - fc.s) < kSameRingEps ) ||
+                          ( at > 0 && std::abs(rings[at - 1].s - fc.s) < kSameRingEps );
             if ( !exists ) { rings.insert(rings.begin() + at, { fc.s, slopeHere, DangerAt(holes, fc.s) }); }
         }
     }
@@ -129,7 +139,7 @@ std::vector<RoadSweepBuilder::Seg> RoadSweepBuilder::ClassifySegments(const std:
     for ( size_t i = 0; i + 1 < rings.size(); ++i ) {
         float mid = ( rings[i].s + rings[i + 1].s ) * 0.5f;
         if ( rings[i].beyond != rings[i + 1].beyond ) { segs[i] = Seg::Draw; continue; } // 端の先へ伸ばした踊り場
-        if ( rings[i + 1].s - rings[i].s < 1e-4f ) { segs[i] = Seg::Degen; continue; }
+        if ( rings[i + 1].s - rings[i].s < kSameSEps ) { segs[i] = Seg::Degen; continue; }
         bool inCut = false;
         for ( const RoadCut& c : cuts ) {
             if ( mid >= c.s0 && mid <= c.s1 ) { inCut = true; break; }
@@ -148,17 +158,17 @@ std::vector<RoadSweepBuilder::Seg> RoadSweepBuilder::ClassifySegments(const std:
 // --- 5. 切り口に「奈落フタ」を張る（アトラスの黒帯＝暗色）---
 //   以前は road_end の丸キャップで塞いでいたが、緑の丸い端が「地面が続いている」ように
 //   見えて穴と認識できなかった。切り口を暗くすることで「落ちる」と直感できるようにする
-void RoadSweepBuilder::EmitDarkCap(const SplineRail& rail, float s, const std::array<Vector3, 12>& ringPos,
+void RoadSweepBuilder::EmitDarkCap(const SplineRail& rail, float s, const std::array<Vector3, kProfileCount>& ringPos,
                                    float facing, RoadMeshBuilder& out){
     SplineRail::RailFrame f = rail.GetFrameAtDistance(s);
     Vector3 nrm = Multiply(f.tangent, facing);
     uint32_t base = out.VertexCount();
-    for ( int k = 0; k < 6; ++k ) {
+    for ( int k = 0; k < kOutlineCount; ++k ) {
         const ProfileV& pv = kProfile[kOutline[k]];
         // v固定＝黒帯（奈落色）
-        out.AddVertex(ringPos[kOutline[k]], nrm, 0.10f + ( pv.lat + 1.0f ) * 0.15f, kDarkV);
+        out.AddVertex(ringPos[kOutline[k]], nrm, kDarkCapUBase + ( pv.lat + 1.0f ) * kDarkCapUScale, kDarkV);
     }
-    for ( uint32_t t = 1; t <= 4; ++t ) {
+    for ( uint32_t t = 1; t <= kDarkCapTriangles; ++t ) {
         out.AddTriangle(base, base + t, base + t + 1);
     }
 }
@@ -191,10 +201,10 @@ void RoadSweepBuilder::Build(const SplineRail& rail, const std::vector<RoadCut>&
 
     // --- 2. 頂点生成（フレーム×断面プロファイル。内側折返しは前リングへ溶接）---
     const uint32_t ringBase = out.VertexCount();
-    out.ReserveVertices(ringBase + rings.size() * 12);
-    std::vector<std::array<Vector3, 12>> ringPos(rings.size()); // 奈落フタ生成用に溶接後の位置を保存
+    out.ReserveVertices(ringBase + rings.size() * kProfileCount);
+    std::vector<std::array<Vector3, kProfileCount>> ringPos(rings.size()); // 奈落フタ生成用に溶接後の位置を保存
 
-    Vector3 prevPos[12] {};
+    Vector3 prevPos[kProfileCount] {};
     bool hasPrev = false;
     for ( size_t ri = 0; ri < rings.size(); ++ri ) {
         const Ring& ring = rings[ri];
@@ -202,7 +212,7 @@ void RoadSweepBuilder::Build(const SplineRail& rail, const std::vector<RoadCut>&
         if ( ring.beyond != 0.0f ) {
             // 端の先：端の向きを水平にして、その向きへ進めた所（平らな断面）
             const Vector3 flat { f.tangent.x, 0.0f, f.tangent.z };
-            if ( Length(flat) > 0.2f ) {
+            if ( Length(flat) > kMinFlatLength ) {
                 const Vector3 dir = Normalize(flat);
                 Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, dir));
                 if ( Dot(right, f.right) < 0.0f ) { right = Multiply(right, -1.0f); }
@@ -212,7 +222,7 @@ void RoadSweepBuilder::Build(const SplineRail& rail, const std::vector<RoadCut>&
             }
             f.position = Add(f.position, Multiply(f.tangent, ring.beyond));
         }
-        for ( int k = 0; k < 12; ++k ) {
+        for ( int k = 0; k < kProfileCount; ++k ) {
             const ProfileV& pv = kProfile[k];
             Vector3 pos = Add(f.position,
                 Add(Multiply(f.right, pv.lat), Multiply(f.up, pv.h + kTopOffset)));
@@ -227,9 +237,9 @@ void RoadSweepBuilder::Build(const SplineRail& rail, const std::vector<RoadCut>&
             ringPos[ri][k] = pos;
 
             float v = pv.v;
-            if ( k == 4 || k == 5 ) {
-                if ( ring.danger )      { v = kDangerV[k - 4]; } // 危険帯（穴の手前後・上面のみ）
-                else if ( ring.slope )  { v = kSlopeV[k - 4]; }  // 坂帯
+            if ( k == kTopLeftVertex || k == kTopRightVertex ) {
+                if ( ring.danger )      { v = kDangerV[k - kTopLeftVertex]; } // 危険帯（穴の手前後・上面のみ）
+                else if ( ring.slope )  { v = kSlopeV[k - kTopLeftVertex]; }  // 坂帯
             }
 
             out.AddVertex(pos, Normalize(Add(Multiply(f.right, pv.nr), Multiply(f.up, pv.nu))),
@@ -244,8 +254,8 @@ void RoadSweepBuilder::Build(const SplineRail& rail, const std::vector<RoadCut>&
     // --- 4. インデックス：Draw区間だけリング間に6帯×2三角形を張る ---
     for ( size_t i = 0; i + 1 < rings.size(); ++i ) {
         if ( segs[i] != Seg::Draw ) continue;
-        uint32_t base0 = ringBase + static_cast<uint32_t>( i ) * 12;
-        uint32_t base1 = ringBase + static_cast<uint32_t>( i + 1 ) * 12;
+        uint32_t base0 = ringBase + static_cast<uint32_t>( i ) * kProfileCount;
+        uint32_t base1 = ringBase + static_cast<uint32_t>( i + 1 ) * kProfileCount;
         for ( const auto& strip : kStrips ) {
             uint32_t a0 = base0 + strip[0], a1 = base0 + strip[1];
             uint32_t b0 = base1 + strip[0], b1 = base1 + strip[1];
@@ -280,7 +290,7 @@ void RoadSweepBuilder::Build(const SplineRail& rail, const std::vector<RoadCut>&
 
 // ゆるい溶接の掃引コネクタ
 void RoadSweepBuilder::BuildConnector(const std::vector<Vector3>& nodes, int keepFrom, int keepTo, RoadMeshBuilder& out) const{
-    if ( nodes.size() < 3 || keepTo <= keepFrom ) return;
+    if ( nodes.size() < kMinConnectorNodes || keepTo <= keepFrom ) return;
     // その場で小さなレール（Catmull-Rom）を合成して同じ断面で掃引する
     SplineRail connector;
     connector.SetNodes(nodes);

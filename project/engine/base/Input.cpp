@@ -4,6 +4,11 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr float kStickMax = 32768.0f; // スティックの生の値の最大(これで割って -1〜1 に)
+constexpr float kStickEpsilon = 1e-6f; // スティックの長さを 0 とみなす値
+} // namespace
+
 void Input::Finalize() {
 	// 取得状態を解放
 	if (keyboard_) {
@@ -98,14 +103,14 @@ bool Input::IsTakeLiveKey(BYTE keyNumber){
 std::vector<uint8_t> Input::GetPressedKeysForTake() const{
 	std::vector<uint8_t> pressed;
 	if ( textInputActive_ ) { return pressed; } // 文字入力中はゲームにキーが届いていない
-	for ( int key = 0; key < 256; ++key ) {
+	for ( int key = 0; key < kKeyCount; ++key ) {
 		if ( ( keys_[key] & 0x80 ) && !IsTakeLiveKey(static_cast< BYTE >( key )) ) { pressed.push_back(static_cast< uint8_t >( key )); }
 	}
 	return pressed;
 }
 
 void Input::OverrideKeysForTake(const std::vector<uint8_t>& pressed){
-	for ( int key = 0; key < 256; ++key ) {
+	for ( int key = 0; key < kKeyCount; ++key ) {
 		if ( !IsTakeLiveKey(static_cast< BYTE >( key )) ) { keys_[key] = 0; }
 	}
 	for ( uint8_t key : pressed ) {
@@ -179,36 +184,36 @@ float Input::GetLeftStickX() {
 	if (!isJoyConnected_) {
 		return 0.0f;
 	}
-	float x = static_cast<float>(joyState_.Gamepad.sThumbLX) / 32768.0f;
-	return (std::abs(x) < 0.2f) ? 0.0f : x;
+	float x = static_cast<float>(joyState_.Gamepad.sThumbLX) / kStickMax;
+	return (std::abs(x) < kStickDeadZone) ? 0.0f : x;
 }
 float Input::GetLeftStickY() {
 	if (!isJoyConnected_) {
 		return 0.0f;
 	}
-	float y = static_cast<float>(joyState_.Gamepad.sThumbLY) / 32768.0f;
-	return (std::abs(y) < 0.2f) ? 0.0f : y;
+	float y = static_cast<float>(joyState_.Gamepad.sThumbLY) / kStickMax;
+	return (std::abs(y) < kStickDeadZone) ? 0.0f : y;
 }
 float Input::GetRightStickX() {
 	if (!isJoyConnected_) {
 		return 0.0f;
 	}
-	float x = static_cast<float>(joyState_.Gamepad.sThumbRX) / 32768.0f;
-	return (std::abs(x) < 0.2f) ? 0.0f : x;
+	float x = static_cast<float>(joyState_.Gamepad.sThumbRX) / kStickMax;
+	return (std::abs(x) < kStickDeadZone) ? 0.0f : x;
 }
 float Input::GetRightStickY() {
 	if (!isJoyConnected_) {
 		return 0.0f;
 	}
-	float y = static_cast<float>(joyState_.Gamepad.sThumbRY) / 32768.0f;
-	return (std::abs(y) < 0.2f) ? 0.0f : y;
+	float y = static_cast<float>(joyState_.Gamepad.sThumbRY) / kStickMax;
+	return (std::abs(y) < kStickDeadZone) ? 0.0f : y;
 }
 
 // --- ラジアル・デッドゾーン処理つきの Vector2 スティック ---
 //   生の (x,y) の長さが deadzone 未満なら 0。超えたら deadzone を差し引いて 0〜1 に再スケール。
 static Vector2 ProcessStick(float rawX, float rawY, float deadzone){
 	float mag = std::sqrt(rawX * rawX + rawY * rawY);
-	if ( mag < deadzone || mag < 1e-6f ) return { 0.0f, 0.0f };
+	if ( mag < deadzone || mag < kStickEpsilon ) return { 0.0f, 0.0f };
 	float scaled = ( mag - deadzone ) / ( 1.0f - deadzone ); // 0〜1へ
 	if ( scaled > 1.0f ) scaled = 1.0f;
 	float nx = rawX / mag, ny = rawY / mag;
@@ -217,14 +222,14 @@ static Vector2 ProcessStick(float rawX, float rawY, float deadzone){
 
 Vector2 Input::GetLeftStick(float deadzone){
 	if ( !isJoyConnected_ ) return { 0.0f, 0.0f };
-	float x = static_cast<float>(joyState_.Gamepad.sThumbLX) / 32768.0f;
-	float y = static_cast<float>(joyState_.Gamepad.sThumbLY) / 32768.0f;
+	float x = static_cast<float>(joyState_.Gamepad.sThumbLX) / kStickMax;
+	float y = static_cast<float>(joyState_.Gamepad.sThumbLY) / kStickMax;
 	return ProcessStick(x, y, deadzone);
 }
 Vector2 Input::GetRightStick(float deadzone){
 	if ( !isJoyConnected_ ) return { 0.0f, 0.0f };
-	float x = static_cast<float>(joyState_.Gamepad.sThumbRX) / 32768.0f;
-	float y = static_cast<float>(joyState_.Gamepad.sThumbRY) / 32768.0f;
+	float x = static_cast<float>(joyState_.Gamepad.sThumbRX) / kStickMax;
+	float y = static_cast<float>(joyState_.Gamepad.sThumbRY) / kStickMax;
 	return ProcessStick(x, y, deadzone);
 }
 

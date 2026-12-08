@@ -13,6 +13,9 @@ namespace KazumimiEngine { class Camera; }
 // =====================================================================
 class HitFeel {
 public:
+    // 調整項目（GlobalVariables の "HitFeel" グループ）を登録する。保存した値があればそちらが使われる
+    HitFeel();
+
     // ヒットの手応え（stopSeconds=時間停止 / shakeMag=揺れの強さm）
     void Trigger(float stopSeconds, float shakeMag);
 
@@ -32,8 +35,23 @@ public:
     void NotifyCameraOverridden(){ camPrevShake_ = { 0.0f, 0.0f, 0.0f }; }
 
 private:
+    // 調整値のひとまとまり（ImGui の「調整項目」ウィンドウで直し、resources/GlobalVariables/HitFeel.json に保存できる）
+    struct Tuning {
+        float shakeSeconds;    // カメラが揺れる時間(秒)
+        float impactFxSeconds; // ヒット点のポストエフェクトを出す時間(秒)
+        float shakeFreqX;      // 横の揺れの速さ(ラジアン/秒)
+        float shakeFreqY;      // 縦の揺れの速さ(ラジアン/秒)
+        float distRadiusStart; // 衝撃波の始めの半径(画面UV)
+        float distRadiusEnd;   // 衝撃波の終わりの半径(画面UV)
+        float glowRadiusMax;   // 閃光の最大の半径(画面UV)
+    };
+    // 今の調整値を GlobalVariables から読む
+    static Tuning ReadTuning();
+
     float   hitStopTimer_  = 0.0f;              // >0 の間は時間を止める
     float   camShakeTimer_ = 0.0f;              // >0 の間カメラを揺らす
+    float   camShakeDuration_ = 0.0f;           // 今の揺れの長さ（揺れ始めた時の調整値。弱め方の分母）
+    float   fxDuration_    = 0.0f;              // 今のポストエフェクトの長さ（出し始めた時の調整値）
     float   camShakeMag_   = 0.0f;              // 揺れの強さ (m)
     KazumimiEngine::Vector3 camPrevShake_ { 0.0f, 0.0f, 0.0f }; // 前フレームに足した揺れ（自己相殺用）
 

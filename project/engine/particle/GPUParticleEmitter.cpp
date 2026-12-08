@@ -11,6 +11,16 @@ namespace KazumimiEngine {
 
 using json = nlohmann::json;
 
+namespace {
+constexpr int   kJsonIndent       = 4;       // JSON を保存する時の字下げ(文字数)
+// ファイルに項目が無い時に使う値
+constexpr float kDefaultEmitRate  = 10.0f;   // 1 秒あたりに出す数
+constexpr float kDefaultScaleMin  = 0.1f;    // 大きさの最小
+constexpr float kDefaultScaleMax  = 0.3f;    // 大きさの最大
+constexpr float kDefaultGravityY  = -0.098f; // 重力(下向き)
+constexpr int   kDefaultBurstCount = 10;     // 一度にまとめて出す数
+}
+
 
 // 毎フレーム更新
 void GPUParticleEmitter::Update(float deltaTime){
@@ -31,22 +41,8 @@ void GPUParticleEmitter::Update(float deltaTime){
     while ( emitTimer_ >= emitInterval ){
 		emitTimer_ -= emitInterval; // タイマーを減らす（複数回発生する可能性があるのでwhile）
 
-        Vector3 vel = {
-            data_.velocity.x + RandomRange(-data_.velocitySpread, data_.velocitySpread),
-            data_.velocity.y + RandomRange(-data_.velocitySpread, data_.velocitySpread),
-            data_.velocity.z + RandomRange(-data_.velocitySpread, data_.velocitySpread),
-        };
-    
-		// スケールもランダムにする
-		float lifeTime = RandomRange(data_.lifeTimeMin, data_.lifeTimeMax);
-
-		// 色は開始色と終了色の間でランダムにする
-		float scale = RandomRange(data_.scaleMin, data_.scaleMax);
-
-        
         // Emitする
-		GPUParticleManager::GetInstance()->Emit(data_.position, vel, lifeTime, scale, data_.startColor); 
-
+		EmitOne();
     }
 
 
@@ -54,17 +50,21 @@ void GPUParticleEmitter::Update(float deltaTime){
 
 void GPUParticleEmitter::Burst(){
     for ( int i = 0; i < data_.burstCount; i++ ) {
-        Vector3 vel = {
-            data_.velocity.x + RandomRange(-data_.velocitySpread, data_.velocitySpread),
-            data_.velocity.y + RandomRange(-data_.velocitySpread, data_.velocitySpread),
-            data_.velocity.z + RandomRange(-data_.velocitySpread, data_.velocitySpread),
-        };
-        float lifeTime = RandomRange(data_.lifeTimeMin, data_.lifeTimeMax);
-        float scale = RandomRange(data_.scaleMin, data_.scaleMax);
-
-        GPUParticleManager::GetInstance()->Emit(
-            data_.position, vel, lifeTime, scale, data_.startColor);
+        EmitOne();
     }
+}
+
+// 速さ・寿命・大きさをランダムに決めて 1 個出す
+void GPUParticleEmitter::EmitOne(){
+    Vector3 vel = {
+        data_.velocity.x + RandomRange(-data_.velocitySpread, data_.velocitySpread),
+        data_.velocity.y + RandomRange(-data_.velocitySpread, data_.velocitySpread),
+        data_.velocity.z + RandomRange(-data_.velocitySpread, data_.velocitySpread),
+    };
+    float lifeTime = RandomRange(data_.lifeTimeMin, data_.lifeTimeMax);
+    float scale = RandomRange(data_.scaleMin, data_.scaleMax);
+
+    GPUParticleManager::GetInstance()->Emit(data_.position, vel, lifeTime, scale, data_.startColor);
 }
 
 // ここで発生タイミングを管理して、GPUParticleManagerにEmitする
@@ -103,7 +103,7 @@ void GPUParticleEmitter::SaveToFile(const std::string& filePath){
     j["gravityY"] = data_.gravityY;
     j["burstCount"] = data_.burstCount;
 
-    JsonFile::Save(filePath, j, 4); // 4スペースでインデントして見やすく保存
+    JsonFile::Save(filePath, j, kJsonIndent); // 4スペースでインデントして見やすく保存
 }
 
 // -------------------------------------------------------
@@ -114,17 +114,17 @@ void GPUParticleEmitter::LoadFromFile(const std::string& filePath){
     if ( !JsonFile::Load(filePath, j) ) { return; } // ファイルがなければ何もしない
 
     data_.name = j.value("name", "emitter");
-    data_.emitRate = j.value("emitRate", 10.0f);
+    data_.emitRate = j.value("emitRate", kDefaultEmitRate);
     data_.loop = j.value("loop", true);
     data_.active = j.value("active", true);
     data_.velocitySpread = j.value("velocitySpeed", 0.0f);
 
     data_.lifeTimeMin = j.value("lifeTimeMin", 1.0f);
     data_.lifeTimeMax = j.value("lifeTimeMax", 2.0f);
-    data_.scaleMin = j.value("scaleMin", 0.1f);
-    data_.scaleMax = j.value("scaleMax", 0.3f);
-    data_.gravityY = j.value("gravityY", -0.098f);
-    data_.burstCount = j.value("burstCount", 10);
+    data_.scaleMin = j.value("scaleMin", kDefaultScaleMin);
+    data_.scaleMax = j.value("scaleMax", kDefaultScaleMax);
+    data_.gravityY = j.value("gravityY", kDefaultGravityY);
+    data_.burstCount = j.value("burstCount", kDefaultBurstCount);
 
     if ( j.contains("position") ) {
         data_.position = { j["position"][0], j["position"][1], j["position"][2] };

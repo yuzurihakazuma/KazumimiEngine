@@ -8,6 +8,11 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+    constexpr float kFirstCoachBehind = 3.5f; // 機関車から 1 両目の客車までの距離(m)
+    constexpr float kCoachPitch       = 3.3f; // 客車どうしの間隔(m)
+}
+
 Vector3 DioramaRoot::Apply(const Vector3& local) const{
     const Vector3 scaled { ( local.x - pivot.x ) * scale, ( local.y - pivot.y ) * scale, ( local.z - pivot.z ) * scale };
     const Vector3 turned = MatrixMath::Transforms(scaled, MatrixMath::MakeRotateY(yaw));
@@ -42,13 +47,13 @@ void DioramaTrain::Build(const SplineRail& loop, uint32_t envSrv){
     engine.behind = 0.0f;
     for ( const ToyTrain::Part& part : ToyTrain::Engine() ) { AddPart(engine, part); }
     cars_.push_back(std::move(engine));
-    float behind = 3.5f;
+    float behind = kFirstCoachBehind;
     for ( int i = 0; i < 2; ++i ) {
         Car coach;
         coach.behind = behind;
         for ( const ToyTrain::Part& part : ToyTrain::Coach(i) ) { AddPart(coach, part); }
         cars_.push_back(std::move(coach));
-        behind += 3.3f;
+        behind += kCoachPitch;
     }
     distance_ = 0.0f;
 }

@@ -14,6 +14,9 @@ namespace KazumimiEngine {
 
 namespace Random{
 
+    constexpr int kInSphereMaxTries = 32;      // 球の内部の点を探すくじ引きの最大回数
+    constexpr float kDirectionMinLength = 1e-6f; // これより短いベクトルは向きが決まらないとみなす
+
     // 内部の乱数エンジン（最初の呼び出し時に random_device で種を作る）
     inline std::mt19937& Engine(){
         static std::mt19937 engine{ std::random_device{}() };
@@ -49,7 +52,7 @@ namespace Random{
 
     // 半径 radius の球の内部にランダムな点（一様分布）
     inline Vector3 InSphere(float radius){
-        for ( int i = 0; i < 32; ++i ) {
+        for ( int i = 0; i < kInSphereMaxTries; ++i ) {
             Vector3 p{ Float(-1.0f, 1.0f), Float(-1.0f, 1.0f), Float(-1.0f, 1.0f) };
             if ( p.x * p.x + p.y * p.y + p.z * p.z <= 1.0f ) {
                 return { p.x * radius, p.y * radius, p.z * radius };
@@ -62,7 +65,7 @@ namespace Random{
     inline Vector3 Direction(){
         Vector3 d = InSphere(1.0f);
         float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-        if ( len < 1e-6f ) return { 0.0f, 1.0f, 0.0f };
+        if ( len < kDirectionMinLength ) return { 0.0f, 1.0f, 0.0f };
         return { d.x / len, d.y / len, d.z / len };
     }
 }

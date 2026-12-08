@@ -9,6 +9,14 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+    constexpr uint32_t kSlotVertexCapacity = 4096;  // 1 スロットの頂点の容量
+    constexpr uint32_t kSlotIndexCapacity = 24576;  // 1 スロットのインデックスの容量
+    constexpr size_t kIndicesPerTriangle = 3;       // 三角形 1 枚のインデックスの数
+    constexpr float kAppearHiddenEps = 0.001f;      // 出現の進み具合がこれ以下なら隠す
+    constexpr float kAppearSinkDepth = 2.5f;        // 出現し始めの沈み込みの深さ(m)
+}
+
 RoadRenderSlots::RoadRenderSlots() = default;
 RoadRenderSlots::~RoadRenderSlots() = default;
 
@@ -30,7 +38,7 @@ void RoadRenderSlots::EmitMesh(const Model::ModelData& data, int followRail, boo
         auto slot = std::make_unique<MeshSlot>();
         slot->model = std::make_unique<Model>();
         slot->model->InitializeDynamic(ModelManager::GetInstance()->GetModelCommon(),
-                                       4096, 24576, "resources/road/road_atlas.png");
+                                       kSlotVertexCapacity, kSlotIndexCapacity, "resources/road/road_atlas.png");
         slot->model->SetTexture(atlasSrv_);
         slot->obj = std::make_unique<Obj3d>();
         slot->obj->Initialize(slot->model.get());
@@ -41,7 +49,7 @@ void RoadRenderSlots::EmitMesh(const Model::ModelData& data, int followRail, boo
     s.rail = followRail;
     s.isJoint = isJoint;
     lastVertexCount_   += data.vertices.size();
-    lastTriangleCount_ += data.indices.size() / 3;
+    lastTriangleCount_ += data.indices.size() / kIndicesPerTriangle;
     // カリング無し（既定）：巻き順に依存せず、下から見上げても道が消えない。
     // 背面カリング（オプション）：オーバードロー削減。UIから即時切替できる
     s.obj->SetPipelineType(cullNone_ ? PipelineType::Object3D_CullNone : PipelineType::Object3D);
@@ -55,7 +63,7 @@ size_t RoadRenderSlots::EmitMeshSlot(const Model::ModelData& data, int followRai
         auto slot = std::make_unique<MeshSlot>();
         slot->model = std::make_unique<Model>();
         slot->model->InitializeDynamic(ModelManager::GetInstance()->GetModelCommon(),
-                                       4096, 24576, "resources/road/road_atlas.png");
+                                       kSlotVertexCapacity, kSlotIndexCapacity, "resources/road/road_atlas.png");
         slot->obj = std::make_unique<Obj3d>();
         slot->obj->Initialize(slot->model.get());
         slots_.push_back(std::move(slot));
@@ -71,7 +79,7 @@ size_t RoadRenderSlots::EmitMeshSlot(const Model::ModelData& data, int followRai
     s.rail = followRail;
     s.isJoint = false;
     lastVertexCount_   += data.vertices.size();
-    lastTriangleCount_ += data.indices.size() / 3;
+    lastTriangleCount_ += data.indices.size() / kIndicesPerTriangle;
     s.obj->SetPipelineType(PipelineType::Object3D_CullNone);
     s.obj->SetCamera(camera_);
     s.obj->SetTranslation({ 0.0f, 0.0f, 0.0f });
@@ -140,8 +148,8 @@ void RoadRenderSlots::Update(const std::vector<SplineRail>& rails, bool playMode
         if ( !playMode || r < 0 || r >= ( int ) rails.size() ) return 0.0f;
         const SplineRail& rail = rails[r];
         if ( !rail.HasAppear() ) return 0.0f;
-        if ( rail.Motion().appearAnim <= 0.001f ) { outHidden = true; return 0.0f; }
-        return -( 1.0f - rail.Motion().appearAnim ) * 2.5f; // 出現中：下からせり上がる
+        if ( rail.Motion().appearAnim <= kAppearHiddenEps ) { outHidden = true; return 0.0f; }
+        return -( 1.0f - rail.Motion().appearAnim ) * kAppearSinkDepth; // 出現中：下からせり上がる
     };
     if ( rootActive_ ) {
         // 箱庭：焼いたメッシュ（ワールド座標）をまとめて縮めて置く。動くレールも止めたまま

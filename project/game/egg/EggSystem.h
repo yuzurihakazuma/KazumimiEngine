@@ -21,6 +21,8 @@ public:
     // 後ろに並ぶ卵の中心の高さ（足元から）。卵の半分の高さ（モデル 1.3m×0.7 の半分＝0.455m）より少し上にして、
     //   地面にめり込まないようにする（前は 0.3 で、卵の下が 15cm ほど地面に沈んでいた）
     static constexpr float kHeldEggHeight = 0.47f;
+    static constexpr float kDefaultThrowSpeed = 12.0f; // 卵を投げる初速の既定(m/s)
+    static constexpr float kDefaultSpitSpeed  = 13.0f; // 敵を吐き出す初速の既定(m/s)
 
     EggSystem() = default;
     ~EggSystem(); // unique_ptr<Obj3d> を含むため cpp 側で定義
@@ -56,7 +58,7 @@ public:
     KazumimiEngine::Vector3 FollowSlot(int index) const;
 
     // 保持中の卵を1個、指定方向へ投げる（Held → Flying）。speed=初速。投げられたら true。
-    bool TryThrow(const KazumimiEngine::Vector3& playerPos, const KazumimiEngine::Vector3& dir, float speed = 12.0f);
+    bool TryThrow(const KazumimiEngine::Vector3& playerPos, const KazumimiEngine::Vector3& dir, float speed = kDefaultThrowSpeed);
     // TryThrow と同じ。投げた卵を返す（無ければ nullptr）。奥投げコンボ（EggCombo）が卵を追うのに使う
     class Egg* ThrowEgg(const KazumimiEngine::Vector3& playerPos, const KazumimiEngine::Vector3& dir, float speed);
     // その卵がまだあるか（割れて消えた卵を指したままにしない）
@@ -64,7 +66,7 @@ public:
 
     // お腹の敵を1匹、指定方向へ吐き出す（ヨッシーの吐き出し攻撃）。吐けたら true。
     //   from=口元の位置 / dir=プレイヤーの向いている水平方向
-    bool SpitOut(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& dir, float speed = 13.0f);
+    bool SpitOut(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& dir, float speed = kDefaultSpitSpeed);
 
     // 当たり判定の問い合わせ：球が from→to へ動いた間に何かへ触れたか。
     //   1フレームに動いた区間まるごとで判定するので、速い弾でも薄い物をすり抜けない

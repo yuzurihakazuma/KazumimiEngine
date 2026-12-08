@@ -5,6 +5,7 @@
 #include "engine/graphics/ResourceFactory.h"
 #include "engine/graphics/RootSignatureBuilder.h"
 #include "engine/graphics/GraphicsPipelineBuilder.h"
+#include "engine/sdf/SDFRaymarchCommon.h"
 #include "engine/3d/obj/Obj3dCommon.h"
 #include "engine/camera/Camera.h"
 #include "engine/math/Matrix4x4.h"
@@ -29,6 +30,15 @@ namespace {
     const Vector3 kLightDir { 0.4f, -1.0f, 0.3f };
     // 消え方パラメータの保存先（エディタで調整→保存、起動時に自動読込）
     const char* kConfigPath = "resources/dissolve_road.json";
+    // --- 消え方・描画 ---
+    constexpr float kErodeMargin     = 0.02f; // 断面の最深部より余分に削る量(m)
+    constexpr float kMinMeltRate     = 0.45f; // 溶けムラの最小の倍率
+    constexpr float kBoundsPadding   = 0.15f; // チャンクの箱に足す余白(m)
+    constexpr float kLayEndEpsilon   = 0.001f; // 点を並べる時に終点を誤差で落とさない余裕(m)
+    constexpr float kMinFadeRange    = 0.1f;  // 消え始め〜消えきりの距離の幅の下限(m)
+    constexpr float kAliveErodeRatio = 0.98f; // これより溶けていなければ「生きている」点(完全消滅に対する割合)
+    constexpr int   kCubeIndexCount  = 36;    // プロキシ箱のインデックス数(12 三角形)
+    constexpr int   kMatrixFloats    = 16;    // 4x4 行列の float の数
 
     // プレイヤーから点までの「体感距離」。水平基本＋高さの離れは強めに罰する
     float EffectiveDistance(const Vector3& playerPos, const Vector3& pointPos){
@@ -51,32 +61,15 @@ bool DissolveRoad::BuildPipeline(){
     rsBuilder.Build(device, rootSignature_);
     if ( !rootSignature_ ) return false;
 
-    static D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-    };
-
-    auto& compiler = dxCommon->GetShaderCompiler();
-    auto vsBlob = compiler.CompileShader(L"resources/shaders/SDF/MeltRoad.VS.hlsl", L"vs_6_0");
-    auto psBlob = compiler.CompileShader(L"resources/shaders/SDF/MeltRoad.PS.hlsl", L"ps_6_0");
-    if ( !vsBlob || !psBlob ) return false;
-
-    GraphicsPipelineBuilder builder;
-    builder
-        .SetRootSignature(rootSignature_.Get())
-        .SetShaders(vsBlob.Get(), psBlob.Get())
-        .SetInputLayout(inputLayout, _countof(inputLayout))
-        .SetBlendMode(BlendMode::kNormal)
-        .SetCullMode(D3D12_CULL_MODE_NONE)
-        .SetDepthStencil(true, true)
-        .SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB });
-    builder.Build(device, pipeline_);
-    return pipeline_ != nullptr;
+    // SDFVolumeObject と同じ、シーンMRT（色＋マスク、深度あり・カリング無し）へ描くパイプライン
+    return BuildSDFRaymarchPipeline(rootSignature_.Get(),
+        L"resources/shaders/SDF/MeltRoad.VS.hlsl", L"resources/shaders/SDF/MeltRoad.PS.hlsl", pipeline_);
 }
 
 // 完全消滅のエロージョン量：溶けムラ最小(0.45倍)でも断面の最深部を削り切る値を自動算出
 float DissolveRoad::ErodeGone() const{
     float maxDepth = ( std::min )( halfWidth_, halfThick_ );
-    return ( maxDepth + 0.02f ) / 0.45f;
+    return ( maxDepth + kErodeMargin ) / kMinMeltRate;
 }
 
 void DissolveRoad::Initialize(ID3D12GraphicsCommandList*){
@@ -85,33 +78,7 @@ void DissolveRoad::Initialize(ID3D12GraphicsCommandList*){
     if ( !BuildPipeline() ) return;
 
     // プロキシ箱（単位キューブ 0〜1。VSでチャンクAABBへ展開する）
-    const float cubeVerts[8][3] = {
-        { 0,0,0 }, { 1,0,0 }, { 0,1,0 }, { 1,1,0 },
-        { 0,0,1 }, { 1,0,1 }, { 0,1,1 }, { 1,1,1 },
-    };
-    const uint32_t cubeIndices[36] = {
-        0,2,1, 1,2,3,   4,5,6, 5,7,6,
-        0,4,2, 2,4,6,   1,3,5, 3,7,5,
-        0,1,4, 1,5,4,   2,6,3, 3,6,7,
-    };
-    auto factory = ResourceFactory::GetInstance();
-    vertexBuffer_ = factory->CreateBufferResource(sizeof(cubeVerts));
-    void* vbMapped = nullptr;
-    vertexBuffer_->Map(0, nullptr, &vbMapped);
-    std::memcpy(vbMapped, cubeVerts, sizeof(cubeVerts));
-    vertexBuffer_->Unmap(0, nullptr);
-    vbv_.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();
-    vbv_.SizeInBytes = sizeof(cubeVerts);
-    vbv_.StrideInBytes = sizeof(float) * 3;
-
-    indexBuffer_ = factory->CreateBufferResource(sizeof(cubeIndices));
-    void* ibMapped = nullptr;
-    indexBuffer_->Map(0, nullptr, &ibMapped);
-    std::memcpy(ibMapped, cubeIndices, sizeof(cubeIndices));
-    indexBuffer_->Unmap(0, nullptr);
-    ibv_.BufferLocation = indexBuffer_->GetGPUVirtualAddress();
-    ibv_.SizeInBytes = sizeof(cubeIndices);
-    ibv_.Format = DXGI_FORMAT_R32_UINT;
+    CreateUnitCubeProxyBuffers(vertexBuffer_, vbv_, indexBuffer_, ibv_);
 
     ready_ = true;
 }
@@ -141,8 +108,8 @@ void DissolveRoad::Build(const std::vector<SplineRail>& rails){
                 mn.y = ( std::min )( mn.y, p.y ); mx.y = ( std::max )( mx.y, p.y );
                 mn.z = ( std::min )( mn.z, p.z ); mx.z = ( std::max )( mx.z, p.z );
             }
-            float marginXZ = halfWidth_ + blendK_ + 0.15f;
-            float marginY  = halfThick_ * 2.0f + blendK_ + 0.15f; // 断面はレール線から下へ2×halfThick伸びる
+            float marginXZ = halfWidth_ + blendK_ + kBoundsPadding;
+            float marginY  = halfThick_ * 2.0f + blendK_ + kBoundsPadding; // 断面はレール線から下へ2×halfThick伸びる
             chunk.boxMin = { mn.x - marginXZ, mn.y - marginY, mn.z - marginXZ };
             chunk.boxMax = { mx.x + marginXZ, mx.y + marginY, mx.z + marginXZ };
             chunk.cb = factory->CreateBufferResource(sizeof(ChunkCB));
@@ -164,7 +131,7 @@ void DissolveRoad::Build(const std::vector<SplineRail>& rails){
 
         int chainFirst = ( int ) points_.size();
         int chainCount = 0;
-        for ( float d = 0.0f; d <= length + 0.001f; d += kSpacing ) {
+        for ( float d = 0.0f; d <= length + kLayEndEpsilon; d += kSpacing ) {
             float dist = ( std::min )( d, length );
             if ( rail.IsHoleAtDistance(dist) ) {
                 // 穴：チェーンを切る（穴は溶け道でも穴のまま）
@@ -190,7 +157,7 @@ void DissolveRoad::Update(const Vector3& playerPos, float dt){
     // 1) 点ごと：距離→目標エロージョンへなめらかに追従
     float erodeGone = ErodeGone();
     float easeFactor = ( std::min )( easeSpeed_ * dt, 1.0f );
-    float farRange = ( std::max )( farDist_ - nearDist_, 0.1f );
+    float farRange = ( std::max )( farDist_ - nearDist_, kMinFadeRange );
     for ( auto& point : points_ ) {
         float dist = EffectiveDistance(playerPos, point.pos);
         float t = std::clamp(( dist - nearDist_ ) / farRange, 0.0f, 1.0f);
@@ -212,13 +179,13 @@ void DissolveRoad::Update(const Vector3& playerPos, float dt){
     for ( auto& chunk : chunks_ ) {
         bool anyAlive = false;
         for ( int i = 0; i < chunk.count; ++i ) {
-            if ( points_[chunk.first + i].erode < erodeGone * 0.98f ) { anyAlive = true; break; }
+            if ( points_[chunk.first + i].erode < erodeGone * kAliveErodeRatio ) { anyAlive = true; break; }
         }
         chunk.active = anyAlive;
         if ( !anyAlive || !chunk.mapped ) continue;
 
         ChunkCB* cb = chunk.mapped;
-        std::memcpy(cb->viewProj, &viewProj, sizeof(float) * 16);
+        std::memcpy(cb->viewProj, &viewProj, sizeof(float) * kMatrixFloats);
         cb->rayBoxMin[0] = chunk.boxMin.x; cb->rayBoxMin[1] = chunk.boxMin.y; cb->rayBoxMin[2] = chunk.boxMin.z;
         cb->rayBoxMax[0] = chunk.boxMax.x; cb->rayBoxMax[1] = chunk.boxMax.y; cb->rayBoxMax[2] = chunk.boxMax.z;
         cb->pad0 = cb->pad1 = 0.0f;
@@ -258,7 +225,7 @@ void DissolveRoad::Draw(ID3D12GraphicsCommandList* commandList){
     for ( const auto& chunk : chunks_ ) {
         if ( !chunk.active ) continue;
         commandList->SetGraphicsRootConstantBufferView(0, chunk.cb->GetGPUVirtualAddress());
-        commandList->DrawIndexedInstanced(36, 1, 0, 0, 0);
+        commandList->DrawIndexedInstanced(kCubeIndexCount, 1, 0, 0, 0);
     }
 }
 
@@ -270,8 +237,8 @@ int DissolveRoad::ActiveCount() const{
 
 // 幅/厚み/融合幅の変更をプロキシAABBへ反映（点の打ち直しは不要なので Build より軽い）
 void DissolveRoad::RecomputeChunkBounds(){
-    float marginXZ = halfWidth_ + blendK_ + 0.15f;
-    float marginY  = halfThick_ + blendK_ + 0.15f;
+    float marginXZ = halfWidth_ + blendK_ + kBoundsPadding;
+    float marginY  = halfThick_ + blendK_ + kBoundsPadding;
     for ( auto& chunk : chunks_ ) {
         if ( chunk.count <= 0 ) continue;
         Vector3 mn = points_[chunk.first].pos, mx = mn;

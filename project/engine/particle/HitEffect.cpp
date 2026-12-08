@@ -7,13 +7,19 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr float kSparkLengthMax = 5.0f;  // 火花の長さの最大
+constexpr int   kSparkCount     = 8;     // 一度に出す火花の数
+constexpr float kSparkLifeTime  = 0.15f; // 火花が消えるまでの時間(秒)
+}
+
 void HitEffect::Initialize(const Vector3& position, Camera* camera, uint32_t textureIndex, uint32_t envMapIndex) {
     std::random_device seed_gen;
     std::mt19937 engine(seed_gen());
     std::uniform_real_distribution<float> rotDist(0.0f, Math::kTwoPi); // 0～360度
-    std::uniform_real_distribution<float> scaleYDist(2.0f, 5.0f);         // 長さのランダム幅（ガチ小さめ）
+    std::uniform_real_distribution<float> scaleYDist(2.0f, kSparkLengthMax);         // 長さのランダム幅（ガチ小さめ）
 
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < kSparkCount; ++i) {
         Spark spark;
         spark.obj = Obj3d::Create("plane");
 
@@ -36,7 +42,7 @@ void HitEffect::Initialize(const Vector3& position, Camera* camera, uint32_t tex
             spark.obj->GetModel()->SetTexture(textureIndex);
 
             // 寿命設定（一瞬で消えるのが格好いい）
-            spark.lifeTime = 0.15f;
+            spark.lifeTime = kSparkLifeTime;
             spark.currentTime = 0.0f;
 
             sparks_.push_back(std::move(spark));

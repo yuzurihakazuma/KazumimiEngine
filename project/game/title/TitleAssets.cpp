@@ -13,6 +13,8 @@ using namespace KazumimiEngine;
 
 namespace {
     const char* kKitModelDir = "resources/craft/models";
+    const Vector3 kDeskUvRepeat { 26.0f, 18.0f, 1.0f };   // 机の天板にクラフト紙を繰り返す回数(横・奥・高さ)
+    const Vector4 kDeskColor { 0.93f, 0.84f, 0.70f, 1.0f }; // 机の天板の色（地面の段ボールより少し明るい木の色）
 
     // 紙・フェルト・段ボールはつやが無いので、光のハイライト（白い照り返し）を出さない
     void MakeMatte(Model* model){
@@ -39,8 +41,8 @@ namespace {
         desk->SetTiledUV(true);
         MakeMatte(desk);
         if ( desk->GetMaterial() ) {
-            desk->GetMaterial()->uvTransform = MatrixMath::MakeScale({ 26.0f, 18.0f, 1.0f });
-            desk->GetMaterial()->color = { 0.93f, 0.84f, 0.70f, 1.0f }; // 地面の段ボールより少し明るい木の色
+            desk->GetMaterial()->uvTransform = MatrixMath::MakeScale(kDeskUvRepeat);
+            desk->GetMaterial()->color = kDeskColor; // 地面の段ボールより少し明るい木の色
         }
     }
 

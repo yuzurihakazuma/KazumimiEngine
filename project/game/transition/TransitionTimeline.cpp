@@ -4,6 +4,10 @@
 
 using json = nlohmann::json;
 
+namespace {
+	constexpr float kMinDuration = 1e-4f; // これ以下の長さの部品は、すぐ終わったとみなす(秒)
+}
+
 void TransitionTimeline::Load(const json& parts){
 	parts_.clear();
 	if ( !parts.is_array() ) { return; }
@@ -62,7 +66,7 @@ void TransitionTimeline::Update(float deltaTime){
 			part.startTime = found->second + part.delay;
 		}
 		part.elapsed = time_ - part.startTime;
-		part.progress = ( part.duration > 1e-4f ) ? std::clamp(part.elapsed / part.duration, 0.0f, 1.0f) : 1.0f;
+		part.progress = ( part.duration > kMinDuration ) ? std::clamp(part.elapsed / part.duration, 0.0f, 1.0f) : 1.0f;
 		if ( part.progress >= 1.0f ) {
 			part.finished = true;
 			part.justFinished = true;

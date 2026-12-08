@@ -12,11 +12,26 @@
 #include "engine/graphics/ResourceFactory.h"
 #include "engine/graphics/RootSignatureBuilder.h"
 #include "engine/graphics/GraphicsPipelineBuilder.h"
+#include "engine/sdf/SDFRaymarchCommon.h"
 #include "engine/3d/obj/Obj3dCommon.h"
 #include "engine/camera/Camera.h"
 #include "engine/math/Matrix4x4.h"
 
 namespace KazumimiEngine {
+namespace {
+constexpr unsigned long long kMaxVolumeSide = 512ull; // 読めるボリュームの 1 辺の最大(ボクセル。これを超えるヘッダは壊れているとみなす)
+constexpr size_t kColorBytesPerVoxel = 4; // カラーボリュームの 1 ボクセルのバイト数(RGBA8)
+constexpr int kCubeIndexCount = 36; // プロキシ箱のインデックス数(6 面 × 三角形 2 つ)
+constexpr int kAxisCount = 3; // xyz の軸の数
+constexpr int kMatrixElementCount = 16; // 4x4 行列の要素数
+constexpr UINT kRootParamDistanceB = 3; // ルートパラメータ：t2 距離 B
+constexpr UINT kRootParamColorB = 4; // ルートパラメータ：t3 色 B
+constexpr UINT kRootParamSurfaceTex = 5; // ルートパラメータ：t4 実体と同じテクスチャ
+constexpr UINT kRootParamDirLight = 6; // ルートパラメータ：b1 平行光源
+constexpr UINT kRootParamPointLight = 7; // ルートパラメータ：b2 点光源
+constexpr UINT kRootParamSpotLight = 8; // ルートパラメータ：b3 スポットライト
+} // namespace
+
 
 Microsoft::WRL::ComPtr<ID3D12RootSignature> SDFVolumeObject::sRootSignature_;
 Microsoft::WRL::ComPtr<ID3D12PipelineState> SDFVolumeObject::sPipeline_;
@@ -53,28 +68,9 @@ bool SDFVolumeObject::BuildPipeline() {
     rsBuilder.Build(device, sRootSignature_);
     if ( !sRootSignature_ ) return false;
 
-    static D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-    };
-
-    auto& compiler = dxCommon->GetShaderCompiler();
-    auto vsBlob = compiler.CompileShader(L"resources/shaders/SDF/SDFVolume.VS.hlsl", L"vs_6_0");
-    auto psBlob = compiler.CompileShader(L"resources/shaders/SDF/SDFVolume.PS.hlsl", L"ps_6_0");
-    if ( !vsBlob || !psBlob ) return false;
-
-    // シーンMRTパス（Object3D等と同じ2枚のRT＋深度）に合わせる。
-    // カリング無し＝カメラがボックス内に入っても破綻しない（レイ開始を t=0 にクランプ済み）
-    GraphicsPipelineBuilder builder;
-    builder
-        .SetRootSignature(sRootSignature_.Get())
-        .SetShaders(vsBlob.Get(), psBlob.Get())
-        .SetInputLayout(inputLayout, _countof(inputLayout))
-        .SetBlendMode(BlendMode::kNormal)
-        .SetCullMode(D3D12_CULL_MODE_NONE)
-        .SetDepthStencil(true, true)
-        .SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB });
-    builder.Build(device, sPipeline_);
-    return sPipeline_ != nullptr;
+    // シーンMRTパス（Object3D等と同じ2枚のRT＋深度）に合わせる。カリング無し
+    return BuildSDFRaymarchPipeline(sRootSignature_.Get(),
+        L"resources/shaders/SDF/SDFVolume.VS.hlsl", L"resources/shaders/SDF/SDFVolume.PS.hlsl", sPipeline_);
 }
 
 void SDFVolumeObject::FinalizeShared() {
@@ -90,7 +86,7 @@ bool SDFVolumeObject::LoadVolumeSet(const std::string& sdf3dPath,
     if ( !file ) return false;
     file.read(reinterpret_cast<char*>( &out.header ), sizeof(Header));
     const size_t count = static_cast<size_t>( out.header.width ) * out.header.height * out.header.depth;
-    if ( count == 0 || count > 512ull * 512ull * 512ull ) return false; // 壊れたヘッダを弾く
+    if ( count == 0 || count > kMaxVolumeSide * kMaxVolumeSide * kMaxVolumeSide ) return false; // 壊れたヘッダを弾く
     std::vector<float> data(count);
     file.read(reinterpret_cast<char*>( data.data() ), count * sizeof(float));
     if ( !file ) return false;
@@ -182,10 +178,10 @@ bool SDFVolumeObject::LoadVolumeSet(const std::string& sdf3dPath,
         Header ch {};
         colFile.read(reinterpret_cast<char*>( &ch ), sizeof(Header));
         if ( ch.width == out.header.width && ch.height == out.header.height && ch.depth == out.header.depth ) {
-            std::vector<uint8_t> colData(count * 4);
+            std::vector<uint8_t> colData(count * kColorBytesPerVoxel);
             colFile.read(reinterpret_cast<char*>( colData.data() ), colData.size());
             if ( colFile && createAndUpload(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-                colData.data(), 4, out.colTex, out.colUpload) ) {
+                colData.data(), kColorBytesPerVoxel, out.colTex, out.colUpload) ) {
                 if ( !out.colSrvAllocated ) {
                     out.colSrv = SrvManager::GetInstance()->Allocate();
                     out.colSrvAllocated = true;
@@ -261,38 +257,9 @@ bool SDFVolumeObject::Load(const std::string& sdf3dPath, ID3D12GraphicsCommandLi
     }
 
     // --- プロキシ箱（単位キューブ 0〜1。VSで rayBox へ展開する）---
-    const float cubeVerts[8][3] = {
-        { 0,0,0 }, { 1,0,0 }, { 0,1,0 }, { 1,1,0 },
-        { 0,0,1 }, { 1,0,1 }, { 0,1,1 }, { 1,1,1 },
-    };
-    const uint32_t cubeIndices[36] = {
-        0,2,1, 1,2,3,   // -Z面
-        4,5,6, 5,7,6,   // +Z面
-        0,4,2, 2,4,6,   // -X面
-        1,3,5, 3,7,5,   // +X面
-        0,1,4, 1,5,4,   // -Y面
-        2,6,3, 3,6,7,   // +Y面
-    };
+    CreateUnitCubeProxyBuffers(vertexBuffer_, vbv_, indexBuffer_, ibv_);
 
     auto factory = ResourceFactory::GetInstance();
-    vertexBuffer_ = factory->CreateBufferResource(sizeof(cubeVerts));
-    void* vbMapped = nullptr;
-    vertexBuffer_->Map(0, nullptr, &vbMapped);
-    std::memcpy(vbMapped, cubeVerts, sizeof(cubeVerts));
-    vertexBuffer_->Unmap(0, nullptr);
-    vbv_.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();
-    vbv_.SizeInBytes = sizeof(cubeVerts);
-    vbv_.StrideInBytes = sizeof(float) * 3;
-
-    indexBuffer_ = factory->CreateBufferResource(sizeof(cubeIndices));
-    void* ibMapped = nullptr;
-    indexBuffer_->Map(0, nullptr, &ibMapped);
-    std::memcpy(ibMapped, cubeIndices, sizeof(cubeIndices));
-    indexBuffer_->Unmap(0, nullptr);
-    ibv_.BufferLocation = indexBuffer_->GetGPUVirtualAddress();
-    ibv_.SizeInBytes = sizeof(cubeIndices);
-    ibv_.Format = DXGI_FORMAT_R32_UINT;
-
     constantBuffer_ = factory->CreateBufferResource(sizeof(VolumeCB));
     constantBuffer_->Map(0, nullptr, reinterpret_cast<void**>( &cbData_ ));
 
@@ -312,11 +279,11 @@ void SDFVolumeObject::Update() {
     if ( !camera ) return;
 
     Matrix4x4 vp = camera->GetViewProjectionMatrix();
-    std::memcpy(cbData_->viewProj, &vp, sizeof(float) * 16);
+    std::memcpy(cbData_->viewProj, &vp, sizeof(float) * kMatrixElementCount);
 
     // ワールドAABB = ローカルbox × 一様スケール + 平行移動（A/Bそれぞれ）
-    const float tr[3] = { translation_.x, translation_.y, translation_.z };
-    for ( int i = 0; i < 3; ++i ) {
+    const float tr[kAxisCount] = { translation_.x, translation_.y, translation_.z };
+    for ( int i = 0; i < kAxisCount; ++i ) {
         float aMin = volA_.header.boxMin[i] * scale_ + tr[i];
         float aMax = volA_.header.boxMax[i] * scale_ + tr[i];
         cbData_->boxMinA[i] = aMin;
@@ -386,15 +353,15 @@ void SDFVolumeObject::Draw(ID3D12GraphicsCommandList* commandList) {
     // 使わないスロットには距離Aをダミーで挿す（フラグ0なので読まれない。記述子は有効である必要がある）
     srv->SetGraphicsRootDescriptorTable(1, volA_.srv);                                          // t0 距離A
     srv->SetGraphicsRootDescriptorTable(2, volA_.hasColor ? volA_.colSrv : volA_.srv);          // t1 色A
-    srv->SetGraphicsRootDescriptorTable(3, volB_.loaded ? volB_.srv : volA_.srv);               // t2 距離B
-    srv->SetGraphicsRootDescriptorTable(4, volB_.hasColor ? volB_.colSrv : volA_.srv);          // t3 色B
+    srv->SetGraphicsRootDescriptorTable(kRootParamDistanceB, volB_.loaded ? volB_.srv : volA_.srv);               // t2 距離B
+    srv->SetGraphicsRootDescriptorTable(kRootParamColorB, volB_.hasColor ? volB_.colSrv : volA_.srv);          // t3 色B
     // t4：実体と同じテクスチャ。使わない時は 0 番（Obj3d のノイズの既定と同じ。読まれないが、2D の記述子が要る）
-    srv->SetGraphicsRootDescriptorTable(5, meshLook_ ? surfaceSrv_ : 0);
+    srv->SetGraphicsRootDescriptorTable(kRootParamSurfaceTex, meshLook_ ? surfaceSrv_ : 0);
     Obj3dCommon* common = Obj3dCommon::GetInstance();
-    commandList->SetGraphicsRootConstantBufferView(6, common->GetLightResource()->GetGPUVirtualAddress());      // b1
-    commandList->SetGraphicsRootConstantBufferView(7, common->GetPointLightResource()->GetGPUVirtualAddress()); // b2
-    commandList->SetGraphicsRootConstantBufferView(8, common->GetSpotLightResource()->GetGPUVirtualAddress());  // b3
-    commandList->DrawIndexedInstanced(36, 1, 0, 0, 0);
+    commandList->SetGraphicsRootConstantBufferView(kRootParamDirLight, common->GetLightResource()->GetGPUVirtualAddress());      // b1
+    commandList->SetGraphicsRootConstantBufferView(kRootParamPointLight, common->GetPointLightResource()->GetGPUVirtualAddress()); // b2
+    commandList->SetGraphicsRootConstantBufferView(kRootParamSpotLight, common->GetSpotLightResource()->GetGPUVirtualAddress());  // b3
+    commandList->DrawIndexedInstanced(kCubeIndexCount, 1, 0, 0, 0);
 }
 
 } // namespace KazumimiEngine

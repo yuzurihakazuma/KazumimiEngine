@@ -10,10 +10,16 @@ using namespace KazumimiEngine;
 using namespace VectorMath;
 
 namespace {
+    constexpr float kMinDirLength = 1e-4f;   // 向きとして使える最小の長さ
+    constexpr float kHoleHeightRange = 0.35f; // 穴の上にいるとみなす高さの差(±m)
+    constexpr float kMinForwardDot = 0.1f;   // 合流先がこれより真横〜後ろなら乗らない(cos)
+    constexpr float kLandAbove = 0.1f;       // レール面のこれだけ上まで降りてきたら着地(m)
+    constexpr float kLandBelow = 0.3f;       // レール面のこれだけ下までなら着地(m)
+
     // 水平(x,z)を単位ベクトル化（長さ0なら0ベクトル）
     Vector3 HorizDir(float x, float z){
         float len = std::sqrt(x * x + z * z);
-        if ( len < 1e-4f ) return { 0.0f, 0.0f, 0.0f };
+        if ( len < kMinDirLength ) return { 0.0f, 0.0f, 0.0f };
         return { x / len, 0.0f, z / len };
     }
 }
@@ -30,7 +36,7 @@ bool IsOverHole(const std::vector<SplineRail>& rails, const Vector3& footPos){
         Vector3 closestPos = rail.GetPositionByDistance(closestDist);
         float dx = closestPos.x - footPos.x, dz = closestPos.z - footPos.z;
         // 高さ許容は±0.35m（広すぎると上下に重なった別の階の穴に誤爆して落ちる）
-        if ( std::sqrt(dx * dx + dz * dz) < 0.5f && std::abs(closestPos.y - footPos.y) < 0.35f ) return true;
+        if ( std::sqrt(dx * dx + dz * dz) < 0.5f && std::abs(closestPos.y - footPos.y) < kHoleHeightRange ) return true;
     }
     return false;
 }
@@ -58,9 +64,9 @@ bool FindJoin(const std::vector<SplineRail>& rails, int currentRail,
         //   真上に乗っていても数cm横にずれて「真横」と判定され、動く足場（列車など。端の寄せをしない）へ乗れなかった
         constexpr float kOnTop = 0.25f;
         const bool onTop = std::sqrt(dx * dx + dz * dz) <= kOnTop && std::abs(dy) < 0.5f; // 上下に重なった別の階は「乗っている」に入れない
-        if ( Length(forwardDir) > 1e-4f && !onTop ) {
+        if ( Length(forwardDir) > kMinDirLength && !onTop ) {
             Vector3 toTarget = HorizDir(dx, dz);
-            if ( Length(toTarget) > 1e-4f && ( toTarget.x * forwardDir.x + toTarget.z * forwardDir.z ) < 0.1f ) continue;
+            if ( Length(toTarget) > kMinDirLength && ( toTarget.x * forwardDir.x + toTarget.z * forwardDir.z ) < kMinForwardDot ) continue;
         }
         // 乗り移りのスナップは見た目の平滑化で滑らかに補間するので、動くレールも 1.2m で確実に乗れる
         bestDist = distance;
@@ -184,7 +190,7 @@ bool FindLanding(const std::vector<SplineRail>& rails, const Vector3& pos, float
         //   ・crossed … 高速落下で1フレームに面を上→下へ通過してもすり抜けずに拾う
         //   まだ上にいる間（above>0.1）は着地させない＝瞬間移動にならない
         float above   = pos.y - closestPos.y;
-        bool  reached = ( above <= 0.1f && above >= -0.3f );
+        bool  reached = ( above <= kLandAbove && above >= -kLandBelow );
         bool  crossed = ( prevY >= closestPos.y && pos.y <= closestPos.y );
         if ( !reached && !crossed ) continue;
 

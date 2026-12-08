@@ -24,13 +24,14 @@ public:
     void Draw();
 
     // position から count 枚を散らす。spread=横へ広がる速さ / lift=舞い上がる速さ / size=1枚の大きさ(m)
-    void Burst(const KazumimiEngine::Vector3& position, int count, float spread, float lift, float size = 0.24f);
+    void Burst(const KazumimiEngine::Vector3& position, int count, float spread, float lift, float size = kDefaultBurstSize);
     void Clear(); // 全部消す（演出をやり直す時）
 
     void SetAmbient(bool enabled){ ambient_ = enabled; }
     bool IsAmbient() const{ return ambient_; }
 
 private:
+    static constexpr float kDefaultBurstSize = 0.24f; // 散らす紙 1 枚の大きさの既定値(m)
     // 紙片 1 枚（見た目・生きているか・ただよう紙か・位置と速さ）
     struct Bit {
         std::unique_ptr<KazumimiEngine::Obj3d> object;

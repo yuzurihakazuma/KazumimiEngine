@@ -16,12 +16,10 @@ const char* EnemyEditor::GetTypeName(EnemyType type) {
 
 // 一覧行に収まるよう短縮した名前
 const char* EnemyEditor::GetTypeLabel(EnemyType type) {
-    switch ( type ) {
-    case EnemyType::Zako:   return "ドングリン";
-    case EnemyType::Strong: return "カミバナ";
-    case EnemyType::Air:    return "フワリン";
-    default:                return "???";
-    }
+    // EnemyType の並びと同じ順の表
+    static constexpr const char* kTypeLabels[EnemyEditorWidgets::kTypeCount] = { "ドングリン", "カミバナ", "フワリン" };
+    const int index = ( int ) type;
+    return ( index >= 0 && index < EnemyEditorWidgets::kTypeCount ) ? kTypeLabels[index] : "???";
 }
 
 std::string EnemyEditor::DisplayName(const EnemySpawnData& spawn){

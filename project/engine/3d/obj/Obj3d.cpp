@@ -23,6 +23,17 @@ namespace KazumimiEngine {
 
 using namespace MatrixMath;
 
+namespace {
+// ルートシグネチャ（PipelineManager の Object3D）の番号
+constexpr UINT kRootLight = 3;          // 平行光源の定数バッファ
+constexpr UINT kRootCamera = 4;         // カメラの定数バッファ
+constexpr UINT kRootPointLight = 5;     // 点光源の定数バッファ
+constexpr UINT kRootSpotLight = 6;      // スポットライトの定数バッファ
+constexpr UINT kRootNoiseTexture = 7;   // ディゾルブ用ノイズ画像
+constexpr UINT kRootDissolve = 8;       // ディゾルブの定数バッファ
+constexpr UINT kRootEnvironmentMap = 9; // 環境マップ（スカイボックス）
+}
+
 std::unique_ptr<Obj3d> Obj3d::Create(const std::string& modelName, const Vector3& translate, const Vector3& rotate, const Vector3& scale) {
 
 	// 1. モデルを検索
@@ -67,29 +78,11 @@ void Obj3d::Initialize(Model* model){
 	auto dxCommon = obj3dCommon_->GetDxCommon();
 
 	// ---------------------------------------------------------
-	// WVP用のリソースを作る (場所の情報なので Obj3d が持つ)
+	// WVP用（場所の情報なので Obj3d が持つ）とディゾルブエフェクト用のリソースを作る
+	// （単位行列・溶けていない状態(0.0)を初期値として書き込んでおく）
 	// ---------------------------------------------------------
-	wvpResource_ = dxCommon->GetResourceFactory()->CreateBufferResource(sizeof(TransformationMatrix));
-	assert(wvpResource_ != nullptr);
-
-	// データを書き込むためのアドレスを取得
-	wvpResource_->Map(0, nullptr, reinterpret_cast< void** >( &transformationMatrixData_ ));
-
-	// 単位行列を初期値として書き込んでおく
-	transformationMatrixData_->WVP = MakeIdentity4x4();
-	transformationMatrixData_->World = MakeIdentity4x4();
-
-
-
-	// ---------------------------------------------------------
-	// ディゾルブエフェクト用のリソースを作る
-	// ---------------------------------------------------------
-	dissolveResource_ = obj3dCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(DissolveData));
-	dissolveResource_->Map(0, nullptr, reinterpret_cast<void**>(&dissolveData_));
-	dissolveData_->threshold = 0.0f; //最初は溶けていない状態(0.0)にしておく
-
-	// 初期値は「0.0」（溶けていない状態）にしておく
-	dissolveData_->threshold = 0.0f;
+	CreateObjectConstantBuffers(dxCommon->GetResourceFactory(),
+		wvpResource_, transformationMatrixData_, dissolveResource_, dissolveData_);
 
 	// ---------------------------------------------------------
 	// Transform変数の初期化
@@ -224,55 +217,37 @@ void Obj3d::Draw(){
 
 	// 2. ライト情報の転送 -> RootParameter[3]
 	commandList->SetGraphicsRootConstantBufferView(
-		3, obj3dCommon_->GetLightResource()->GetGPUVirtualAddress()
+		kRootLight, obj3dCommon_->GetLightResource()->GetGPUVirtualAddress()
 	);
 
 	if ( camera_ ) {
 		commandList->SetGraphicsRootConstantBufferView(
-			4, camera_->GetCameraResource()->GetGPUVirtualAddress()
+			kRootCamera, camera_->GetCameraResource()->GetGPUVirtualAddress()
 		);
 	}
 	// 点光源の転送 -> RootParameter[5]
-	commandList->SetGraphicsRootConstantBufferView(5, Obj3dCommon::GetInstance()->GetPointLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootPointLight, Obj3dCommon::GetInstance()->GetPointLightResource()->GetGPUVirtualAddress());
 	// スポットライトの転送 -> RootParameter[6]
-	commandList->SetGraphicsRootConstantBufferView(6, Obj3dCommon::GetInstance()->GetSpotLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootSpotLight, Obj3dCommon::GetInstance()->GetSpotLightResource()->GetGPUVirtualAddress());
 	// ディゾルブエフェクトの転送 -> RootParameter[8]
-	commandList->SetGraphicsRootConstantBufferView(8, dissolveResource_->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootDissolve, dissolveResource_->GetGPUVirtualAddress());
 	// ノイズ画像を転送->RootParameter[7]
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(7, noiseTextureIndex_);
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootNoiseTexture, noiseTextureIndex_);
 
 	uint32_t envIndex = ( skyboxTextureIndex_ != 0 )
 		? skyboxTextureIndex_
 		: obj3dCommon_->GetEnvironmentTextureSrvIndex();
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(9, envIndex);
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootEnvironmentMap, envIndex);
 
 	// 3. モデルの描画処理を呼び出す 
 	// (ここで頂点、インデックス、マテリアル、テクスチャの設定とDrawCallが行われる)
 	if ( model_ ) {
-		model_->Draw(1, PrepareMaterialOverride());
+		model_->Draw(1, materialOverride_.Prepare(model_));
 	}
 }
 
 void Obj3d::SetMaterialOverride(bool enabled, float brighten, float emissive){
-	materialOverrideOn_ = enabled;
-	materialBrighten_ = brighten;
-	materialEmissive_ = emissive;
-	if ( enabled && !materialOverrideResource_ ) {
-		materialOverrideResource_ = obj3dCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(Model::Material));
-		materialOverrideResource_->Map(0, nullptr, &materialOverrideData_);
-	}
-}
-
-// 描く直前：モデルのマテリアルを写して、この物の分だけ変える（GPU が読むのはこのフレームのコマンドが流れた時）
-D3D12_GPU_VIRTUAL_ADDRESS Obj3d::PrepareMaterialOverride(){
-	if ( !materialOverrideOn_ || !materialOverrideData_ || !model_ || !model_->GetMaterial() ) { return 0; }
-	Model::Material material = *model_->GetMaterial();
-	material.color.x *= materialBrighten_;
-	material.color.y *= materialBrighten_;
-	material.color.z *= materialBrighten_;
-	material.emissive = materialEmissive_;
-	*static_cast< Model::Material* >( materialOverrideData_ ) = material;
-	return materialOverrideResource_->GetGPUVirtualAddress();
+	materialOverride_.Set(obj3dCommon_->GetDxCommon()->GetResourceFactory(), enabled, brighten, emissive);
 }
 
 

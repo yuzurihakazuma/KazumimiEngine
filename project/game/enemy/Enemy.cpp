@@ -23,6 +23,34 @@ namespace {
     constexpr float kMeltTime = 0.7f;        // 倒されてから溶け切るまで(秒)
     constexpr float kSwallowTime = 0.25f;    // 食べられる時に口へ吸い込まれる長さ(秒)（その間に溶ける）
     constexpr const char* kMeltNoise = "Resources/noise0.png"; // 溶けて穴があく模様
+    constexpr float kDefaultBiteRange = 2.6f;   // 噛みつく距離の既定値(m)
+    constexpr float kMinScale = 0.1f;           // 大きさ倍率の最小
+    constexpr float kMaxScale = 10.0f;          // 大きさ倍率の最大
+    constexpr float kBobPhasePerMeter = 0.61f;  // 置いた位置で揺れの位相をずらす量(ラジアン/m)
+    constexpr float kAnimPhasePerMeter = 0.37f; // 置いた位置でアニメの位相をずらす量(1/m)
+    const Vector4 kSphereEnemyColor { 1.0f, 0.4f, 0.4f, 1.0f }; // 仮の球で出す強い敵の色
+    constexpr float kChaseStopAlong = 0.25f;    // プレイヤーがこれより真横に近いと追いかけない(m)
+    constexpr float kHomeArriveDist = 0.05f;    // 持ち場に戻ったとみなす距離(m)
+    constexpr float kFootBandMargin = 0.05f;    // 足元すれすれを接地扱いにしない高さ(m)
+    constexpr float kTurnCooldown = 0.3f;       // 壁で引き返した後、次に引き返せるまで(秒)
+    constexpr float kMoveEps = 1e-5f;           // 動いたとみなす最小の距離(m)
+    constexpr float kMinDirLength = 1e-4f;      // 向きとして使える最小の長さ
+    constexpr float kHighlightBrighten = 1.45f; // 狙われた時の明るさの倍率
+    constexpr float kHighlightBrightenPulse = 0.15f; // 狙われた時の明るさの点滅の幅
+    constexpr float kHighlightEmissive = 5.0f;  // 狙われた時の光る強さ
+    constexpr float kHighlightPopSeconds = 0.2f; // 狙われた瞬間の「ぽん」の長さ(秒)
+    constexpr float kHighlightPopScale = 0.12f; // 狙われた瞬間の「ぽん」でふくらむ割合
+    constexpr float kSquashSpread = 0.45f;      // つぶれた分だけ横へ広がる割合
+    constexpr float kDissolveStart = 0.02f;     // 溶け始めの穴のあき具合
+    constexpr float kDefeatDissolveRange = 0.98f; // 倒された時に溶けて増える穴のあき具合
+    constexpr float kSweepMinStep = 0.05f;      // 動く球を調べる刻みの最小(m)
+    constexpr int kSweepMaxSteps = 64;          // 動く球を調べる回数の最大
+    constexpr int kHitShapeSegments = 12;       // 当たり判定の球をワイヤーで描く分割数
+    constexpr float kMinCapsuleLength = 0.01f;  // これより短いカプセルは球 1 つで描く(m)
+    constexpr float kSwallowShrink = 0.85f;     // 食べられる時に縮む割合
+    constexpr float kSwallowMeltStart = 0.7f;   // 食べられる時に溶け始める所(吸い込みの割合)
+    constexpr float kSwallowMeltSpan = 0.3f;    // 食べられる時に溶ける区間(吸い込みの割合)
+    constexpr float kSwallowDissolveRange = 0.9f; // 食べられる時に溶けて増える穴のあき具合
 }
 
 namespace {
@@ -89,8 +117,8 @@ void Enemy::ApplySpawn(const EnemySpawnData& spawn){
     hover_     = HoverOf(spawn);
     bobAmp_    = ( std::max )( spawn.bobAmp, 0.0f );
     bobSpeed_  = spawn.bobSpeed;
-    biteRange_ = ( spawn.biteRange >= 0.0f ) ? spawn.biteRange : 2.6f;
-    scale_     = std::clamp(spawn.scale, 0.1f, 10.0f);
+    biteRange_ = ( spawn.biteRange >= 0.0f ) ? spawn.biteRange : kDefaultBiteRange;
+    scale_     = std::clamp(spawn.scale, kMinScale, kMaxScale);
 
     // 体の寸法（大きさ倍率込み）
     bodyBottom_ = spec.bodyBottom * scale_;
@@ -115,12 +143,12 @@ void Enemy::ApplySpawn(const EnemySpawnData& spawn){
     waitTimer_    = 0.0f;
     turnCooldown_ = 0.0f;
     if ( behavior_ ) { behavior_->Reset(); } // 噛みつきの途中などを捨てる
-    bobPhase_     = std::fmod(spawn.distance * 0.61f, Math::kTwoPi); // 個体ごとに揺れの位相をずらす
+    bobPhase_     = std::fmod(spawn.distance * kBobPhasePerMeter, Math::kTwoPi); // 個体ごとに揺れの位相をずらす
 
     if ( skinnedObj_ ) {
         skinnedObj_->SetScale({ scale_, scale_, scale_ });
         // 個体ごとにアニメの位相をずらす（並んだ敵が同じタイミングで動かないように）
-        skinnedObj_->SetAnimationTime(std::fmod(distance_ * 0.37f, 1.0f));
+        skinnedObj_->SetAnimationTime(std::fmod(distance_ * kAnimPhasePerMeter, 1.0f));
     } else if ( obj_ ) {
         obj_->SetScale({ radius_, radius_, radius_ });
     }
@@ -148,7 +176,7 @@ void Enemy::Initialize(const EnemySpawnData& spawn){
         if ( obj_ && spawn.type != EnemyType::Zako ) {
             auto model = obj_->GetModel();
             if ( model && model->GetMaterial() ) {
-                model->GetMaterial()->color = { 1.0f, 0.4f, 0.4f, 1.0f };
+                model->GetMaterial()->color = kSphereEnemyColor;
             }
         }
     }
@@ -204,7 +232,7 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
                 chasing = true;
                 Vector3 tangent = rail.GetTangentByDistance(distance_);
                 float along = tangent.x * toPlayer.x + tangent.z * toPlayer.z; // レールに沿った前後
-                if ( std::abs(along) > 0.25f ) { // 真横まで来たら足踏みしない
+                if ( std::abs(along) > kChaseStopAlong ) { // 真横まで来たら足踏みしない
                     dir_ = ( along > 0.0f ) ? 1.0f : -1.0f;
                     wantMove  = true;
                     moveSpeed = speed_ * chaseSpeedMul_;
@@ -215,7 +243,7 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
             if ( patrol_ ) {
                 if ( waitTimer_ > 0.0f ) { waitTimer_ -= dt; }
                 else { wantMove = true; }
-            } else if ( chaseRange_ > 0.0f && std::abs(homeDistance_ - distance_) > 0.05f ) {
+            } else if ( chaseRange_ > 0.0f && std::abs(homeDistance_ - distance_) > kHomeArriveDist ) {
                 // 追跡をやめたら置かれた場所へ歩いて戻る
                 dir_ = ( homeDistance_ > distance_ ) ? 1.0f : -1.0f;
                 wantMove = true;
@@ -233,7 +261,7 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
             //   フワリン（浮遊）は低いブロックの上をそのまま飛び越えられる
             bool hitBlock = false;
             if ( blocks ) {
-                float bandBottom = hover_ + bodyBottom_ + 0.05f; // 足元すれすれは接地扱いにしない
+                float bandBottom = hover_ + bodyBottom_ + kFootBandMargin; // 足元すれすれは接地扱いにしない
                 float bandTop    = hover_ + bodyTop_;
                 float blockMin = 0.0f, blockMax = 0.0f;
                 hitBlock = blocks->BlockedAt(railIndex_, nextDist, bandBottom, bandTop,
@@ -248,12 +276,12 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
             if ( hitBlock ) {
                 if ( patrol_ && !chasing && turnCooldown_ <= 0.0f ) {
                     dir_ = -dir_;          // 壁に当たった：向きを変えて引き返す
-                    turnCooldown_ = 0.3f;  // 両側が塞がっている時にクルクル震えないための猶予
+                    turnCooldown_ = kTurnCooldown;  // 両側が塞がっている時にクルクル震えないための猶予
                     waitTimer_ = turnWait_;
                 }
                 // その場に留まる（めり込まない）
             } else {
-                moving_   = ( std::abs(nextDist - distance_) > 1e-5f );
+                moving_   = ( std::abs(nextDist - distance_) > kMoveEps );
                 distance_ = nextDist;
                 // 巡回の端に着いたら折り返す（設定があれば立ち止まってから）
                 if ( patrol_ && !chasing ) {
@@ -275,7 +303,7 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
 
     // 進行方向を向く
     Vector3 tangent = rail.GetTangentByDistance(distance_);
-    if ( std::abs(tangent.x) > 1e-4f || std::abs(tangent.z) > 1e-4f ) {
+    if ( std::abs(tangent.x) > kMinDirLength || std::abs(tangent.z) > kMinDirLength ) {
         rotation_.y = std::atan2(tangent.x * dir_, tangent.z * dir_);
     }
 
@@ -301,18 +329,18 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
 void Enemy::SetHighlight(bool on, float pulse){
     if ( on && !highlighted_ ) { highlightPop_ = 1.0f; }
     highlighted_ = on;
-    const float brighten = 1.45f + 0.15f * pulse, emissive = 5.0f + 2.0f * pulse; // 背景の物と同じ光り方（EggCombo）
+    const float brighten = kHighlightBrighten + kHighlightBrightenPulse * pulse, emissive = kHighlightEmissive + 2.0f * pulse; // 背景の物と同じ光り方（EggCombo）
     if ( skinnedObj_ ) { skinnedObj_->SetMaterialOverride(on, brighten, emissive); }
     if ( obj_ )        { obj_->SetMaterialOverride(on, brighten, emissive); }
 }
 
 void Enemy::ApplyLook(float squash, float melt){
     // 狙われた瞬間の「ぽん」（0.2 秒で 1 → 1.12 → 1）
-    highlightPop_ = ( std::max )( 0.0f, highlightPop_ - Time::kFixedDeltaTime / 0.2f );
-    const float pop = 1.0f + 0.12f * std::sin(( 1.0f - highlightPop_ ) * Math::kPi) * ( highlightPop_ > 0.0f ? 1.0f : 0.0f );
+    highlightPop_ = ( std::max )( 0.0f, highlightPop_ - Time::kFixedDeltaTime / kHighlightPopSeconds );
+    const float pop = 1.0f + kHighlightPopScale * std::sin(( 1.0f - highlightPop_ ) * Math::kPi) * ( highlightPop_ > 0.0f ? 1.0f : 0.0f );
     squash *= pop;
-    const float spread = ( 1.0f + ( 1.0f - squash / pop ) * 0.45f ) * pop; // つぶれた分だけ横へ広がる
-    const float threshold = melt > 0.0f ? 0.02f + 0.98f * melt : 0.0f;
+    const float spread = ( 1.0f + ( 1.0f - squash / pop ) * kSquashSpread ) * pop; // つぶれた分だけ横へ広がる
+    const float threshold = melt > 0.0f ? kDissolveStart + kDefeatDissolveRange * melt : 0.0f;
     if ( skinnedObj_ ) {
         skinnedObj_->SetTranslation(footPos_);
         skinnedObj_->SetRotation(rotation_);
@@ -370,7 +398,7 @@ bool Enemy::HitsSphere(const Vector3& center, float radius) const{
 bool Enemy::HitsSweptSphere(const Vector3& from, const Vector3& to, float radius) const{
     Vector3 delta = { to.x - from.x, to.y - from.y, to.z - from.z };
     float length = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
-    int steps = std::clamp(( int ) std::ceil(length / ( std::max )( radius * 0.5f, 0.05f )), 1, 64);
+    int steps = std::clamp(( int ) std::ceil(length / ( std::max )( radius * 0.5f, kSweepMinStep )), 1, kSweepMaxSteps);
     for ( int i = 1; i <= steps; ++i ) {
         float t = ( float ) i / ( float ) steps;
         if ( HitsSphere({ from.x + delta.x * t, from.y + delta.y * t, from.z + delta.z * t }, radius) ) {
@@ -387,9 +415,9 @@ void Enemy::DrawHitShape(const Vector4& color) const{
     float y0 = footPos_.y + bodyBottom_ + capRadius;
     float y1 = footPos_.y + bodyTop_ - capRadius;
     DebugDraw* debugDraw = DebugDraw::GetInstance();
-    debugDraw->Sphere({ footPos_.x, y0, footPos_.z }, capRadius, color, 12);
-    if ( y1 - y0 > 0.01f ) {
-        debugDraw->Sphere({ footPos_.x, y1, footPos_.z }, capRadius, color, 12);
+    debugDraw->Sphere({ footPos_.x, y0, footPos_.z }, capRadius, color, kHitShapeSegments);
+    if ( y1 - y0 > kMinCapsuleLength ) {
+        debugDraw->Sphere({ footPos_.x, y1, footPos_.z }, capRadius, color, kHitShapeSegments);
         const float offsets[4][2] = { { 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f } };
         for ( const auto& offset : offsets ) {
             float x = footPos_.x + offset[0] * capRadius;
@@ -425,11 +453,11 @@ void Enemy::TickSwallow(const Vector3& playerPos, float dt){
     collider_.SetCenter(position_);
     // ベロの先にくっついて口まで来るのが見えるように：大きさは口の近くで一気に縮め、溶けるのは最後の 3 割だけ
     //   （前は最初から縮んで溶けていたので、4 割ほど引いた所で見えなくなっていた）
-    float shrink = 1.0f - 0.85f * t * t * t;
+    float shrink = 1.0f - kSwallowShrink * t * t * t;
     float centerHeight = ( bodyBottom_ + bodyTop_ ) * 0.5f; // 足元→体の中心
     footPos_ = { position_.x, position_.y - centerHeight * shrink, position_.z };
-    const float melt = std::clamp(( t - 0.7f ) / 0.3f, 0.0f, 1.0f);
-    const float threshold = melt > 0.0f ? 0.02f + 0.9f * melt : 0.0f;
+    const float melt = std::clamp(( t - kSwallowMeltStart ) / kSwallowMeltSpan, 0.0f, 1.0f);
+    const float threshold = melt > 0.0f ? kDissolveStart + kSwallowDissolveRange * melt : 0.0f;
     if ( skinnedObj_ ) {
         skinnedObj_->SetTranslation(footPos_); // 足元原点ぶん下げる
         skinnedObj_->SetScale({ scale_ * shrink, scale_ * shrink, scale_ * shrink });

@@ -10,6 +10,10 @@ namespace RailSplitMerge {
 namespace {
 
 constexpr int kGuideMotion = 3; // railMotionTypes の「ガイドレールに沿って動く」
+constexpr float kArcEpsilon = 1e-4f; // 距離を同じとみなす誤差(m)
+constexpr int kMessageBufferSize = 160; // 理由の文の大きさ(バイト)
+constexpr int kMinSplitNodes = 3; // 分けられるレールの点の最少数
+constexpr float kSnapReachRatio = 0.25f; // 切れ目を点へ寄せる範囲(1 本の長さに対する割合)
 
 template<class T>
 T ValueAt(const std::vector<T>& values, int index, const T& fallback){
@@ -53,8 +57,8 @@ float MapDistance(const Measured& before, const Measured& after, const NodeMap& 
     int anchor = -1;
     for ( int node = 0; node < count; ++node ) {
         if ( map.newNode[node] < 0 ) continue;
-        if ( before.nodeArcs[node] <= d + 1e-4f || anchor < 0 ) { anchor = node; }
-        if ( before.nodeArcs[node] > d + 1e-4f ) break;
+        if ( before.nodeArcs[node] <= d + kArcEpsilon || anchor < 0 ) { anchor = node; }
+        if ( before.nodeArcs[node] > d + kArcEpsilon ) break;
     }
     if ( anchor < 0 ) return 0.0f;
     float offset = d - before.nodeArcs[anchor];
@@ -62,7 +66,7 @@ float MapDistance(const Measured& before, const Measured& after, const NodeMap& 
     if ( next < count && map.newNode[next] >= 0 ) {
         const float oldSpan = before.nodeArcs[next] - before.nodeArcs[anchor];
         const float newSpan = std::abs(after.nodeArcs[map.newNode[next]] - after.nodeArcs[map.newNode[anchor]]);
-        if ( oldSpan > 1e-4f ) { offset *= newSpan / oldSpan; }
+        if ( oldSpan > kArcEpsilon ) { offset *= newSpan / oldSpan; }
     }
     const float base = after.nodeArcs[map.newNode[anchor]];
     const float mapped = map.reversed ? base - offset : base + offset;
@@ -100,7 +104,7 @@ int GuideUser(const LevelData& data, int rail){
 }
 
 std::string Format(const char* format, int value){
-    char buffer[160];
+    char buffer[kMessageBufferSize];
     std::snprintf(buffer, sizeof(buffer), format, value);
     return buffer;
 }
@@ -174,7 +178,7 @@ std::string SplitBlockReason(const LevelData& data, int rail, int node){
     if ( ValueAt(data.railTrains, rail, RailTrain {}).enabled ) return "列車のレールは分けられません";
     if ( ValueAt(data.railMotionTypes, rail, 0) == kGuideMotion ) return "ガイドに沿って動く足場は分けられません";
     const int nodeCount = ( int ) data.railLines[rail].size();
-    if ( nodeCount < 3 ) return "点が 3 つ以上あるレールだけ分けられます";
+    if ( nodeCount < kMinSplitNodes ) return "点が 3 つ以上あるレールだけ分けられます";
     if ( node < 0 ) return "";
     if ( node == 0 || node >= nodeCount - 1 ) return "両はしの点では分けられません（道の途中の点を選んでください）";
     return "";
@@ -215,7 +219,7 @@ int SplitAtNode(LevelData& data, int rail, int node){
     // 載っている物：切れ目より手前は元のレール、先は新しいレールへ
     auto relocate = [&](int& railRef, float& dist) -> const NodeMap*{
         if ( railRef != rail ) return nullptr;
-        if ( dist < cutDistance - 1e-4f ) {
+        if ( dist < cutDistance - kArcEpsilon ) {
             dist = MapDistance(before, frontMeasured, frontMap, dist);
             return &frontMap;
         }
@@ -266,7 +270,7 @@ std::vector<int> SplitEqual(LevelData& data, int rail, int pieces){
         spline.BuildDistanceTable();
         const float target = spline.GetLength() * ( float ) piece / ( float ) pieces;
         const float pieceLength = spline.GetLength() / ( float ) pieces;
-        const float snapReach = ( std::min )( 0.5f, pieceLength * 0.25f );
+        const float snapReach = ( std::min )( 0.5f, pieceLength * kSnapReachRatio );
         int cut = -1;
         for ( int node = 1; node + 1 < ( int ) line.size(); ++node ) {
             if ( std::abs(spline.GetDistanceFromT(( float ) node) - target) <= snapReach ) { cut = node; break; }
@@ -311,7 +315,7 @@ std::string MergeBlockReason(const LevelData& data, int a, int b){
     for ( int rail : { a, b } ) {
         const int guideUser = GuideUser(data, rail);
         if ( guideUser >= 0 ) {
-            char buffer[160];
+            char buffer[kMessageBufferSize];
             std::snprintf(buffer, sizeof(buffer), "路線 %d は動く足場（路線 %d）の通り道なのでまとめられません", rail, guideUser);
             return buffer;
         }

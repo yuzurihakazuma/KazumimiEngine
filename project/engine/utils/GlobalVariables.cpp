@@ -12,6 +12,11 @@ namespace KazumimiEngine {
 
 using json = nlohmann::json;
 
+namespace {
+constexpr int kJsonIndent = 4;            // JSON 保存時の字下げ幅(文字)
+constexpr size_t kVector3Components = 3;  // Vector3 の要素数（x・y・z）
+}
+
 void GlobalVariables::CreateGroup(const std::string& groupName){
     datas_[groupName]; // 無ければ空グループを作る
 }
@@ -132,7 +137,7 @@ void GlobalVariables::SaveFile(const std::string& group){
     std::error_code ec;
     std::filesystem::create_directories(kDirectoryPath, ec);
 
-    JsonFile::Save(kDirectoryPath + group + ".json", root, 4);
+    JsonFile::Save(kDirectoryPath + group + ".json", root, kJsonIndent);
 }
 
 void GlobalVariables::LoadFiles(){
@@ -165,7 +170,7 @@ void GlobalVariables::LoadFile(const std::string& group){
             g[key] = v.get<float>();
         } else if ( v.is_boolean() ) {
             g[key] = v.get<bool>();
-        } else if ( v.is_array() && v.size() >= 3 ) {
+        } else if ( v.is_array() && v.size() >= kVector3Components ) {
             g[key] = Vector3{ v[0].get<float>(), v[1].get<float>(), v[2].get<float>() };
         }
     }

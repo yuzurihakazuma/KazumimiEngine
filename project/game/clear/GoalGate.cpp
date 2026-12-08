@@ -25,6 +25,7 @@ namespace {
     constexpr float kHopShare = 0.45f;       // ふたが跳ねて戻るまでの、開く時間に対する割合
     constexpr float kTapeShare = 0.6f;       // テープが垂れ切るまでの、開く時間に対する割合
     constexpr float kEggRadius = 0.6f;       // 卵の真ん中は、ちょうつがいの高さから少し下（紙吹雪を出す所）
+    constexpr float kEggCenterDrop = 0.3f;   // 卵の真ん中を、ちょうつがいから下げる量(kEggRadius に対する割合)
 }
 
 GoalGate::GoalGate() = default;
@@ -74,7 +75,7 @@ Vector3 GoalGate::ToWorld(const Vector3& local) const{
 }
 
 Vector3 GoalGate::EggCenter() const{
-    return ToWorld({ 0.0f, shape_.eggHinge.y - kEggRadius * 0.3f, 0.0f });
+    return ToWorld({ 0.0f, shape_.eggHinge.y - kEggRadius * kEggCenterDrop, 0.0f });
 }
 
 Vector3 GoalGate::TapeCenter() const{

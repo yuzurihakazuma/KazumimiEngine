@@ -6,6 +6,12 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+    constexpr float kWalkUpStep = 0.1f;    // ブロックの面まで歩いて高さを調べる刻み(m)
+    constexpr float kFaceInset = 0.02f;    // ブロックの面のすぐ手前を調べる距離(m)
+    constexpr int kMaxStackSteps = 10;     // 積み重なったブロックを 1 段ずつ上る回数の上限
+}
+
 float PlayerBlockContact::ResolveWalk(int rail, float prevDist, float newDist, float footY, bool grounded) const{
     if ( !blocks_ ) return newDist;
     // 地面を歩いている時は、進んだ先で実際に立つ高さ（斜面の表面・小段差の上面）で壁を調べる。
@@ -40,10 +46,10 @@ bool PlayerBlockContact::CanWalkUpTo(int rail, float dist, float footY, float bl
     const float face = ( dist <= center ) ? blockMin + radius : blockMax - radius; // ブロックの実際の面
     const float direction = ( face >= dist ) ? 1.0f : -1.0f;
     float height = footY;
-    for ( float d = dist; ( face - d ) * direction > 0.0f; d += direction * 0.1f ) {
+    for ( float d = dist; ( face - d ) * direction > 0.0f; d += direction * kWalkUpStep ) {
         height = ( std::max )( height, blocks_->GroundHeightAt(rail, d, height) );
     }
-    height = ( std::max )( height, blocks_->GroundHeightAt(rail, face - direction * 0.02f, height) );
+    height = ( std::max )( height, blocks_->GroundHeightAt(rail, face - direction * kFaceInset, height) );
     return height > footY && !blocks_->BlockedAt(rail, dist, height + kBodyBottom, height + kBodyTop, nullptr, nullptr);
 }
 
@@ -81,7 +87,7 @@ bool PlayerBlockContact::PushOutOfBlocks(int rail, float dist, float& footY) con
     //   上面へ押し出す→そこには立てないので落ちる→また押し出す、を永遠に繰り返していた。
     //   帯の中で落ちてきた時は、ブロックの側面に沿ってそのまま下まで落ちる
     // 積み重なったブロックの中に居たら1段ずつ上へ（念のため回数に上限）
-    for ( int guard = 0; guard < 10; ++guard ) {
+    for ( int guard = 0; guard < kMaxStackSteps; ++guard ) {
         if ( !blocks_->BlockedAt(rail, dist, footY + kBodyBottom, footY + kBodyTop,
                                  nullptr, nullptr, &embedTop, kEmbedRadius) ) break;
         footY = embedTop;
@@ -93,7 +99,7 @@ bool PlayerBlockContact::PushOutOfBlocks(int rail, float dist, float& footY) con
 float PlayerBlockContact::ClearHeight(int rail, float dist, float footY) const{
     if ( !blocks_ ) return 0.0f;
     float height = blocks_->GroundHeightAt(rail, dist, footY);
-    for ( int guard = 0; guard < 10; ++guard ) { // 積み重なったブロックは 1 段ずつ上へ
+    for ( int guard = 0; guard < kMaxStackSteps; ++guard ) { // 積み重なったブロックは 1 段ずつ上へ
         float blockMin = 0.0f, blockMax = 0.0f, top = 0.0f;
         if ( !blocks_->BlockedAt(rail, dist, height + kBodyBottom, height + kBodyTop, &blockMin, &blockMax, &top) ) { break; }
         if ( CanWalkUpTo(rail, dist, height, blockMin, blockMax) ) { break; } // 坂の途中：坂の表面のまま

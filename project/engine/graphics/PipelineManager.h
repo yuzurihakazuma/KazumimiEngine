@@ -140,7 +140,8 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12PipelineState> skinningObject3DPipelineState_;
 
 	// ポストエフェクトの種類ごとのパイプラインステートを格納する配列
-	Microsoft::WRL::ComPtr<ID3D12PipelineState> postEffectPipelineStates_[18];
+	static constexpr int kPostEffectPipelineSlots = 18; // ポストエフェクト用パイプラインの数
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> postEffectPipelineStates_[kPostEffectPipelineSlots];
 
 	// GPUパーティクルのComputeシェーダー用の変数
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> gpuParticleComputeRootSignature_;

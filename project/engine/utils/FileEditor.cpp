@@ -82,21 +82,26 @@ namespace {
 
 #ifdef USE_IMGUI
     // 種別ごとのアイコン色とラベル
+    //   Kind の並びと同じ順の表（色と文字が違うだけなので、分岐ではなく表で持つ）
+    struct KindLook { ImU32 color; const char* tag; };
+    constexpr KindLook kKindLooks[] = {
+        { IM_COL32(240, 200, 90, 255),  "DIR" }, // Folder
+        { IM_COL32(90, 200, 160, 255),  "IMG" }, // Image
+        { IM_COL32(90, 150, 255, 255),  "3D" },  // Model
+        { IM_COL32(255, 170, 70, 255),  "{ }" }, // Json
+        { IM_COL32(200, 120, 230, 255), "SND" }, // Audio
+        { IM_COL32(230, 120, 170, 255), "F" },   // Font
+        { IM_COL32(180, 185, 195, 255), "TXT" }, // Text
+        { IM_COL32(150, 150, 155, 255), "?" },   // Other
+    };
     void KindStyle(Kind k, ImU32& col, const char*& tag) {
-        switch ( k ) {
-        case Kind::Folder: col = IM_COL32(240, 200, 90, 255);  tag = "DIR"; break;
-        case Kind::Image:  col = IM_COL32(90, 200, 160, 255);  tag = "IMG"; break;
-        case Kind::Model:  col = IM_COL32(90, 150, 255, 255);  tag = "3D";  break;
-        case Kind::Json:   col = IM_COL32(255, 170, 70, 255);   tag = "{ }"; break;
-        case Kind::Audio:  col = IM_COL32(200, 120, 230, 255);  tag = "SND"; break;
-        case Kind::Font:   col = IM_COL32(230, 120, 170, 255);  tag = "F";   break;
-        case Kind::Text:   col = IM_COL32(180, 185, 195, 255);  tag = "TXT"; break;
-        default:           col = IM_COL32(150, 150, 155, 255);  tag = "?";   break;
-        }
+        const KindLook& look = kKindLooks[static_cast<size_t>( k )];
+        col = look.color;
+        tag = look.tag;
     }
 
     // フォルダ型アイコン（タブ付き黄色フォルダ）
-    void DrawFolderIcon(ImDrawList* dl, const ImVec2& a, const ImVec2& b) {
+    void DrawFolderIcon(ImDrawList* dl, ImVec2 a, ImVec2 b) {
         float w = b.x - a.x, h = b.y - a.y;
         ImU32 body = IM_COL32(245, 205, 95, 255);
         ImU32 dark = IM_COL32(222, 178, 68, 255);
@@ -108,7 +113,7 @@ namespace {
     }
 
     // 書類型アイコン（角折れの紙＋種別カラーの帯＋拡張子ラベル）
-    void DrawDocIcon(ImDrawList* dl, const ImVec2& a, const ImVec2& b, ImU32 accent, const char* tag) {
+    void DrawDocIcon(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 accent, const char* tag) {
         float w = b.x - a.x, h = b.y - a.y;
         float mx = w * 0.20f;
         ImVec2 p0(a.x + mx, a.y + h * 0.10f);

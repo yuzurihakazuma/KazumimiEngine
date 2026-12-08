@@ -26,6 +26,10 @@ namespace {
     constexpr float kStarWobble = 0.05f;       // 星：出た後の、小さな揺れ(rad)
     constexpr float kLetterVolume = 0.6f, kStarVolume = 0.4f;
 }
+    constexpr float kLetterPopSpeed = 4.0f;    // 文字：下りながら大きくなる速さ(下りた割合に対する倍)
+    constexpr float kSwayPhaseStep = 1.7f;     // 文字ごとの、ゆっくりした揺れのずれ(rad)
+    constexpr float kMinPieceScale = 0.001f;   // 小道具・糸の大きさの下限(0 にしない)
+    constexpr float kDefaultStarFan = 0.6f;    // 角度の指定が無い時の、星の外への倒れ具合(rad)
 
 GoalProps::GoalProps() = default;
 GoalProps::~GoalProps() = default;
@@ -100,11 +104,11 @@ void GoalProps::Update(float elapsed){
         const float centerY = settings_->gate.archCenterHeight + std::cos(radians) * letters.arcRadius;
         // 出る前は、上の画面の外。下りながら、ぽんと大きくなる
         const float lift = ( time >= 0.0f ) ? letters.dropHeight * ( 1.0f - Easing::EaseOutBack(drop) ) : letters.dropHeight;
-        const float scale = ( time >= 0.0f ) ? ( std::min )( drop * 4.0f, 1.0f ) * letters.scale : 0.0f;
+        const float scale = ( time >= 0.0f ) ? ( std::min )( drop * kLetterPopSpeed, 1.0f ) * letters.scale : 0.0f;
         const float length = letters.stringLength;
         const float swingTime = ( std::max )( time - letters.dropTime * kSwingStart, 0.0f );
         const float swing = letters.swing * std::exp(-kSwingDecay * swingTime) * std::sin(2.0f * Math::kPi * kSwingRate * swingTime);
-        const float sway = letters.sway * std::sin(2.0f * Math::kPi * kSwayRate * elapsed + static_cast<float>( i ) * 1.7f);
+        const float sway = letters.sway * std::sin(2.0f * Math::kPi * kSwayRate * elapsed + static_cast<float>( i ) * kSwayPhaseStep);
         const float angle = ( time >= 0.0f ) ? swing + sway : 0.0f;
         // 支点＝糸の上のはし（札の上のはしの真上 length）。札は支点から糸の長さだけ下（画面の中で angle だけ振れる）
         const float depth = settings_->gate.archFront + letters.front + kDepthStep * static_cast<float>( i );
@@ -114,13 +118,13 @@ void GoalProps::Update(float elapsed){
         if ( piece.object ) {
             piece.object->SetTranslation(ToWorld(top));
             piece.object->SetRotation(rotation);
-            piece.object->SetScale({ ( std::max )( scale, 0.001f ), ( std::max )( scale, 0.001f ), ( std::max )( scale, 0.001f ) });
+            piece.object->SetScale({ ( std::max )( scale, kMinPieceScale ), ( std::max )( scale, kMinPieceScale ), ( std::max )( scale, kMinPieceScale ) });
             piece.object->Update();
         }
         if ( piece.string ) {
             piece.string->SetTranslation(ToWorld(pivot));
             piece.string->SetRotation(rotation);
-            piece.string->SetScale({ 1.0f, ( std::max )( length, 0.001f ), 1.0f });
+            piece.string->SetScale({ 1.0f, ( std::max )( length, kMinPieceScale ), 1.0f });
             piece.string->Update();
         }
     }
@@ -137,7 +141,7 @@ void GoalProps::Update(float elapsed){
             piece.soundPlayed = true;
             audio->PlayWave(sounds.star, false, kStarVolume);
         }
-        const float fan = stars.angles.empty() ? 0.6f : stars.angles[( std::min )( slot, static_cast<int>( stars.angles.size() ) - 1 )];
+        const float fan = stars.angles.empty() ? kDefaultStarFan : stars.angles[( std::min )( slot, static_cast<int>( stars.angles.size() ) - 1 )];
         const float wobble = kStarWobble * std::sin(2.0f * Math::kPi * kSwayRate * 2.0f * elapsed + static_cast<float>( i ));
         // 外へ倒す：左の星は左（左回り＝＋）、右の星は右
         const float angle = -side * ( fan + wobble );
@@ -146,7 +150,7 @@ void GoalProps::Update(float elapsed){
         if ( piece.object ) {
             piece.object->SetTranslation(ToWorld(pivot));
             piece.object->SetRotation(FacingRotation(angle));
-            const float s = ( std::max )( scale, 0.001f );
+            const float s = ( std::max )( scale, kMinPieceScale );
             piece.object->SetScale({ s, s, s });
             piece.object->Update();
         }

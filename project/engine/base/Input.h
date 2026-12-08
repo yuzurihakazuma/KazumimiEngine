@@ -27,6 +27,9 @@ namespace KazumimiEngine {
 // =====================================================================
 class Input : public Singleton<Input> {
 	friend class Singleton<Input>; // 土台（Singleton）だけが作れる
+	static constexpr int kKeyCount = 256; // キーボードのキーの数(DirectInput)
+	static constexpr float kStickDeadZone = 0.2f; // スティックの遊び(これ未満は 0)
+
 public:
 	template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
 
@@ -89,8 +92,8 @@ public:
 	float GetRightStickY();
 
 	// スティックを Vector2 で取得（ラジアル・デッドゾーン処理済み、長さ0〜1）
-	Vector2 GetLeftStick(float deadzone = 0.2f);
-	Vector2 GetRightStick(float deadzone = 0.2f);
+	Vector2 GetLeftStick(float deadzone = kStickDeadZone);
+	Vector2 GetRightStick(float deadzone = kStickDeadZone);
 
 	// ==========================================
 	// アクションマッピング（「ジャンプ」等にキー/パッドボタンを束ねる）
@@ -109,8 +112,8 @@ private:
 private:
 	// キーボード用
 	ComPtr<IDirectInputDevice8> keyboard_;
-	BYTE keys_[256] = {};
-	BYTE preKeys_[256] = {};
+	BYTE keys_[kKeyCount] = {};
+	BYTE preKeys_[kKeyCount] = {};
 	bool locked_ = false;          // 遷移の演出中（true の間 PushKey / TriggerKey は常に false）
 	bool textInputActive_ = false; // 文字入力中（true の間 PushKey / TriggerKey は常に false）
 

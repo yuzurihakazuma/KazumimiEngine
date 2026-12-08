@@ -33,6 +33,8 @@ struct RoadJunction {
 
 namespace RoadJunctionGeom {
 
+inline constexpr float kParallelDetEps = 1e-4f; // 行列式がこれより小さいと 2 本の向きが平行(解なし)
+
 inline constexpr float kTCutMin     = 0.35f;   // t_cut の最低値
 inline constexpr float kMiterMaxDeg = 165.0f;  // これ未満はマイター（165°〜195°は「ほぼ直進」でパッチ不要）
 
@@ -42,7 +44,7 @@ inline bool SolveMiter(const KazumimiEngine::Vector3& di, const KazumimiEngine::
     float bx = -w * ( Li.x + Lj.x );
     float bz = -w * ( Li.z + Lj.z );
     float det = di.x * ( -dj.z ) - ( -dj.x ) * di.z;
-    if ( std::abs(det) < 1e-4f ) return false;
+    if ( std::abs(det) < kParallelDetEps ) return false;
     t = ( bx * ( -dj.z ) - ( -dj.x ) * bz ) / det;
     s = ( di.x * bz - di.z * bx ) / det;
     return true;

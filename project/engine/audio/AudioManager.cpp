@@ -10,6 +10,8 @@ namespace KazumimiEngine {
 
 // Media Foundation の「最初の音声ストリーム」（負の列挙の値を、引数の型 DWORD にしておく）
 static const DWORD kFirstAudioStream = static_cast<DWORD>( MF_SOURCE_READER_FIRST_AUDIO_STREAM );
+static constexpr float kMinFadeTime = 1e-6f;       // これより短いフェードはすぐ終わる(秒)
+static constexpr float kInstantFadeTime = 0.0001f; // 0 秒を指定された時のフェードの時間(秒)
 
 
 void AudioManager::Initialize(){
@@ -49,7 +51,7 @@ void AudioManager::Finalize(){
 
 // 実音量 = ユーザ音量 × フェード係数 × カテゴリ音量 × マスター音量
 void AudioManager::ApplyVolume(PlayingVoice& pv){
-    float catVol = categoryVolume_[( pv.category == AudioCategory::BGM ) ? 0 : 1];
+    float catVol = categoryVolume_[( pv.category == AudioCategory::Bgm ) ? 0 : 1];
     float v = pv.userVolume * pv.fadeMul * catVol * masterVolume_;
     if ( v < 0.0f ) v = 0.0f;
     if ( pv.voice ) pv.voice->SetVolume(v);
@@ -64,7 +66,7 @@ void AudioManager::UpdateVoices(){
         // --- フェードの進行 ---
         if ( pv.fading ) {
             pv.fadeElapsed += dt;
-            float t = ( pv.fadeTime > 1e-6f ) ? ( pv.fadeElapsed / pv.fadeTime ) : 1.0f;
+            float t = ( pv.fadeTime > kMinFadeTime ) ? ( pv.fadeElapsed / pv.fadeTime ) : 1.0f;
             if ( t >= 1.0f ) { t = 1.0f; pv.fading = false; }
             pv.fadeMul = pv.fadeFrom + ( pv.fadeTo - pv.fadeFrom ) * t;
             ApplyVolume(pv);
@@ -130,11 +132,11 @@ void AudioManager::SetMasterVolume(float v){
     for ( auto& [id, pv] : voices_ ) { ApplyVolume(pv); }
 }
 void AudioManager::SetCategoryVolume(AudioCategory cat, float v){
-    categoryVolume_[( cat == AudioCategory::BGM ) ? 0 : 1] = ( v < 0.0f ) ? 0.0f : v;
+    categoryVolume_[( cat == AudioCategory::Bgm ) ? 0 : 1] = ( v < 0.0f ) ? 0.0f : v;
     for ( auto& [id, pv] : voices_ ) { ApplyVolume(pv); }
 }
 float AudioManager::GetCategoryVolume(AudioCategory cat) const{
-    return categoryVolume_[( cat == AudioCategory::BGM ) ? 0 : 1];
+    return categoryVolume_[( cat == AudioCategory::Bgm ) ? 0 : 1];
 }
 
 void AudioManager::StopById(uint32_t id){
@@ -166,7 +168,7 @@ void AudioManager::FadeById(uint32_t id, float seconds, float targetVolume, bool
     if ( it == voices_.end() ) return;
     PlayingVoice& pv = it->second;
     pv.fading = true;
-    pv.fadeTime = ( seconds > 0.0f ) ? seconds : 0.0001f;
+    pv.fadeTime = ( seconds > 0.0f ) ? seconds : kInstantFadeTime;
     pv.fadeElapsed = 0.0f;
     pv.fadeFrom = pv.fadeMul;
     pv.fadeTo = ( targetVolume < 0.0f ) ? 0.0f : targetVolume;
@@ -220,7 +222,7 @@ void AudioManager::LoadWave(const std::string& filename) {
 }
 // 従来互換：ハンドルを返さずに再生（内部は Play に委譲）
 void AudioManager::PlayWave(const std::string& filename, bool loop, float volume){
-    Play(filename, loop, volume, AudioCategory::SE);
+    Play(filename, loop, volume, AudioCategory::Se);
 }
 
 SoundData AudioManager::LoadMP3Internal(const std::string& filename) {
@@ -308,8 +310,8 @@ SoundData AudioManager::LoadWaveInternal(const std::string& filename){
     // RIFFヘッダー確認
     RiffHeader riff;
     file.read(( char* ) &riff, sizeof(riff));
-    assert(strncmp(riff.chunk.id, "RIFF", 4) == 0);
-    assert(strncmp(riff.type, "WAVE", 4) == 0);
+    assert(strncmp(riff.chunk.id, "RIFF", kChunkIdLength) == 0);
+    assert(strncmp(riff.type, "WAVE", kChunkIdLength) == 0);
 
     FormatChunk format = {};
 
@@ -320,11 +322,11 @@ SoundData AudioManager::LoadWaveInternal(const std::string& filename){
 
     // ファイルを走査
     while ( file.read(( char* ) &chunk, sizeof(chunk)) ) {
-        if ( strncmp(chunk.id, "fmt ", 4) == 0 ) {
+        if ( strncmp(chunk.id, "fmt ", kChunkIdLength) == 0 ) {
             // fmtチャンク読み込み
             assert(chunk.size <= sizeof(WAVEFORMATEX));
             file.read(( char* ) &wfex, chunk.size);
-        } else if ( strncmp(chunk.id, "data", 4) == 0 ) {
+        } else if ( strncmp(chunk.id, "data", kChunkIdLength) == 0 ) {
             // dataチャンク読み込み（音声データ本体）
             buffer.resize(chunk.size);
             file.read(( char* ) buffer.data(), chunk.size);

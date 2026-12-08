@@ -133,18 +133,18 @@ void RailEditor::RebuildRailPoints(){
 
 // --- マウス編集サポート ---
 int RailEditor::GetCurrentRailNodeCount() const{
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return 0;
+	if ( !HasEditRail() ) return 0;
 	return ( int ) data_->railLines[currentEditRailIndex_].size();
 }
 bool RailEditor::GetRailNodePos(int idx, Vector3& out) const{
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return false;
+	if ( !HasEditRail() ) return false;
 	const auto& line = data_->railLines[currentEditRailIndex_];
 	if ( idx < 0 || idx >= ( int ) line.size() ) return false;
 	out = line[idx];
 	return true;
 }
 void RailEditor::SetRailNodePos(int idx, const Vector3& p){
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return;
+	if ( !HasEditRail() ) return;
 	auto& line = data_->railLines[currentEditRailIndex_];
 	if ( idx < 0 || idx >= ( int ) line.size() ) return;
 	line[idx] = ApplyNodeSnap(p); // 他レールの端点が近ければ吸着
@@ -180,7 +180,7 @@ Vector3 RailEditor::ComputePlacement(const Vector3& raw) const{
 }
 
 void RailEditor::AppendRailNodeAt(const Vector3& p){
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return;
+	if ( !HasEditRail() ) return;
 	auto& line = data_->railLines[currentEditRailIndex_];
 
 	line.push_back(ComputePlacement(p));
@@ -197,7 +197,7 @@ void RailEditor::AppendRailNodeAt(const Vector3& p){
 // 選択中レールの端を「延長線上」に1個伸ばす（front=true で先頭側）。
 //   引き終わったレールへ後からノードを足すためのボタン用。
 void RailEditor::ExtendRailNode(bool front){
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return;
+	if ( !HasEditRail() ) return;
 	auto& line = data_->railLines[currentEditRailIndex_];
 
 	// 追加位置：端の2点の延長線上に同じ間隔で置く（1点以下なら適当な距離だけ離す）
@@ -237,7 +237,7 @@ void RailEditor::ExtendRailNode(bool front){
 
 // 方向ボタン用：前ノード（無ければ配置高さの原点）から相対移動して追加
 void RailEditor::AppendRailNodeRelative(float dx, float dy, float dz){
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return;
+	if ( !HasEditRail() ) return;
 	auto& line = data_->railLines[currentEditRailIndex_];
 
 	Vector3 base = line.empty() ? Vector3{ 0.0f, railDrawHeight_, 0.0f } : line.back();
@@ -279,17 +279,32 @@ Vector3 RailEditor::ApplyNodeSnap(const Vector3& p) const{
 // ============================================================
 namespace{
 
-// 点p と線分ab の最短距離の2乗（t をクランプした最近点方式）
-float SegDistSq(const Vector3& p, const Vector3& a, const Vector3& b){
+// 点p に最も近い線分ab 上の点（t をクランプした最近点方式）
+Vector3 ClosestOnSegment(const Vector3& p, const Vector3& a, const Vector3& b){
 	Vector3 ab { b.x - a.x, b.y - a.y, b.z - a.z };
 	float len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
 	float t = ( len2 > 1e-6f )
 		? ( ( p.x - a.x ) * ab.x + ( p.y - a.y ) * ab.y + ( p.z - a.z ) * ab.z ) / len2
 		: 0.0f;
 	t = std::clamp(t, 0.0f, 1.0f);
-	float dx = a.x + ab.x * t - p.x;
-	float dy = a.y + ab.y * t - p.y;
-	float dz = a.z + ab.z * t - p.z;
+	return { a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t };
+}
+
+// 画面上の点p を線分ab へ下ろした位置の割合 t（0〜1。ab が短すぎる時は 0）
+float SegmentParam2D(ImVec2 p, ImVec2 a, ImVec2 b){
+	float vx = b.x - a.x, vy = b.y - a.y;
+	float len2 = vx * vx + vy * vy;
+	return ( len2 > 1e-5f )
+		? std::clamp((( p.x - a.x ) * vx + ( p.y - a.y ) * vy) / len2, 0.0f, 1.0f)
+		: 0.0f;
+}
+
+// 点p と線分ab の最短距離の2乗
+float SegDistSq(const Vector3& p, const Vector3& a, const Vector3& b){
+	const Vector3 c = ClosestOnSegment(p, a, b);
+	float dx = c.x - p.x;
+	float dy = c.y - p.y;
+	float dz = c.z - p.z;
 	return dx * dx + dy * dy + dz * dz;
 }
 
@@ -309,15 +324,7 @@ Vector3 ClosestOnPolyline(const Vector3& p, const std::vector<Vector3>& line, in
 	float bestSq = 1e30f;
 	if ( segIdx ) *segIdx = 0;
 	for ( size_t i = 0; i + 1 < line.size(); ++i ) {
-		const Vector3& a = line[i];
-		const Vector3& b = line[i + 1];
-		Vector3 ab { b.x - a.x, b.y - a.y, b.z - a.z };
-		float len2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
-		float t = ( len2 > 1e-6f )
-			? ( ( p.x - a.x ) * ab.x + ( p.y - a.y ) * ab.y + ( p.z - a.z ) * ab.z ) / len2
-			: 0.0f;
-		t = std::clamp(t, 0.0f, 1.0f);
-		Vector3 c { a.x + ab.x * t, a.y + ab.y * t, a.z + ab.z * t };
+		const Vector3 c = ClosestOnSegment(p, line[i], line[i + 1]);
 		float dx = c.x - p.x, dy = c.y - p.y, dz = c.z - p.z;
 		float d2 = dx * dx + dy * dy + dz * dz;
 		if ( d2 < bestSq ) { bestSq = d2; best = c; if ( segIdx ) *segIdx = ( int ) i; }
@@ -1107,7 +1114,7 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 
 	// --- マウス入力（ノード優先 → 区間マーカー）---
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
-	auto distPx = [&](const ImVec2& a) -> float {
+	auto distPx = [&](ImVec2 a) -> float {
 		float dx = a.x - mouse.x, dy = a.y - mouse.y;
 		return std::sqrt(dx * dx + dy * dy);
 	};
@@ -1134,12 +1141,8 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 		float bestSegPx = 12.0f;
 		for ( size_t i = 1; i < line.size(); ++i ) {
 			ImVec2 a = nodeCanvas(line[i - 1]), b = nodeCanvas(line[i]);
-			float vx = b.x - a.x, vy = b.y - a.y;
-			float len2 = vx * vx + vy * vy;
-			float t = ( len2 > 1e-5f )
-				? std::clamp((( mouse.x - a.x ) * vx + ( mouse.y - a.y ) * vy) / len2, 0.0f, 1.0f)
-				: 0.0f;
-			ImVec2 c { a.x + vx * t, a.y + vy * t };
+			const float t = SegmentParam2D(mouse, a, b);
+			ImVec2 c { a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t };
 			float d = distPx(c);
 			if ( d < bestSegPx ) { bestSegPx = d; hoverSeg = ( int ) i; hoverSegT = t; }
 		}
@@ -1180,12 +1183,8 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 				float bestPx = 12.0f; int insertAt = -1; float insertT = 0.0f;
 				for ( size_t i = 1; i < line.size(); ++i ) {
 					ImVec2 a = nodeCanvas(line[i - 1]), b = nodeCanvas(line[i]);
-					float vx = b.x - a.x, vy = b.y - a.y;
-					float len2 = vx * vx + vy * vy;
-					float t = ( len2 > 1e-5f )
-						? std::clamp((( mouse.x - a.x ) * vx + ( mouse.y - a.y ) * vy) / len2, 0.0f, 1.0f)
-						: 0.0f;
-					ImVec2 c { a.x + vx * t, a.y + vy * t };
+					const float t = SegmentParam2D(mouse, a, b);
+					ImVec2 c { a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t };
 					float d = distPx(c);
 					if ( d < bestPx ) { bestPx = d; insertAt = ( int ) i; insertT = t; }
 				}
@@ -1280,12 +1279,8 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 			float bestPx = 1e9f, bestDist = 0.0f;
 			for ( size_t i = 1; i < line.size(); ++i ) {
 				ImVec2 a = nodeCanvas(line[i - 1]), b = nodeCanvas(line[i]);
-				float vx = b.x - a.x, vy = b.y - a.y;
-				float len2 = vx * vx + vy * vy;
-				float t = ( len2 > 1e-5f )
-					? std::clamp((( mouse.x - a.x ) * vx + ( mouse.y - a.y ) * vy) / len2, 0.0f, 1.0f)
-					: 0.0f;
-				ImVec2 c { a.x + vx * t, a.y + vy * t };
+				const float t = SegmentParam2D(mouse, a, b);
+				ImVec2 c { a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t };
 				float d = distPx(c);
 				if ( d < bestPx ) { bestPx = d; bestDist = cum[i - 1] + ( cum[i] - cum[i - 1] ) * t; }
 			}
@@ -1317,7 +1312,7 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 
 	if ( motionOverlay ) {
 		// --- 区間マーカー（緑◆=ここから / 橙◆=ここまで）---
-		auto diamond = [&](const ImVec2& c, ImU32 col, float r){
+		auto diamond = [&](ImVec2 c, ImU32 col, float r){
 			draw->AddQuadFilled({ c.x, c.y - r }, { c.x + r, c.y }, { c.x, c.y + r }, { c.x - r, c.y }, col);
 		};
 		diamond(markStart, IM_COL32(90, 255, 120, 255),  ( hoverMark == 1 || guidePanelDragMark_ == 1 ) ? 8.0f : 6.0f);
@@ -1710,15 +1705,7 @@ void RailEditor::ConnectNearbyLines(){
 				if ( b == a ) continue;
 				if ( lines[b].size() < 2 ) continue;
 				for ( size_t s = 0; s + 1 < lines[b].size(); ++s ) {
-					const Vector3& p0 = lines[b][s];
-					const Vector3& p1 = lines[b][s + 1];
-					Vector3 d = { p1.x - p0.x, p1.y - p0.y, p1.z - p0.z };
-					float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-					float t = ( len2 > 1e-6f )
-						? ( ( ep.x - p0.x ) * d.x + ( ep.y - p0.y ) * d.y + ( ep.z - p0.z ) * d.z ) / len2
-						: 0.0f;
-					t = std::clamp(t, 0.0f, 1.0f);
-					Vector3 cp = { p0.x + d.x * t, p0.y + d.y * t, p0.z + d.z * t };
+					const Vector3 cp = ClosestOnSegment(ep, lines[b][s], lines[b][s + 1]);
 					float dd = dist3(cp, ep);
 					if ( dd < bDist ) { bDist = dd; bRail = ( int ) b; bSeg = ( int ) s; bPt = cp; }
 				}
@@ -1799,15 +1786,7 @@ RailEditor::SnapTarget RailEditor::FindSnapTarget(int rail, bool front, float ra
 
 		// (b) 本体の最近点（T字連結候補。ConnectNearbyLines と同じ線分投影）
 		for ( size_t s = 0; s + 1 < lines[b].size(); ++s ) {
-			const Vector3& p0 = lines[b][s];
-			const Vector3& p1 = lines[b][s + 1];
-			Vector3 d = { p1.x - p0.x, p1.y - p0.y, p1.z - p0.z };
-			float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-			float t = ( len2 > 1e-6f )
-				? ( ( ep.x - p0.x ) * d.x + ( ep.y - p0.y ) * d.y + ( ep.z - p0.z ) * d.z ) / len2
-				: 0.0f;
-			t = std::clamp(t, 0.0f, 1.0f);
-			Vector3 cp = { p0.x + d.x * t, p0.y + d.y * t, p0.z + d.z * t };
+			const Vector3 cp = ClosestOnSegment(ep, lines[b][s], lines[b][s + 1]);
 			float dd = dist3(cp, ep);
 			if ( dd < bestDist ) {
 				bestDist = dd;
@@ -1977,7 +1956,7 @@ int RailEditor::GetRailDisplayType(int rail) const{
 
 // afterIndex の直後にノードを挿入
 void RailEditor::InsertRailNode(int afterIndex, const Vector3& p){
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return;
+	if ( !HasEditRail() ) return;
 	auto& line = data_->railLines[currentEditRailIndex_];
 	int insertAt = afterIndex + 1;
 	if ( insertAt < 0 ) insertAt = 0;
@@ -1998,7 +1977,7 @@ void RailEditor::InsertRailNode(int afterIndex, const Vector3& p){
 
 // 指定ノードを削除
 void RailEditor::DeleteRailNode(int idx){
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) return;
+	if ( !HasEditRail() ) return;
 	auto& line = data_->railLines[currentEditRailIndex_];
 	if ( idx < 0 || idx >= ( int ) line.size() ) return;
 	line.erase(line.begin() + idx);
@@ -3260,7 +3239,7 @@ void RailEditor::DrawSelectedRailSection(){
 // 管理タブ：このレールのカメラ（乗っている間の追従カメラの向き・距離・高さ・画角）
 void RailEditor::DrawRailCameraSettings(){
 #ifdef USE_IMGUI
-	if ( currentEditRailIndex_ < 0 || currentEditRailIndex_ >= ( int ) data_->railLines.size() ) { return; }
+	if ( !HasEditRail() ) { return; }
 	data_->railCameras.resize(data_->railLines.size());
 	RailCamera& camera = data_->railCameras[currentEditRailIndex_];
 	bool use = ( camera.enabled != 0 );
@@ -3976,7 +3955,7 @@ void RailEditor::DrawSketchSection(){
 		}
 		cdl->AddRect(cpos, cmax, IM_COL32(110, 120, 140, 255));
 
-		auto toScr = [&]( const ImVec2& n ) -> ImVec2{
+		auto toScr = [&]( ImVec2 n ) -> ImVec2{
 			return ImVec2(cpos.x + n.x * csize.x, cpos.y + n.y * csize.y);
 			};
 
@@ -4114,8 +4093,7 @@ void RailEditor::DrawShapeToolsSection(){
 // 「動き」タブ：動くレール（揺れ・ガイド追従・後から出る道）の設定
 void RailEditor::DrawMotionTab(){
 #ifdef USE_IMGUI
-	if ( data_->railLines.empty() || currentEditRailIndex_ < 0
-		|| currentEditRailIndex_ >= ( int ) data_->railLines.size() ) {
+	if ( !HasEditRail() ) {
 		ImGui::TextDisabled("レールがありません（作成タブで作成／管理タブで選択）");
 	} else {
 		ImGui::Text("編集対象: 路線%d", currentEditRailIndex_);
@@ -4653,8 +4631,7 @@ void RailEditor::DrawGroupMotionSection(){
 // 「配置物」タブ：選んだレールに置く物
 void RailEditor::DrawItemsTab(){
 #ifdef USE_IMGUI
-	if ( data_->railLines.empty() || currentEditRailIndex_ < 0
-		|| currentEditRailIndex_ >= ( int ) data_->railLines.size() ) {
+	if ( !HasEditRail() ) {
 		ImGui::TextDisabled("レールがありません（作成タブで作成／管理タブで選択）");
 	} else {
 		ImGui::Text("編集対象: 路線%d", currentEditRailIndex_);
@@ -4939,8 +4916,7 @@ void RailEditor::DrawItemWindow(){
 #ifdef USE_IMGUI
 	ImGui::SetNextWindowSize(ImVec2(380, 500), ImGuiCond_FirstUseEver);
 	ImGui::Begin("配置エディタ (Coin/Block)");
-	if ( data_->railLines.empty() || currentEditRailIndex_ < 0
-		|| currentEditRailIndex_ >= ( int ) data_->railLines.size() ) {
+	if ( !HasEditRail() ) {
 		ImGui::TextDisabled("レールがありません（レールエディタの作成タブで作る）");
 	} else {
 		ImGui::Text("編集対象: 路線%d", currentEditRailIndex_);

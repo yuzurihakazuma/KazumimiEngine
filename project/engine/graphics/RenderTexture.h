@@ -32,6 +32,8 @@ public:
 	void PreDrawScene(ID3D12GraphicsCommandList* commandList, DirectXCommon* dxCommon);
 	// 描画先をメイン画面（スワップチェーン）に戻す
 	void PostDrawScene(ID3D12GraphicsCommandList* commandList, DirectXCommon* dxCommon);
+	// 描画先をこのテクスチャに切り替える（クリアはしない＝今の絵の上に重ねる）。終わったら PostDrawScene で読み取り用に戻す
+	void BeginDrawOver(ID3D12GraphicsCommandList* commandList, DirectXCommon* dxCommon);
 
 
 	// ウィンドウサイズが変わったときの処理（テクスチャのサイズも変える）
@@ -57,6 +59,10 @@ public: // ゲッター・セッター
 
 
 private:
+	// resource_ を指す RTV と SRV を作る（Initialize と Resize で同じ）
+	void CreateViews(DirectXCommon* dxCommon, SrvManager* srvManager);
+	// ビューポートとシザー矩形をウィンドウの大きさ全体にする
+	static void SetClientViewport(ID3D12GraphicsCommandList* commandList, DirectXCommon* dxCommon);
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle_ {}; // 書き込み用（RTV）

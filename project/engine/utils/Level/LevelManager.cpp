@@ -8,6 +8,12 @@ namespace KazumimiEngine {
 
 using json = nlohmann::json;
 
+namespace {
+constexpr int kJsonIndent = 4; // マップ JSON の字下げ(文字。人が読める形に)
+constexpr size_t kVec3Size = 3; // Vector3 の JSON 配列に要る要素数
+constexpr size_t kVec4Size = 4; // Vector4 の JSON 配列に要る要素数
+} // namespace
+
 void LevelManager::Save(const std::string& fileName, const LevelData& levelData){
     json rootJson;
     rootJson["name"] = levelData.name;
@@ -277,7 +283,7 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
     rootJson["objects"] = objectsArray;
 
     // ファイルに書き込み
-    JsonFile::Save(fileName, rootJson, 4); // 字下げ 4 で、人が読める形に
+    JsonFile::Save(fileName, rootJson, kJsonIndent); // 字下げ 4 で、人が読める形に
 }
 
 LevelData LevelManager::Load(const std::string& fileName){
@@ -357,7 +363,7 @@ LevelData LevelManager::Load(const std::string& fileName){
     if ( rootJson.contains("railMotions") && rootJson["railMotions"].is_array() ) {
         for ( const auto& motionJson : rootJson["railMotions"] ) {
             Vector4 motion { 0.0f, 0.0f, 0.0f, 2.0f };
-            if ( motionJson.is_array() && motionJson.size() >= 4 ) {
+            if ( motionJson.is_array() && motionJson.size() >= kVec4Size ) {
                 motion.x = motionJson[0]; motion.y = motionJson[1]; motion.z = motionJson[2]; motion.w = motionJson[3];
             }
             levelData.railMotions.push_back(motion);
@@ -525,7 +531,7 @@ LevelData LevelManager::Load(const std::string& fileName){
             skin.curl   = skinJson.value("curl", skin.curl);
             skin.stitch = skinJson.value("stitch", skin.stitch);
             skin.layer  = skinJson.value("layer", skin.layer);
-            if ( skinJson.contains("color") && skinJson["color"].is_array() && skinJson["color"].size() >= 3 ) {
+            if ( skinJson.contains("color") && skinJson["color"].is_array() && skinJson["color"].size() >= kVec3Size ) {
                 skin.color = { skinJson["color"][0].get<float>(), skinJson["color"][1].get<float>(), skinJson["color"][2].get<float>() };
             }
             levelData.railSkins.push_back(skin);
@@ -542,7 +548,7 @@ LevelData LevelManager::Load(const std::string& fileName){
     levelData.removedJoints.clear();
     if ( rootJson.contains("removedJoints") && rootJson["removedJoints"].is_array() ) {
         for ( const auto& joint : rootJson["removedJoints"] ) {
-            if ( joint.is_array() && joint.size() >= 3 ) {
+            if ( joint.is_array() && joint.size() >= kVec3Size ) {
                 levelData.removedJoints.push_back({ joint[0].get<float>(), joint[1].get<float>(), joint[2].get<float>() });
             }
         }
@@ -555,17 +561,17 @@ LevelData LevelManager::Load(const std::string& fileName){
             LevelCameraZone zone;
             zone.railIndex = zoneJson.value("railIndex", 0);
             zone.nodeIndex = zoneJson.value("nodeIndex", 0);
-            zone.radius    = zoneJson.value("radius", 4.0f);
+            zone.radius    = zoneJson.value("radius", zone.radius);
             zone.mode      = zoneJson.value("mode", 0); // 旧データ（modeなし）は固定カメラ扱い
-            if ( zoneJson.contains("offset") && zoneJson["offset"].is_array() && zoneJson["offset"].size() >= 3 ) {
+            if ( zoneJson.contains("offset") && zoneJson["offset"].is_array() && zoneJson["offset"].size() >= kVec3Size ) {
                 zone.offset = { zoneJson["offset"][0], zoneJson["offset"][1], zoneJson["offset"][2] };
             }
-            zone.yawDeg = zoneJson.value("yawDeg", 180.0f);
-            zone.dist   = zoneJson.value("dist", 10.0f);
-            zone.height = zoneJson.value("height", 3.5f);
+            zone.yawDeg = zoneJson.value("yawDeg", zone.yawDeg);
+            zone.dist   = zoneJson.value("dist", zone.dist);
+            zone.height = zoneJson.value("height", zone.height);
             zone.revert = zoneJson.value("revert", 0); // 旧データは維持(0)扱い
             zone.freeze = zoneJson.value("freeze", 0); // 旧データは止めない(0)扱い
-            zone.fovDeg = zoneJson.value("fovDeg", 45.0f);
+            zone.fovDeg = zoneJson.value("fovDeg", zone.fovDeg);
             levelData.cameraZones.push_back(zone);
         }
     }
@@ -586,7 +592,7 @@ LevelData LevelManager::Load(const std::string& fileName){
             enemy.startDir      = enemyJson.value("startDir", 1);
             enemy.turnWait      = enemyJson.value("turnWait", 0.0f);
             enemy.chaseRange    = enemyJson.value("chaseRange", 0.0f);
-            enemy.chaseSpeedMul = enemyJson.value("chaseSpeedMul", 1.5f);
+            enemy.chaseSpeedMul = enemyJson.value("chaseSpeedMul", enemy.chaseSpeedMul);
             enemy.hoverHeight   = enemyJson.value("hoverHeight", -1.0f);
             enemy.bobAmp        = enemyJson.value("bobAmp", 0.0f);
             enemy.bobSpeed      = enemyJson.value("bobSpeed", 2.0f);

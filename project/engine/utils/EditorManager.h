@@ -306,8 +306,8 @@ private:
     void SetupDockSpace();           // ドックの土台と、はじめての時のパネルの並び
     void DrawControlWindow();        // コントロールウィンドウ（Edit / Play・時間）
     void DrawMainMenuBar();          // メインメニューバー
-    void UpdateGameViewEditing(const ImVec2& imgMin, const ImVec2& imgSize, bool imageHovered); // Game View の上の編集（ギズモ・レール）
-    void UpdateRailEditing(RailEditor* railEditor, const ImVec2& imgMin, const ImVec2& imgSize, bool imageHovered); // レールのマウス・キー操作と線の表示
+    void UpdateGameViewEditing(ImVec2 imgMin, ImVec2 imgSize, bool imageHovered); // Game View の上の編集（ギズモ・レール）
+    void UpdateRailEditing(RailEditor* railEditor, ImVec2 imgMin, ImVec2 imgSize, bool imageHovered); // レールのマウス・キー操作と線の表示
     void DrawTransformInspector();   // インスペクター（Transform）
     void DrawIconToolbar();          // 左端のアイコンツールバー（Iconモードのみ）
     void DrawUiSettingsWindow();     // フォント・UIスケール設定ウィンドウ

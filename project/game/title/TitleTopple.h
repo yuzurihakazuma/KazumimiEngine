@@ -23,6 +23,8 @@ namespace TitleTopple {
 	inline constexpr float kMaxSide       = 0.9f;   // 一番外向きに倒れる時の向き（真後ろから何 rad 横へ）
 	inline constexpr float kSettleTime    = 0.45f;  // 地面に着いてから、跳ね返りが収まるまで(秒)
 	inline constexpr float kPi            = KazumimiEngine::Math::kPi;
+	inline constexpr float kReboundDecay  = 7.0f;   // 跳ね返りが収まる速さ
+	inline constexpr float kReboundPeriod = 0.16f;  // 跳ね返り 1 回の長さ(秒)
 
 	// 倒れ方（重さ）
 	struct Weight {
@@ -50,7 +52,7 @@ namespace TitleTopple {
 		if ( elapsed < weight.fallTime ) { return kFlatAngle * std::pow(elapsed / weight.fallTime, weight.power); }
 		// 地面に着いた：小さく跳ね返って、2回ほどで収まる
 		const float t = elapsed - weight.fallTime;
-		const float rebound = weight.bounce * std::exp(-t * 7.0f) * std::abs(std::sin(t * kPi / 0.16f));
+		const float rebound = weight.bounce * std::exp(-t * kReboundDecay) * std::abs(std::sin(t * kPi / kReboundPeriod));
 		return kFlatAngle * ( 1.0f - rebound );
 	}
 	// 地面に着いた瞬間か（パタンの音の合図）

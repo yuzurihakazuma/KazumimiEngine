@@ -102,9 +102,12 @@ private:
     float burstT_ = -1.0f;          // 投げた瞬間からの秒（-1＝出していない）。照準がぱっと開いて消える
     float uiScale_ = 1.0f;
     int   trailCount_ = 0;          // 卵の通る道の紙の点（このフレームに出す数）
+    static constexpr int kNotchCount = 4;       // 照準の切れ込みの数
+    static constexpr int kTrailDotCount = 4;    // 卵の通る道の点の数
+    static constexpr int kBounceDotCount = 3;   // はじける向きの点の数
     std::unique_ptr<KazumimiEngine::Sprite> ringSprite_;
-    std::array<std::unique_ptr<KazumimiEngine::Sprite>, 4> notchSprites_;
+    std::array<std::unique_ptr<KazumimiEngine::Sprite>, kNotchCount> notchSprites_;
     std::unique_ptr<KazumimiEngine::Sprite> dotSprite_;
-    std::array<std::unique_ptr<KazumimiEngine::Sprite>, 4> trailSprites_;
-    std::array<std::unique_ptr<KazumimiEngine::Sprite>, 3> bounceSprites_; // 当てた物がはじける向き（物の真ん中から外へ並ぶ小さな点）
+    std::array<std::unique_ptr<KazumimiEngine::Sprite>, kTrailDotCount> trailSprites_;
+    std::array<std::unique_ptr<KazumimiEngine::Sprite>, kBounceDotCount> bounceSprites_; // 当てた物がはじける向き（物の真ん中から外へ並ぶ小さな点）
 };

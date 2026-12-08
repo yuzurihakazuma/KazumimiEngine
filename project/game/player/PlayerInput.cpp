@@ -5,6 +5,11 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+    constexpr float kQuadrantSnap = 0.6f; // 90°の中心からこれ以内なら割り当てを確定(ラジアン。約34°)
+    constexpr int kQuadrantCount = 4;     // カメラの向きの区切りの数(90°ごと)
+}
+
 // カメラの向き(90°単位)に応じた「実キー → ワールド方向」の割り当て。
 //   通常（カメラが後ろ・0°）は D=+X / A=-X / W=+Z / S=-Z。
 //   カメラが正面へ回り込んだ(180°)ら D=-X / W=-Z … と割り当てごと回すので、
@@ -21,8 +26,8 @@ PlayerInput::WorldKeys PlayerInput::GetWorldKeys() const{
     // 前回の割り当てを維持する。境界(45°)付近で毎フレーム切り替わるのを防ぐ。
     float angleDiff = std::abs(camYaw_ - rawQuadrant * kHalfPi);
     int quadrant;
-    if ( angleDiff < 0.6f ) { // 中心から約34°以内なら確定
-        quadrant = ( ( rawQuadrant % 4 ) + 4 ) % 4;
+    if ( angleDiff < kQuadrantSnap ) { // 中心から約34°以内なら確定
+        quadrant = ( ( rawQuadrant % kQuadrantCount ) + kQuadrantCount ) % kQuadrantCount;
         // 移動キーを押しっぱなしの間は、前の割り当てのまま（カメラが回っても、押している向きへ進み続ける。
         //   すぐ切り替えると、例えば奥へ歩いている途中でカメラが反転した時に W が手前の意味になって引き返していた）
         Input* input = Input::GetInstance();

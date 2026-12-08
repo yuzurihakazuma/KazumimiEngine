@@ -12,6 +12,31 @@
 
 namespace KazumimiEngine {
 
+namespace {
+// シェーダーのレジスタ番号（Object3d.hlsli などと同じ並び）
+constexpr UINT kRegPointLight = 3; // 点光源の定数バッファ (b3)
+constexpr UINT kRegSpotLight  = 4; // スポットライトの定数バッファ (b4)
+constexpr UINT kRegDissolve   = 5; // ディゾルブの定数バッファ (b5)
+constexpr UINT kRegEnvMap     = 3; // 環境マップのテクスチャ (t3)
+constexpr int  kVertexElementCount = 3; // 頂点の要素の数(位置・UV・法線)
+
+// [2] テクスチャ (t0)・[3] ライト1 (b1)・[4] ライト2/カメラ (b2) を足す（Sprite・Object3D・パーティクルなどで同じ並び）
+void AddTextureAndLightParams(RootSignatureBuilder& builder){
+	builder.AddDescriptorTableSRV(0, D3D12_SHADER_VISIBILITY_PIXEL); // [2]: テクスチャ (t0)
+	builder.AddCBV(1, D3D12_SHADER_VISIBILITY_PIXEL);                // [3]: ライト1 / 平行光源 (b1)
+	builder.AddCBV(2, D3D12_SHADER_VISIBILITY_PIXEL);                // [4]: ライト2 / カメラ (b2)
+}
+
+// [5] 点光源 (b3)・[6] スポットライト (b4)・[7] ノイズ画像 (t1)・[8] ディゾルブ進行度 (b5) を足す（3D モデル用で同じ並び）
+void AddPointSpotDissolveParams(RootSignatureBuilder& builder){
+	builder.AddCBV(kRegPointLight, D3D12_SHADER_VISIBILITY_PIXEL);   // [5]: 点光源 (b3)
+	builder.AddCBV(kRegSpotLight, D3D12_SHADER_VISIBILITY_PIXEL);    // [6]: スポットライト (b4)
+	// ディゾルブ用
+	builder.AddDescriptorTableSRV(1, D3D12_SHADER_VISIBILITY_PIXEL); // [7]: ノイズ画像 (t1)
+	builder.AddCBV(kRegDissolve, D3D12_SHADER_VISIBILITY_PIXEL);     // [8]: ディゾルブ進行度 (b5)
+}
+}
+
 // 終了処理
 void PipelineManager::Finalize(){
 	// スマートポインタをリセットして、GPUのメモリリークを防ぐ
@@ -52,7 +77,7 @@ void PipelineManager::Finalize(){
 	object3DPipelineStateAdditive_.Reset();
 
 	// ポストエフェクトの種類ごとのパイプラインステートも忘れずに解放
-	for ( int i = 0; i < 18; ++i ) {
+	for ( int i = 0; i < kPostEffectPipelineSlots; ++i ) {
 		if ( postEffectPipelineStates_[i] != nullptr ) {
 			postEffectPipelineStates_[i].Reset();
 		}
@@ -184,9 +209,7 @@ void PipelineManager::CreateSpriteRootSignature(){
 	RootSignatureBuilder builder;
 	builder.AddCBV(0, D3D12_SHADER_VISIBILITY_PIXEL);                // [0]: マテリアル (b0)
 	builder.AddCBV(0, D3D12_SHADER_VISIBILITY_VERTEX);               // [1]: 座標 (b0)
-	builder.AddDescriptorTableSRV(0, D3D12_SHADER_VISIBILITY_PIXEL); // [2]: テクスチャ (t0)
-	builder.AddCBV(1, D3D12_SHADER_VISIBILITY_PIXEL);                // [3]: ライト1 (b1)
-	builder.AddCBV(2, D3D12_SHADER_VISIBILITY_PIXEL);                // [4]: ライト2 (b2)
+	AddTextureAndLightParams(builder);                               // [2]〜[4]: テクスチャ・ライト1・ライト2
 	builder.AddDefaultSampler(0);                                    // サンプラー (s0)
 
 	// 構築して spriteRootSignature_ に入れる！
@@ -201,7 +224,7 @@ void PipelineManager::CreateSpriteGraphicsPipeline(){
 		L"resources/shaders/Sprite/Sprite2d.VS.hlsl",
 		L"resources/shaders/Sprite/Sprite2d.PS.hlsl",
 		spriteRootSignature_.Get(),
-		BlendMode::kNormal,         // 通常ブレンド
+		BlendMode::Normal,         // 通常ブレンド
 		D3D12_CULL_MODE_NONE,       // カリングなし
 		false,                      // 深度書き込みしない
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB },
@@ -218,7 +241,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> PipelineManager::CreateCustomObject3
 		L"resources/shaders/Object3d/Object3d.VS.hlsl",
 		psPath,
 		object3DRootSignature_.Get(),
-		BlendMode::kNormal,
+		BlendMode::Normal,
 		D3D12_CULL_MODE_BACK,
 		true,
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB },
@@ -235,17 +258,10 @@ void PipelineManager::CreateObject3DRootSignature(){
 		RootSignatureBuilder builder;
 		builder.AddCBV(0, D3D12_SHADER_VISIBILITY_PIXEL);                // [0]: マテリアル (b0)
 		builder.AddCBV(0, D3D12_SHADER_VISIBILITY_VERTEX);               // [1]: 座標 (b0)
-		builder.AddDescriptorTableSRV(0, D3D12_SHADER_VISIBILITY_PIXEL); // [2]: テクスチャ (t0)
-		builder.AddCBV(1, D3D12_SHADER_VISIBILITY_PIXEL);                // [3]: ライト1 (b1)
-		builder.AddCBV(2, D3D12_SHADER_VISIBILITY_PIXEL);                // [4]: カメラ (b2)
-		builder.AddCBV(3, D3D12_SHADER_VISIBILITY_PIXEL);                // [5]: ポイントライト (b3)
-		builder.AddCBV(4, D3D12_SHADER_VISIBILITY_PIXEL);                // [6]: スポットライト (b4)
+		AddTextureAndLightParams(builder);                               // [2]〜[4]: テクスチャ・ライト1・カメラ
+		AddPointSpotDissolveParams(builder);                             // [5]〜[8]: ポイントライト・スポットライト・ノイズ画像・ディゾルブ進行度
 
-		// ディゾルブ用のリソースを追加
-		builder.AddDescriptorTableSRV(1, D3D12_SHADER_VISIBILITY_PIXEL); // [7]: ノイズ画像 (t1)
-		builder.AddCBV(5, D3D12_SHADER_VISIBILITY_PIXEL);                // [8]: ディゾルブ進行度 (b5)
-
-		builder.AddDescriptorTableSRV(3, D3D12_SHADER_VISIBILITY_PIXEL); // [9]: 環境マップ (t2)
+		builder.AddDescriptorTableSRV(kRegEnvMap, D3D12_SHADER_VISIBILITY_PIXEL); // [9]: 環境マップ (t2)
 
 		builder.AddDefaultSampler(0, wrapV);                             // サンプラー (s0)
 		// 構築して object3DRootSignature_ / object3DWrapRootSignature_ に入れる！
@@ -260,7 +276,7 @@ void PipelineManager::CreateObject3DGraphicsPipeline(){
 		L"resources/shaders/Object3d/Object3d.VS.hlsl",
 		L"resources/shaders/Object3d/Object3d.PS.hlsl",
 		object3DRootSignature_.Get(),
-		BlendMode::kNormal,         // 通常ブレンド
+		BlendMode::Normal,         // 通常ブレンド
 		D3D12_CULL_MODE_BACK,
 		true,
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }, // RTVフォーマットを指定
@@ -271,7 +287,7 @@ void PipelineManager::CreateObject3DGraphicsPipeline(){
 		L"resources/shaders/Object3d/Object3d.VS.hlsl",
 		L"resources/shaders/Object3d/Object3d.PS.hlsl",
 		object3DRootSignature_.Get(),
-		BlendMode::kNormal,
+		BlendMode::Normal,
 		D3D12_CULL_MODE_NONE,
 		true,
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }, // RTVフォーマットを指定
@@ -282,7 +298,7 @@ void PipelineManager::CreateObject3DGraphicsPipeline(){
 		L"resources/shaders/Object3d/Object3d.VS.hlsl",
 		L"resources/shaders/Object3d/Object3d.PS.hlsl",
 		object3DWrapRootSignature_.Get(),
-		BlendMode::kNormal,
+		BlendMode::Normal,
 		D3D12_CULL_MODE_BACK,
 		true,
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB },
@@ -293,7 +309,7 @@ void PipelineManager::CreateObject3DGraphicsPipeline(){
 		L"resources/shaders/Object3d/Object3d.VS.hlsl",
 		L"resources/shaders/Object3d/Object3d.PS.hlsl",
 		object3DRootSignature_.Get(),
-		BlendMode::kAdd,            // 加算合成（光る！）
+		BlendMode::Add,            // 加算合成（光る！）
 		D3D12_CULL_MODE_NONE,       // カリングなし（裏面も描画）
 		false,                      // 深度書き込みしない（フチが黒くならない！）
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB },
@@ -311,17 +327,10 @@ void PipelineManager::CreateInstancedObject3DRootSignature(){
 
 	builder.AddSRV(0, D3D12_SHADER_VISIBILITY_VERTEX);               // [1]: 座標の配列 (t0)
 
-	builder.AddDescriptorTableSRV(0, D3D12_SHADER_VISIBILITY_PIXEL); // [2]: テクスチャ (t0)
-	builder.AddCBV(1, D3D12_SHADER_VISIBILITY_PIXEL);                // [3]: 平行光源 (b1)
-	builder.AddCBV(2, D3D12_SHADER_VISIBILITY_PIXEL);                // [4]: カメラ (b2)
-	builder.AddCBV(3, D3D12_SHADER_VISIBILITY_PIXEL);                // [5]: 点光源 (b3)
-	builder.AddCBV(4, D3D12_SHADER_VISIBILITY_PIXEL);                // [6]: スポットライト (b4)
+	AddTextureAndLightParams(builder);                               // [2]〜[4]: テクスチャ・平行光源・カメラ
+	AddPointSpotDissolveParams(builder);                             // [5]〜[8]: 点光源・スポットライト・ノイズ画像・ディゾルブ進行度
 
-	// ディゾルブ用
-	builder.AddDescriptorTableSRV(1, D3D12_SHADER_VISIBILITY_PIXEL); // [7]: ノイズ画像 (t1)
-	builder.AddCBV(5, D3D12_SHADER_VISIBILITY_PIXEL);                // [8]: ディゾルブ進行度 (b5)
-
-	builder.AddDescriptorTableSRV(3, D3D12_SHADER_VISIBILITY_PIXEL); // [9]: 環境マップ (t3)
+	builder.AddDescriptorTableSRV(kRegEnvMap, D3D12_SHADER_VISIBILITY_PIXEL); // [9]: 環境マップ (t3)
 
 	builder.AddDefaultSampler(0, wrapV);                             // サンプラー (s0)
 	builder.Build(dxCommon_->GetDevice(), wrapV ? instancedObject3DWrapRootSignature_ : instancedObject3DRootSignature_);
@@ -346,7 +355,7 @@ void PipelineManager::CreateInstancedObject3DGraphicsPipeline(){
 		builder.SetRootSignature(wrapV ? instancedObject3DWrapRootSignature_.Get() : instancedObject3DRootSignature_.Get())
 			.SetShaders(vsBlob.Get(), psBlob.Get())
 			.SetInputLayout(inputElementDescs, _countof(inputElementDescs))
-			.SetBlendMode(BlendMode::kNormal)
+			.SetBlendMode(BlendMode::Normal)
 			.SetCullMode(D3D12_CULL_MODE_BACK)
 			.SetDepthStencil(true, true) // 深度書き込みON
 			.SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }); // RTVフォーマットを指定
@@ -367,9 +376,7 @@ void PipelineManager::CreateParticleRootSignature(){
 	// パーティクルはインスタンシングで描画するため、座標用のCBVは用意せず、SRVでテクスチャバッファを渡す
 	builder.AddDescriptorTableSRV(1, D3D12_SHADER_VISIBILITY_VERTEX);
 
-	builder.AddDescriptorTableSRV(0, D3D12_SHADER_VISIBILITY_PIXEL);  // [2]: テクスチャ (t0)
-	builder.AddCBV(1, D3D12_SHADER_VISIBILITY_PIXEL);                 // [3]: ライト1 (b1)
-	builder.AddCBV(2, D3D12_SHADER_VISIBILITY_PIXEL);                 // [4]: ライト2 (b2)
+	AddTextureAndLightParams(builder);                                // [2]〜[4]: テクスチャ・ライト1・ライト2
 	builder.AddDefaultSampler(0);                                     // サンプラー (s0)
 
 	// 構築して particleRootSignature_ に入れる！
@@ -384,7 +391,7 @@ void PipelineManager::CreateParticleGraphicsPipeline(){
 		L"resources/shaders/Particle/Particle.VS.hlsl",
 		L"resources/shaders/Particle/Particle.PS.hlsl",
 		particleRootSignature_.Get(),
-		BlendMode::kAdd,            // 加算ブレンド
+		BlendMode::Add,            // 加算ブレンド
 		D3D12_CULL_MODE_NONE,       // カリングなし
 		false,                      // 深度書き込みしない
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }, // RTVフォーマットを指定
@@ -444,10 +451,10 @@ void PipelineManager::CreatePostEffectPipeline(){
 		.SetInputLayoutEmpty()
 		.SetCullMode(D3D12_CULL_MODE_NONE)
 		.SetDepthStencil(false)
-		.SetBlendMode(BlendMode::kNormal);
+		.SetBlendMode(BlendMode::Normal);
 
 	// for文で全シェーダーを一気にコンパイルして配列に保存！
-	for ( int i = 0; i < 18; ++i ) {
+	for ( int i = 0; i < kPostEffectPipelineSlots; ++i ) {
 		auto psBlob = dxCommon_->GetShaderCompiler().CompileShader(psPaths[i], L"ps_6_0");
 		builder.SetShaders(vsBlob.Get(), psBlob.Get());
 		builder.Build(dxCommon_->GetDevice(), postEffectPipelineStates_[i]);
@@ -461,15 +468,10 @@ void PipelineManager::CreateSkinningObject3DRootSignature(){
 	RootSignatureBuilder builder;
 	builder.AddCBV(0, D3D12_SHADER_VISIBILITY_PIXEL);                // [0]: マテリアル (b0)
 	builder.AddCBV(0, D3D12_SHADER_VISIBILITY_VERTEX);               // [1]: 座標変換行列 (b0)
-	builder.AddDescriptorTableSRV(0, D3D12_SHADER_VISIBILITY_PIXEL); // [2]: テクスチャ (t0)
-	builder.AddCBV(1, D3D12_SHADER_VISIBILITY_PIXEL);                // [3]: 平行光源 (b1)
-	builder.AddCBV(2, D3D12_SHADER_VISIBILITY_PIXEL);                // [4]: カメラ (b2)
-	builder.AddCBV(3, D3D12_SHADER_VISIBILITY_PIXEL);                // [5]: 点光源 (b3)
-	builder.AddCBV(4, D3D12_SHADER_VISIBILITY_PIXEL);                // [6]: スポットライト (b4)
-	builder.AddDescriptorTableSRV(1, D3D12_SHADER_VISIBILITY_PIXEL); // [7]: ノイズ画像 (t1)
-	builder.AddCBV(5, D3D12_SHADER_VISIBILITY_PIXEL);                // [8]: ディゾルブ (b5)
+	AddTextureAndLightParams(builder);                               // [2]〜[4]: テクスチャ・平行光源・カメラ
+	AddPointSpotDissolveParams(builder);                             // [5]〜[8]: 点光源・スポットライト・ノイズ画像・ディゾルブ
 	builder.AddDescriptorTableSRV(2, D3D12_SHADER_VISIBILITY_VERTEX);// [9]: MatrixPalette (t2) ← 追加
-	builder.AddDescriptorTableSRV(3, D3D12_SHADER_VISIBILITY_PIXEL); // [10]: 環境マップ (t3)
+	builder.AddDescriptorTableSRV(kRegEnvMap, D3D12_SHADER_VISIBILITY_PIXEL); // [10]: 環境マップ (t3)
 
 	builder.AddDefaultSampler(0);
 	builder.Build(dxCommon_->GetDevice(), skinningObject3DRootSignature_);
@@ -495,7 +497,7 @@ void PipelineManager::CreateSkinningObject3DGraphicsPipeline(){
 	builder.SetRootSignature(skinningObject3DRootSignature_.Get())
 		.SetShaders(vsBlob.Get(), psBlob.Get())
 		.SetInputLayout(inputElementDescs, _countof(inputElementDescs))
-		.SetBlendMode(BlendMode::kNormal)
+		.SetBlendMode(BlendMode::Normal)
 		.SetCullMode(D3D12_CULL_MODE_NONE)
 		.SetDepthStencil(true, true)
 		.SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB });
@@ -572,7 +574,7 @@ void PipelineManager::CreateGPUParticleDrawGraphicsPipeline(){
 		L"resources/shaders/Particle/GPUParticle.VS.hlsl",
 		L"resources/shaders/Particle/Particle.PS.hlsl",
 		gpuParticleDrawRootSignature_.Get(),
-		BlendMode::kAdd,
+		BlendMode::Add,
 		D3D12_CULL_MODE_NONE,
 		false,
 		{ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB },
@@ -610,7 +612,7 @@ void PipelineManager::CreateSkyboxGraphicsPipeline(){
 	builder.SetRootSignature(skyboxRootSignature_.Get())
 		.SetShaders(vsBlob.Get(), psBlob.Get())
 		.SetInputLayout(inputElementDescs, _countof(inputElementDescs))
-		.SetBlendMode(BlendMode::kNormal)
+		.SetBlendMode(BlendMode::Normal)
 		.SetCullMode(D3D12_CULL_MODE_NONE) // カリングなし
 		.SetDepthStencil(true, false)      // 深度テストON、深度書き込みOFF (DepthFuncはビルダーの初期値 LESS_EQUAL が効く)
 		.SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB }); // ※Object3D等と同じRTVフォーマットに合わせる
@@ -661,7 +663,7 @@ void PipelineManager::CreateGraphicsPipelineCommon(
 	assert(pixelShaderBlob != nullptr);
 
 	// 2. InputLayout 
-	D3D12_INPUT_ELEMENT_DESC inputElementDescs[3] = {};// 頂点レイアウト
+	D3D12_INPUT_ELEMENT_DESC inputElementDescs[kVertexElementCount] = {};// 頂点レイアウト
 	inputElementDescs[0] = { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }; // xyz座標(4要素)
 	inputElementDescs[1] = { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }; // uv座標(2要素)
 	inputElementDescs[2] = { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT,    0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 }; // 法線ベクトル(3要素)

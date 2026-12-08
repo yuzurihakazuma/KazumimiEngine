@@ -32,6 +32,23 @@ namespace {
     constexpr float kBlockOverlap = 1.005f; // すき間が見えないよう少しだけ大きく
     bool IsGroundModel(const std::string& model){ return model == kGroundModel || model == kPathModel || model == kDirtModel; }
     constexpr float kMatchDistance = 0.3f; // 手直しを自動配置へ当てる時、元の位置がこれだけ近ければ同じ物
+    constexpr double kSaveScale       = 1000.0;  // 保存する桁（mm まで）
+    constexpr float  kSamePosEps      = 0.001f;  // 同じ位置・大きさとみなす差(m)
+    constexpr float  kSameRotEps      = 0.01f;   // 同じ向きとみなす差(度)
+    constexpr float  kDefaultRotY     = 180.0f;  // 向きが書いていない時の Y の向き(度)
+    constexpr int    kDiscSlices      = 28;      // 道の円柱の分割数
+    constexpr Vector4 kPathEdgeColor  = { 0.85f, 0.75f, 0.62f, 1.0f }; // 道のふち（段ボール）の色
+    constexpr int    kBackupShiftFrom = 4;       // backup を 1 つずつ古い番号へずらし始める番号（5 個まで残す）
+    constexpr float  kDefaultGridCell = 1.2f;    // 升目の大きさの既定(m)
+    constexpr int    kMaxBlockCells   = 8;       // 地面のブロック 1 つの、升目の数の上限（幅・奥行き）
+    constexpr float  kTopRoundScale   = 100.0f;  // 上面の高さをそろえる桁（cm まで）
+    constexpr float  kBlockScaleY     = 1.8f;    // 地面のブロックの厚み（自動配置の BLOCK_SY と同じ）
+    constexpr int    kMaxEraseLayers  = 8;       // 1 升で消す、重なった地面の数の上限
+    constexpr uint32_t kGroupSpare    = 32;      // GPU の入れ物に足す余裕の数
+    constexpr float  kCutoutPad       = 0.04f;   // 紙の切り絵を当てやすく厚くする量(m)
+    constexpr float  kParallelEpsilon = 1e-8f;   // 光線が面と平行とみなす長さ
+    constexpr float  kSnapToTopHeight = 0.3f;    // 上面の高さへ合わせる、ずれの上限(m)
+    constexpr int    kAxisCount       = 3;       // 箱の軸の数
 
     // [x, y, z] の並び。数 1 つなら、3 つとも同じ値（"scale": 1.5 のような書き方）
     Vector3 ReadVector(const json& value, const Vector3& fallback){
@@ -39,7 +56,7 @@ namespace {
         return JsonFile::ToVector3(value, fallback);
     }
     json WriteVector(const Vector3& v){
-        auto round3 = [](float f){ return std::round(( double ) f * 1000.0) / 1000.0; }; // 保存は mm まで（float のままだと桁が長くなる）
+        auto round3 = [](float f){ return std::round(( double ) f * kSaveScale) / kSaveScale; }; // 保存は mm まで（float のままだと桁が長くなる）
         return json::array({ round3(v.x), round3(v.y), round3(v.z) });
     }
     bool Near(const Vector3& a, const Vector3& b, float eps){
@@ -47,7 +64,7 @@ namespace {
     }
     using VectorMath::Distance;
     bool SameTransform(const BackdropItem& a, const BackdropItem& b){
-        return Near(a.pos, b.pos, 0.001f) && Near(a.rot, b.rot, 0.01f) && Near(a.scale, b.scale, 0.001f);
+        return Near(a.pos, b.pos, kSamePosEps) && Near(a.rot, b.rot, kSameRotEps) && Near(a.scale, b.scale, kSamePosEps);
     }
     BackdropItem ReadItem(const json& entry, const Vector3& origin){
         BackdropItem item;
@@ -58,7 +75,7 @@ namespace {
             item.pos = { origin.x + offset.x, origin.y + offset.y, origin.z + offset.z };
         }
         item.scale = ReadVector(entry.value("scale", json(1.0f)), { 1.0f, 1.0f, 1.0f });
-        item.rot = { 0.0f, entry.value("rotY", 180.0f), 0.0f };
+        item.rot = { 0.0f, entry.value("rotY", kDefaultRotY), 0.0f };
         if ( entry.contains("rot") ) { item.rot = ReadVector(entry["rot"], item.rot); }
         item.group = entry.value("group", 0);
         return item;
@@ -103,7 +120,7 @@ void StageBackdrop::LoadKitModels(){
     //   上に紙の道、下に少し広い段ボールのふち
     auto makePart = [&](const char* name, bool disc, const char* texture, const Vector4& color){
         if ( !modelManager->FindModel(name) ) {
-            if ( disc ) { modelManager->CreateCylinderModel(name, 28, 0.5f, 1.0f); }
+            if ( disc ) { modelManager->CreateCylinderModel(name, kDiscSlices, 0.5f, 1.0f); }
             else        { modelManager->CreateCubeModel(name, 1.0f); }
         }
         if ( Model* model = modelManager->FindModel(name) ) {
@@ -116,8 +133,8 @@ void StageBackdrop::LoadKitModels(){
     };
     makePart(kPathStrip, false, "resources/craft/textures/paper_path.png", { 1.0f, 1.0f, 1.0f, 1.0f });
     makePart(kPathDisc,  true,  "resources/craft/textures/paper_path.png", { 1.0f, 1.0f, 1.0f, 1.0f });
-    makePart(kPathEdgeStrip, false, "resources/craft/textures/kraft.png", { 0.85f, 0.75f, 0.62f, 1.0f });
-    makePart(kPathEdgeDisc,  true,  "resources/craft/textures/kraft.png", { 0.85f, 0.75f, 0.62f, 1.0f });
+    makePart(kPathEdgeStrip, false, "resources/craft/textures/kraft.png", kPathEdgeColor);
+    makePart(kPathEdgeDisc,  true,  "resources/craft/textures/kraft.png", kPathEdgeColor);
 }
 
 std::vector<std::string> StageBackdrop::KitModelNames(){
@@ -199,7 +216,7 @@ bool StageBackdrop::SaveEdits(const std::string& stage) const{
         // 前のファイルを backup/ へ（新しい順に5個まで）
         const fs::path backupDir = path.parent_path() / "backup";
         fs::create_directories(backupDir, errorCode);
-        for ( int k = 4; k >= 1; --k ) {
+        for ( int k = kBackupShiftFrom; k >= 1; --k ) {
             const fs::path from = backupDir / ( path.filename().string() + "." + std::to_string(k) );
             const fs::path to   = backupDir / ( path.filename().string() + "." + std::to_string(k + 1) );
             if ( fs::exists(from, errorCode) ) { fs::rename(from, to, errorCode); }
@@ -338,11 +355,11 @@ const char* StageBackdrop::GroundModel(GroundKind kind){
 }
 
 void StageBackdrop::ReadGrid(const json& content){
-    gridCell_ = 1.2f;
+    gridCell_ = kDefaultGridCell;
     gridOriginX_ = gridOriginZ_ = 0.0f;
     if ( content.contains("grid") ) {
         const json& grid = content["grid"];
-        gridCell_ = grid.value("cell", 1.2f);
+        gridCell_ = grid.value("cell", kDefaultGridCell);
         if ( grid.contains("origin") && grid["origin"].size() >= 2 ) {
             gridOriginX_ = grid["origin"][0].get<float>();
             gridOriginZ_ = grid["origin"][1].get<float>();
@@ -361,8 +378,8 @@ void StageBackdrop::ReadGrid(const json& content){
 }
 
 void StageBackdrop::BlockSize(const BackdropItem& item, int& outWidth, int& outDepth) const{
-    outWidth = std::clamp(( int ) std::lround(item.scale.x * kBlockWidth / kBlockOverlap / gridCell_), 1, 8);
-    outDepth = std::clamp(( int ) std::lround(item.scale.z * kBlockWidth / kBlockOverlap / gridCell_), 1, 8);
+    outWidth = std::clamp(( int ) std::lround(item.scale.x * kBlockWidth / kBlockOverlap / gridCell_), 1, kMaxBlockCells);
+    outDepth = std::clamp(( int ) std::lround(item.scale.z * kBlockWidth / kBlockOverlap / gridCell_), 1, kMaxBlockCells);
 }
 
 int StageBackdrop::NextGroup() const{
@@ -383,7 +400,7 @@ void StageBackdrop::MergeCells(int column0, int row0, int column1, int row1){
         int column, row;
         CellOf(items_[i].pos.x, items_[i].pos.z, column, row);
         if ( column < column0 || column > column1 || row < row0 || row > row1 ) { continue; }
-        const float top = std::round(( items_[i].pos.y + kBlockHeight * items_[i].scale.y ) * 100.0f) / 100.0f;
+        const float top = std::round(( items_[i].pos.y + kBlockHeight * items_[i].scale.y ) * kTopRoundScale) / kTopRoundScale;
         cells[{ column, row }] = { i, items_[i].model, top };
     }
     // 大きい長方形から順に、同じ種類・同じ高さの升目だけでまとめる
@@ -487,7 +504,7 @@ int StageBackdrop::SplitToCell(int index, int column, int row){
 void StageBackdrop::PaintCell(int column, int row, GroundKind kind, float top){
     int index = GroundAtCell(column, row);
     if ( index >= 0 ) { index = SplitToCell(index, column, row); }
-    const float scaleY = 1.8f; // 自動配置の BLOCK_SY と同じ厚み
+    const float scaleY = kBlockScaleY; // 自動配置の BLOCK_SY と同じ厚み
     BackdropItem block;
     if ( index >= 0 ) {
         block = items_[index];
@@ -495,7 +512,7 @@ void StageBackdrop::PaintCell(int column, int row, GroundKind kind, float top){
         const Vector3 center = CellCenter(column, row);
         const float scaleXZ = gridCell_ / kBlockWidth * kBlockOverlap;
         block.pos = { center.x, 0.0f, center.z };
-        block.rot = { 0.0f, 180.0f, 0.0f };
+        block.rot = { 0.0f, kDefaultRotY, 0.0f };
         block.scale = { scaleXZ, scaleY, scaleXZ };
     }
     block.model = GroundModel(kind);
@@ -509,7 +526,7 @@ void StageBackdrop::PaintCell(int column, int row, GroundKind kind, float top){
 
 void StageBackdrop::EraseCell(int column, int row){
     // 重なっている地面があれば全部（段を上げた所の下に残った物も）
-    for ( int guard = 0; guard < 8; ++guard ) {
+    for ( int guard = 0; guard < kMaxEraseLayers; ++guard ) {
         int index = GroundAtCell(column, row);
         if ( index < 0 ) { return; }
         index = SplitToCell(index, column, row);
@@ -532,7 +549,7 @@ void StageBackdrop::UpdateCache(int index){
     Vector3 lo, hi;
     cache.hasBounds = LocalBounds(items_[index].model, lo, hi);
     if ( cache.hasBounds ) {
-        for ( int k = 0; k < 8; ++k ) {
+        for ( int k = 0; k < kCornerCount; ++k ) {
             const Vector3 corner = MatrixMath::Transforms({ ( k & 1 ) ? hi.x : lo.x, ( k & 2 ) ? hi.y : lo.y, ( k & 4 ) ? hi.z : lo.z }, cache.world);
             if ( k == 0 ) { cache.boundsMin = cache.boundsMax = corner; continue; }
             cache.boundsMin = { ( std::min )( cache.boundsMin.x, corner.x ), ( std::min )( cache.boundsMin.y, corner.y ), ( std::min )( cache.boundsMin.z, corner.z ) };
@@ -561,7 +578,7 @@ void StageBackdrop::RebuildGroups(){
             }
         }
         if ( !group.batch ) {
-            group.capacity = ( uint32_t ) group.items.size() + ( uint32_t ) group.items.size() / 2 + 32;
+            group.capacity = ( uint32_t ) group.items.size() + ( uint32_t ) group.items.size() / 2 + kGroupSpare;
             group.batch = std::make_unique<InstancedGroup>();
             group.batch->Initialize(model, group.capacity);
             group.batch->SetNoiseTexture(noiseSrv_);
@@ -646,7 +663,7 @@ bool StageBackdrop::LocalBounds(const std::string& model, Vector3& outMin, Vecto
             hi = { ( std::max )( hi.x, vertex.position.x ), ( std::max )( hi.y, vertex.position.y ), ( std::max )( hi.z, vertex.position.z ) };
         }
         // 紙の切り絵は厚みがほぼ無いので、少しだけ厚くして当てやすくする
-        const float pad = 0.04f;
+        const float pad = kCutoutPad;
         lo = { lo.x - pad, lo.y - pad, lo.z - pad };
         hi = { hi.x + pad, hi.y + pad, hi.z + pad };
         found = boundsCache_.emplace(model, std::make_pair(lo, hi)).first;
@@ -663,13 +680,13 @@ bool StageBackdrop::RayHit(int index, const Vector3& origin, const Vector3& dir,
     const Matrix4x4& inverse = cache_[index].inverse;
     const Vector3 o = MatrixMath::Transforms(origin, inverse);
     const Vector3 e = MatrixMath::Transforms({ origin.x + dir.x, origin.y + dir.y, origin.z + dir.z }, inverse);
-    const float d[3] = { e.x - o.x, e.y - o.y, e.z - o.z };
-    const float p[3] = { o.x, o.y, o.z };
-    const float mn[3] = { lo.x, lo.y, lo.z };
-    const float mx[3] = { hi.x, hi.y, hi.z };
+    const float d[kAxisCount] = { e.x - o.x, e.y - o.y, e.z - o.z };
+    const float p[kAxisCount] = { o.x, o.y, o.z };
+    const float mn[kAxisCount] = { lo.x, lo.y, lo.z };
+    const float mx[kAxisCount] = { hi.x, hi.y, hi.z };
     float t0 = 0.0f, t1 = 1e9f;
-    for ( int axis = 0; axis < 3; ++axis ) {
-        if ( std::abs(d[axis]) < 1e-8f ) {
+    for ( int axis = 0; axis < kAxisCount; ++axis ) {
+        if ( std::abs(d[axis]) < kParallelEpsilon ) {
             if ( p[axis] < mn[axis] || p[axis] > mx[axis] ) { return false; }
             continue;
         }
@@ -711,7 +728,7 @@ bool StageBackdrop::HitGround(const Vector3& origin, const Vector3& dir, Vector3
     outPoint = { origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT };
     // 上面に当たった時は、草の厚み分のずれを無くす（地面の高さちょうどに置く）
     float y;
-    if ( GroundHeightAt(outPoint.x, outPoint.z, y) && std::abs(y - outPoint.y) < 0.3f ) { outPoint.y = y; }
+    if ( GroundHeightAt(outPoint.x, outPoint.z, y) && std::abs(y - outPoint.y) < kSnapToTopHeight ) { outPoint.y = y; }
     return true;
 }
 
@@ -724,18 +741,18 @@ bool StageBackdrop::GroundHeightAt(float x, float z, float& outY) const{
         if ( !WorldBounds(i, lo, hi) ) { continue; }
         if ( x < lo.x || x > hi.x || z < lo.z || z > hi.z ) { continue; }
         // 上面の高さ＝モデルの一番上（草の面）。少しの厚み pad を除く
-        const float top = hi.y - 0.04f * items_[i].scale.y;
+        const float top = hi.y - kCutoutPad * items_[i].scale.y;
         if ( top > best ) { best = top; found = true; }
     }
     if ( found ) { outY = best; }
     return found;
 }
 
-bool StageBackdrop::WorldCorners(int index, Vector3 outCorners[8]) const{
+bool StageBackdrop::WorldCorners(int index, Vector3 outCorners[kCornerCount]) const{
     if ( index < 0 || index >= ( int ) items_.size() ) { return false; }
     Vector3 lo, hi;
     if ( !LocalBounds(items_[index].model, lo, hi) ) { return false; }
-    for ( int k = 0; k < 8; ++k ) {
+    for ( int k = 0; k < kCornerCount; ++k ) {
         const Vector3 local { ( k & 1 ) ? hi.x : lo.x, ( k & 2 ) ? hi.y : lo.y, ( k & 4 ) ? hi.z : lo.z };
         outCorners[k] = MatrixMath::Transforms(local, cache_[index].world);
     }

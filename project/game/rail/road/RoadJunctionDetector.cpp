@@ -27,6 +27,18 @@ const float kArm         = 1.0f;    // 掃引コネクタが両側を削る長�
 const float kPlazaTCut   = 1.1f;    // 端の丸広場：端から入口までの距離（広場の大きさ）
 const float kSteepArm    = 0.26f;   // 角のそばでレールがこれより傾いていたら坂（|接線.y|。約15°）
 const int   kConnSteps   = 4;       // 掃引コネクタ：削る長さを何個に分けて点を取るか
+constexpr int   kConnKeepToMul    = 3;      // 掃引コネクタ：b の「削る長さ」の所が kConnSteps の何倍目の点か
+constexpr float kMaxTCutRatio     = 0.45f;  // 入口までの距離の上限（レールの残りの長さに対する割合）
+constexpr float kMinConnectorRail = 2.5f;   // これより短いレールは掃引コネクタでつながない(m)
+constexpr float kArmTrimRatio     = 0.4f;   // 掃引コネクタが削る長さの上限（レールの長さに対する割合）
+constexpr float kSteepProbe       = 0.6f;   // 坂かどうかを調べる、角からの距離(m)
+constexpr float kSteepProbeRatio  = 0.3f;   // 坂かどうかを調べる距離の上限（レールの長さに対する割合）
+constexpr float kBranchParallelDot = 0.985f; // 支線が本線とこれより平行ならパッチを張らない(cos)
+constexpr float kCrossMaxGap      = 0.9f;   // 2 本のレールが交差しているとみなす距離(m)
+constexpr float kCrossEndMargin   = 1.5f;   // レールの端からこれより近い交差は数えない(m)
+constexpr float kCrossRefineRange = 0.6f;   // 交差の中心を詰める範囲(±m)
+constexpr float kCrossRefineStep  = 0.1f;   // 交差の中心を詰める刻み(m)
+constexpr float kCrossParallelDot = 0.95f;  // 2 本がこれより平行なら交差にしない(cos)
 
 // レール端のレール距離（atFront=始点 0 / 終点 len）
 float EndDistance(const SplineRail& rail, bool atFront){ return atFront ? 0.0f : rail.GetLength(); }
@@ -98,7 +110,7 @@ void RoadJunctionDetector::DetectEndPlazas(const std::vector<SplineRail>& rails,
             RoadJunction junc;
             junc.center = rails[r].GetPositionByDistance(nodeS);
             junc.followRail = r;
-            float tCut = std::clamp(kPlazaTCut, kTCutMin, ( std::max )( kTCutMin, len * 0.45f ));
+            float tCut = std::clamp(kPlazaTCut, kTCutMin, ( std::max )( kTCutMin, len * kMaxTCutRatio ));
             float cutS = atFront ? tCut : len - tCut;
             junc.arms.push_back({ r, nodeS, cutS, atFront, dir });
             cuts[r].push_back({ ( std::min )( nodeS, cutS ), ( std::max )( nodeS, cutS ) });
@@ -136,9 +148,9 @@ void RoadJunctionDetector::DetectWelds(const std::vector<SplineRail>& rails,
 
             if ( d <= kGentleDot ) {
                 // --- ゆるい角（150°以上）：掃引コネクタで連続的に繋ぐ ---
-                if ( a.GetLength() < 2.5f || b.GetLength() < 2.5f ) continue;
-                float trimA = ( std::min )( kArm, a.GetLength() * 0.4f );
-                float trimB = ( std::min )( kArm, b.GetLength() * 0.4f );
+                if ( a.GetLength() < kMinConnectorRail || b.GetLength() < kMinConnectorRail ) continue;
+                float trimA = ( std::min )( kArm, a.GetLength() * kArmTrimRatio );
+                float trimB = ( std::min )( kArm, b.GetLength() * kArmTrimRatio );
 
                 // つなぎ目の両側 2×削る長さ を、レールの上から細かく取った点でたどる（レールの形のとおりの土台になる）。
                 //   前は 5 点（1m おき）だけを通る別の曲線で作っていたので、つなぎ目の近くで土台がレール（＝布・歩く線）から
@@ -152,7 +164,7 @@ void RoadJunctionDetector::DetectWelds(const std::vector<SplineRail>& rails,
                     cn.nodes.push_back(b.GetPositionByDistance(FromEnd(b, bFront, trimB * ( float ) k / ( float ) kConnSteps)));
                 }
                 cn.keepFrom = kConnSteps;      // a の「削る長さ」の所
-                cn.keepTo   = kConnSteps * 3;  // b の「削る長さ」の所
+                cn.keepTo   = kConnSteps * kConnKeepToMul;  // b の「削る長さ」の所
                 const Vector3& jointPos = cn.nodes[kConnSteps * 2];
 
                 cuts[i].push_back(front ? RoadCut { 0.0f, trimA } : RoadCut { a.GetLength() - trimA, a.GetLength() });
@@ -172,7 +184,7 @@ void RoadJunctionDetector::DetectWelds(const std::vector<SplineRail>& rails,
             //   片方が坂だと切り口が傾いて高い所に来るので、急な三角の面や裏返った壁ができていた。
             //   平らな側は角の先へ半幅ぶん伸ばして四角い踊り場にし、坂の側は角からそのまま始める（坂の板が踊り場に載る形）
             {
-                const float probeA = ( std::min )( 0.6f, a.GetLength() * 0.3f ), probeB = ( std::min )( 0.6f, b.GetLength() * 0.3f );
+                const float probeA = ( std::min )( kSteepProbe, a.GetLength() * kSteepProbeRatio ), probeB = ( std::min )( kSteepProbe, b.GetLength() * kSteepProbeRatio );
                 const bool steepA = std::abs(a.GetTangentByDistance(FromEnd(a, front, probeA)).y) > kSteepArm;
                 const bool steepB = std::abs(b.GetTangentByDistance(FromEnd(b, bFront, probeB)).y) > kSteepArm;
                 if ( steepA || steepB ) {
@@ -206,7 +218,7 @@ void RoadJunctionDetector::DetectBranches(const std::vector<SplineRail>& rails){
             bool tFront = bp.targetDist < rails[j].GetLength() * 0.5f;
             Vector3 m1, br;
             if ( !ToHorizontal(m1raw, m1) || !ToHorizontal(EndOutwardTangent(rails[j], tFront), br) ) continue;
-            if ( std::abs(Dot(m1, br)) > 0.985f ) continue; // 支線が本線とほぼ平行→パッチが潰れる
+            if ( std::abs(Dot(m1, br)) > kBranchParallelDot ) continue; // 支線が本線とほぼ平行→パッチが潰れる
 
             RoadJunction junc;
             junc.center = rails[i].GetPositionByDistance(bp.distance);
@@ -261,15 +273,15 @@ void RoadJunctionDetector::DetectCrossings(const std::vector<SplineRail>& rails)
                 if ( !InBox(boxes[j], p) ) continue; // 相手の範囲外なら最近点計算もしない
                 float cd = rails[j].GetClosestDistance(p);
                 Vector3 q = rails[j].GetPositionByDistance(cd);
-                if ( Length(Subtract(q, p)) > 0.9f ) continue;
+                if ( Length(Subtract(q, p)) > kCrossMaxGap ) continue;
 
                 // 端の近くは溶接/分岐の領分（二重配置を防ぐ）
-                if ( s < 1.5f || s > lenI - 1.5f || cd < 1.5f || cd > lenJ - 1.5f ) continue;
+                if ( s < kCrossEndMargin || s > lenI - kCrossEndMargin || cd < kCrossEndMargin || cd > lenJ - kCrossEndMargin ) continue;
                 if ( s - lastPlaced < 2.0f ) continue; // 同じ交差のクラスタ
 
                 // 交差中心を細かく詰める（±0.6mを0.1刻みで最短距離の点へ）
                 float bestS = s, bestD = 1e9f;
-                for ( float t = s - 0.6f; t <= s + 0.6f; t += 0.1f ) {
+                for ( float t = s - kCrossRefineRange; t <= s + kCrossRefineRange; t += kCrossRefineStep ) {
                     if ( t < 0.0f || t > lenI ) continue;
                     Vector3 pp = rails[i].GetPositionByDistance(t);
                     float ccd = rails[j].GetClosestDistance(pp);
@@ -282,7 +294,7 @@ void RoadJunctionDetector::DetectCrossings(const std::vector<SplineRail>& rails)
                 Vector3 A1, B1;
                 if ( !ToHorizontal(rails[i].GetTangentByDistance(sC), A1) ) continue;
                 if ( !ToHorizontal(rails[j].GetTangentByDistance(cdC), B1) ) continue;
-                if ( std::abs(Dot(A1, B1)) > 0.95f ) continue; // ほぼ平行＝交差にならない
+                if ( std::abs(Dot(A1, B1)) > kCrossParallelDot ) continue; // ほぼ平行＝交差にならない
 
                 Vector3 pi = rails[i].GetPositionByDistance(sC);
                 Vector3 qj = rails[j].GetPositionByDistance(cdC);
@@ -329,7 +341,7 @@ void RoadJunctionDetector::ComputeArmCuts(const std::vector<SplineRail>& rails, 
         // レールが短い場合は入り込みすぎない（反対側の端やノードを越えない）＋
         // 絶対上限 kTCutMax で巨大パッチを禁止（ゆるい角度でのマイター爆発対策）
         float avail = arm.forward ? ( len - arm.nodeS ) : arm.nodeS;
-        float upper = ( std::min )( kTCutMax, ( std::max )( kTCutMin, avail * 0.45f ) );
+        float upper = ( std::min )( kTCutMax, ( std::max )( kTCutMin, avail * kMaxTCutRatio ) );
         float tCut = std::clamp(tcut[i], kTCutMin, upper);
         arm.cutS = arm.forward ? ( arm.nodeS + tCut ) : ( arm.nodeS - tCut );
 

@@ -37,6 +37,36 @@ namespace {
     const Vector4 kTongueColor     = { 0.930f, 0.412f, 0.473f, 1.0f };
     const float kAutoLayDelay      = 0.3f;  // 食べてから自動で産むまで(秒)。その間に F を押せば吐き出せる
     const Vector4 kCatchableColor  = { 1.0f, 0.55f, 0.7f, 0.9f };  // 「今なら捕まえられる」ハイライト（舌と同系色）
+    constexpr float kLengthEps = 1e-4f;          // 長さの比べで許す誤差(m)
+    constexpr float kMinWallCheckLength = 1e-3f; // これより短い棒は壁を調べない(m)
+    constexpr float kCatchStopSeconds = 0.03f;   // 捕まえた時のヒットストップ(秒)
+    constexpr float kCatchShake = 0.12f;         // 捕まえた時のカメラの揺れ(m)
+    constexpr float kLimpFloorLift = 0.05f;      // 波打つベロの床を足元より上げる高さ(m)
+    constexpr int kDebugTipSegments = 8;         // 確認用のベロの先の球の分割数
+    constexpr float kHighlightPulseScale = 0.12f; // 捕まえられる敵のリングの脈動の幅(割合)
+    constexpr float kHighlightPulseSpeed = 8.0f; // 捕まえられる敵のリングの脈動の速さ(ラジアン/秒)
+    constexpr float kHighlightMargin = 0.18f;    // 捕まえられる敵のリングの余白(m)
+    constexpr int kHighlightSegments = 16;       // 捕まえられる敵のリングの分割数
+    constexpr float kMarkBobSpeed = 6.0f;        // 頭の上の印が跳ねる速さ(ラジアン/秒)
+    constexpr float kMarkHeight = 0.55f;         // 頭の上の印の高さ(敵の上から。m)
+    constexpr float kMarkBobHeight = 0.18f;      // 頭の上の印が跳ねる高さ(m)
+    constexpr float kMarkSize = 64.0f;           // 頭の上の印の大きさ(基準の高さの画面での画素)
+    constexpr float kMarkBobGrow = 0.08f;        // 頭の上の印が跳ねた時に大きくなる割合
+    constexpr float kMarkSwing = 0.25f;          // 頭の上の印が揺れる角度(ラジアン)
+    constexpr float kMarkSwingSpeed = 6.0f;      // 頭の上の印が揺れる速さ(ラジアン/秒)
+    const Vector4 kMarkColor = { 1.0f, 0.55f, 0.66f, 1.0f }; // 頭の上の印の色
+    constexpr float kTongueSeVolume = 0.35f;     // ベロを伸ばす音の大きさ
+    constexpr float kLayStopSeconds = 0.03f;     // 産んだ時のヒットストップ(秒)
+    constexpr float kLayShake = 0.08f;           // 産んだ時のカメラの揺れ(m)
+    constexpr float kSpitMouthForward = 0.6f;    // 吐き出す口の位置(足元から前へ。m)
+    constexpr float kSpitStopSeconds = 0.03f;    // 吐き出した時のヒットストップ(秒)
+    constexpr float kSpitShake = 0.1f;           // 吐き出した時のカメラの揺れ(m)
+    constexpr float kWaveRiseTime = 0.03f;       // ぶつかった波が最大になるまで(秒)
+    constexpr float kWaveRootSpan = 3.0f;        // 付け根から波が最大になる所まで(ベロの長さの 1/この値)
+    constexpr int kIndicesPerQuad = 6;           // 四角形 1 枚のインデックスの数
+    constexpr float kMinTangentLength = 1e-5f;   // 向きとして使える最小の長さ
+    constexpr float kProfileStart = 0.097f;      // ベロの断面の始まり(楕円体の付け根側の割合)
+    constexpr float kProfileSpan = 0.903f;       // ベロの断面の範囲(楕円体の割合)
 }
 
 SwallowAbility::SwallowAbility() = default;
@@ -77,7 +107,7 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
     // 付け根から dir へ length までの棒に、敵の体が触れるか。触れる時は、付け根から触れる所までの長さ（-1＝触れない）
     auto touchAlong = [&](const Enemy& enemy, const Vector3& dir, float length) -> float {
         const float step = kTongueHalfWidth;
-        for ( float s = 0.0f; s <= length + 1e-4f; s += step ) {
+        for ( float s = 0.0f; s <= length + kLengthEps; s += step ) {
             const float along = ( std::min )( s, length );
             if ( enemy.HitsSphere(Add(root, Multiply(along, dir)), kTongueHalfWidth) ) { return along; }
         }
@@ -85,7 +115,7 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
     };
     // 付け根から dir へ length までに壁（ブロック）があるか（壁の向こうの敵は食べられない）
     auto blockedBefore = [&](const Vector3& dir, float length, Vector3* hitOut) -> bool {
-        if ( !wallQuery_ || length <= 1e-3f ) { return false; }
+        if ( !wallQuery_ || length <= kMinWallCheckLength ) { return false; }
         Vector3 hit;
         if ( !wallQuery_(root, Add(root, Multiply(length, dir)), hit) ) { return false; }
         if ( hitOut ) { *hitOut = hit; }
@@ -112,7 +142,7 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
         caught->SetSwallowMouthOffset(Subtract(root, playerPos));        // ベロの付け根（口）へ
         caught->StartSwallow();
         AudioManager::GetInstance()->PlayWave("resources/se/eggHit.wav", false, 0.5f); // 捕獲音（流用）
-        hitFeel.Trigger(0.03f, 0.12f); // 捕まえた手応え
+        hitFeel.Trigger(kCatchStopSeconds, kCatchShake); // 捕まえた手応え
         retractDuration_ = kRetractDuration;
         retractCaught_   = true;
         limp_ = false;   // 捕まえたら、ぴんと張って引き戻す
@@ -131,12 +161,12 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
         return true;
     };
     // 波打つ時に床になる高さ（恐竜が立っている面。空中なら床なし）
-    const float limpFloor = player.IsGrounded() ? playerPos.y + 0.05f : -1e9f;
+    const float limpFloor = player.IsGrounded() ? playerPos.y + kLimpFloorLift : -1e9f;
     if ( debugVisible_ && state_ == State::Idle ) {
         // 当たり判定を表示：正面へ伸ばした時の棒（付け根 → 先）
         const Vector3 end = Add(root, Multiply(swallowReach_, straight));
         DebugDraw::GetInstance()->Line(root, end, kCatchableColor);
-        DebugDraw::GetInstance()->Sphere(end, kTongueHalfWidth, kCatchableColor, 8);
+        DebugDraw::GetInstance()->Sphere(end, kTongueHalfWidth, kCatchableColor, kDebugTipSegments);
     }
 
     // --- E：舌を伸ばす（Idle中のみ受け付ける。どこでも出せる＝対象がいなくても必ず伸びる）---
@@ -152,24 +182,24 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
             Enemy* preview = findCatchable();
             if ( preview ) {
                 highlightPulseT_ += dt;
-                float pulse = 1.0f + 0.12f * std::sin(highlightPulseT_ * 8.0f);
+                float pulse = 1.0f + kHighlightPulseScale * std::sin(highlightPulseT_ * kHighlightPulseSpeed);
                 if ( debugVisible_ ) {
                     DebugDraw::GetInstance()->Sphere(preview->GetPosition(),
-                        ( preview->GetRadius() + 0.18f ) * pulse, kCatchableColor, 16);
+                        ( preview->GetRadius() + kHighlightMargin ) * pulse, kCatchableColor, kHighlightSegments);
                 }
                 // 頭の上に、小さなベロの印がぴょこぴょこ揺れる
                 if ( markSprite_ && camera ) {
-                    const float bob = std::abs(std::sin(highlightPulseT_ * 6.0f));
-                    const Vector3 head { preview->GetPosition().x, preview->GetPosition().y + preview->GetRadius() + 0.55f + 0.18f * bob, preview->GetPosition().z };
+                    const float bob = std::abs(std::sin(highlightPulseT_ * kMarkBobSpeed));
+                    const Vector3 head { preview->GetPosition().x, preview->GetPosition().y + preview->GetRadius() + kMarkHeight + kMarkBobHeight * bob, preview->GetPosition().z };
                     Vector2 ndc;
                     if ( MatrixMath::WorldToNdc(head, camera->GetViewProjectionMatrix(), ndc) ) {
                         const float width = ( float ) WindowProc::GetInstance()->GetClientWidth();
                         const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
-                        const float size = 64.0f * height / UiScale::kBaseHeight * ( 1.0f + 0.08f * bob );
+                        const float size = kMarkSize * height / UiScale::kBaseHeight * ( 1.0f + kMarkBobGrow * bob );
                         markSprite_->SetPosition({ ( ndc.x * 0.5f + 0.5f ) * width, ( 1.0f - ( ndc.y * 0.5f + 0.5f ) ) * height });
                         markSprite_->SetSize({ size, size });
-                        markSprite_->SetRotation(0.25f * std::sin(highlightPulseT_ * 6.0f));
-                        markSprite_->SetColor({ 1.0f, 0.55f, 0.66f, 1.0f });
+                        markSprite_->SetRotation(kMarkSwing * std::sin(highlightPulseT_ * kMarkSwingSpeed));
+                        markSprite_->SetColor(kMarkColor);
                         markSprite_->Update();
                         markVisible_ = true;
                     }
@@ -190,7 +220,7 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
             // 移動はロックしない：ヨッシー同様、走りながらでも舌を出せる
             // （口の位置は毎フレーム player.GetPosition() から取り直すので動いていても破綻しない）
             cooldownTimer_ = swallowCooldown_;
-            AudioManager::GetInstance()->PlayWave("resources/se/eggThrow.wav", false, 0.35f); // 舌を伸ばす音（流用）
+            AudioManager::GetInstance()->PlayWave("resources/se/eggThrow.wav", false, kTongueSeVolume); // 舌を伸ばす音（流用）
         }
     }
     // --- Shooting：狙い位置（敵 or 空振りの正面）まで舌が一直線に伸びる ---
@@ -221,7 +251,7 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
         if ( limp_ ) {
             limpT_ += dt;
             BuildLimpCurve(root, aimDir_, length, limpFloor);
-        } else if ( !hitNow && length >= swallowReach_ - 1e-4f ) {
+        } else if ( !hitNow && length >= swallowReach_ - kLengthEps ) {
             holdT_ += dt; // 伸びきった所で少し止まる
         }
         UpdateTongueMesh(root, Add(root, Multiply(length, aimDir_)), camera);
@@ -283,7 +313,7 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
         const Vector3 behind = eggs.FollowSlot(eggs.HeldCount()); // 後ろの卵の列の最後（通って来た所。壁の中にならない）
         if ( eggs.LayEgg(behind) ) {
             eggs.SpawnLayFx(behind);        // 産まれた合図（白＆緑がぽわっと）
-            hitFeel.Trigger(0.03f, 0.08f);
+            hitFeel.Trigger(kLayStopSeconds, kLayShake);
         }
     }
 
@@ -291,9 +321,9 @@ void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eg
     if ( input->TriggerKey(DIK_F) ) {
         // 坂道では坂に沿って前へ吐く（水平に吐くと、上り坂では吐いた直後に道へぶつかって消える）
         Vector3 spitFacing = player.GetFacingAlongGround();
-        Vector3 spitMouth = { playerPos.x + spitFacing.x * 0.6f, playerPos.y + 0.5f + spitFacing.y * 0.6f, playerPos.z + spitFacing.z * 0.6f };
+        Vector3 spitMouth = { playerPos.x + spitFacing.x * kSpitMouthForward, playerPos.y + 0.5f + spitFacing.y * kSpitMouthForward, playerPos.z + spitFacing.z * kSpitMouthForward };
         if ( eggs.SpitOut(spitMouth, spitFacing) ) {
-            hitFeel.Trigger(0.03f, 0.1f);   // 吐き出しの軽い手応え
+            hitFeel.Trigger(kSpitStopSeconds, kSpitShake);   // 吐き出しの軽い手応え
             AudioManager::GetInstance()->PlayWave("resources/se/eggThrow.wav", false, 0.5f); // 発射音
         }
     }
@@ -308,12 +338,12 @@ void SwallowAbility::BuildLimpCurve(const Vector3& root, const Vector3& dir, flo
     limpSide_ = side;
     const float kTwoPi = Math::kTwoPi;
     // 波の大きさ：ぶつかった瞬間にぱっと出て、だんだんおさまる。短く巻き取られるほど小さく
-    const float amplitude = kWaveAmplitude * ( std::min )( limpT_ / 0.03f, 1.0f ) * std::exp(-kWaveDecay * limpT_)
+    const float amplitude = kWaveAmplitude * ( std::min )( limpT_ / kWaveRiseTime, 1.0f ) * std::exp(-kWaveDecay * limpT_)
                           * ( std::min )( length / 1.0f, 1.0f );
     curve_.clear();
     for ( int i = 0; i <= kLimpSegments; ++i ) {
         const float s = ( float ) i / ( float ) kLimpSegments;         // 0＝付け根 → 1＝先
-        const float envelope = ( std::min )( s * 3.0f, 1.0f );          // 付け根は動かさない
+        const float envelope = ( std::min )( s * kWaveRootSpan, 1.0f );          // 付け根は動かさない
         const float wave = std::sin(kTwoPi * ( kWaveCount * s + kWaveSpeed * limpT_ )); // 先から付け根へ走る
         Vector3 point = Add(Add(root, Multiply(length * s, dir)), Multiply(amplitude * envelope * wave, up));
         if ( point.y < floorY ) { point.y = floorY; }
@@ -331,7 +361,7 @@ void SwallowAbility::UpdateTongueMesh(const Vector3& mouth, const Vector3& tip, 
     if ( !tongueModel_ ) {
         tongueModel_ = std::make_unique<Model>();
         tongueModel_->InitializeDynamic(ModelManager::GetInstance()->GetModelCommon(),
-                                        ( kLimpSegments + 1 ) * kLimpRing, kLimpSegments * kLimpRing * 6, "resources/block/white1x1.png");
+                                        ( kLimpSegments + 1 ) * kLimpRing, kLimpSegments * kLimpRing * kIndicesPerQuad, "resources/block/white1x1.png");
         if ( tongueModel_->GetMaterial() ) {
             tongueModel_->GetMaterial()->color = kTongueColor; // モデルのベロと同じ色
             tongueModel_->GetMaterial()->enableLighting = 1;
@@ -347,16 +377,16 @@ void SwallowAbility::UpdateTongueMesh(const Vector3& mouth, const Vector3& tip, 
     if ( limp_ && curve_.size() >= 2 ) {
         float length = 0.0f;
         for ( size_t i = 1; i < curve_.size(); ++i ) { length += Length(Subtract(curve_[i], curve_[i - 1])); }
-        const float thick = 1.0f + 0.1f * std::clamp(( length - kTongueRestLength ) / 1.2f, 0.0f, 1.0f); // 骨のベロと同じ太り方
+        const float thick = 1.0f + kTongueThickGrow * std::clamp(( length - kTongueRestLength ) / kTongueThickLength, 0.0f, 1.0f); // 骨のベロと同じ太り方
         const int count = ( int ) curve_.size();
         for ( int i = 0; i < count; ++i ) {
             const Vector3 ahead = curve_[( std::min )( i + 1, count - 1 )];
             const Vector3 behind = curve_[( std::max )( i - 1, 0 )];
             Vector3 tangent = Subtract(ahead, behind);
-            tangent = Length(tangent) > 1e-5f ? Normalize(tangent) : Vector3 { 0.0f, 0.0f, 1.0f };
+            tangent = Length(tangent) > kMinTangentLength ? Normalize(tangent) : Vector3 { 0.0f, 0.0f, 1.0f };
             const Vector3 up = Normalize(Cross(tangent, limpSide_));
             // 断面の大きさ：モデルのベロは細長い楕円体（真ん中が一番太い）。付け根は口の中から始まるので、少し太い所から
-            const float u = 0.097f + 0.903f * ( float ) i / ( float ) ( count - 1 );
+            const float u = kProfileStart + kProfileSpan * ( float ) i / ( float ) ( count - 1 );
             const float profile = std::sqrt(( std::max )( 1.0f - ( 2.0f * u - 1.0f ) * ( 2.0f * u - 1.0f ), 0.0f ));
             const float halfWide = kTongueModelHalfWide * thick * profile;
             const float halfThin = kTongueModelHalfThin * thick * profile;

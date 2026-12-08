@@ -43,6 +43,36 @@ namespace {
     constexpr const char* kRollModel  = "board_roll";  // 巻いた草のマット（半径 1・幅 1.8・軸 X）
     const Vector3   kBoardHinge { 0.22f, 0.2f, 0.22f };
     const Vector3   kArrowColor { 0.98f, 0.82f, 0.2f };
+    constexpr uint32_t kBatchSpare     = 16u;   // 入れ物に足しておく余り(個)
+    constexpr float kSleeperOverhang   = 0.9f;  // 枕木がレールの外へはみ出す長さ(左右の合計 m)
+    constexpr float kMinHorizontal     = 1e-4f; // 横向きを決められる接線の水平成分の長さの下限
+    constexpr float kMinRailSegment    = 1e-4f; // レールを置く区間の長さの下限(m)
+    constexpr float kRailOverlap       = 0.02f; // レールのつなぎ目を重ねる長さ(m)
+    constexpr float kWheelMaxY         = 0.6f;  // これより低い球の部品は車輪(伸ばさない)
+    constexpr float kRollMatRadius     = 0.33f; // 巻いたマットの見た目の半径(回る量を決める m)
+    constexpr float kSeVolume          = 0.6f;  // 渡し板・ころころの音の大きさ
+    constexpr int   kPuffRingCount     = 6;     // けむりの輪の粒の数
+    constexpr float kRollHitPuffSize   = 0.4f;  // 卵がマットに当たった時のけむりの大きさ
+    constexpr float kBoardPuffSpeed    = 0.9f;  // 板が倒れた時の土ぼこりの速さ
+    constexpr float kBoardPuffSize     = 0.35f; // 板が倒れた時の土ぼこりの大きさ
+    constexpr float kMinBoardLength    = 0.05f; // 渡し板として描ける長さの下限(m)
+    constexpr float kHingeThick        = 0.16f; // ちょうつがいの太さ(m)
+    constexpr float kHingeShorter      = 0.1f;  // ちょうつがいを板の幅より短くする長さ(m)
+    constexpr float kHingeDrop         = 0.08f; // ちょうつがいを板の上の面から下げる量(m)
+    constexpr float kBoardFullyOpen    = 0.99f; // 開ききったとみなす開き具合
+    constexpr float kArrowBobAmp       = 0.12f; // 矢印が弾む高さ(m)
+    constexpr float kArrowBobSpeed     = 4.0f;  // 矢印が弾む速さ(ラジアン/秒)
+    constexpr float kArrowAlong        = 0.7f;  // 矢印を出す位置(ちょうつがいから板の先へ m)
+    constexpr float kArrowHeight       = 1.9f;  // 矢印を出す高さ(m)
+    // 矢印（下向き）の部品：軸と V の左右
+    const Vector3   kArrowShaftSize   { 0.16f, 0.42f, 0.16f };
+    const Vector3   kArrowShaftOffset { 0.0f, 0.42f, 0.0f };
+    const Vector3   kArrowHeadSize    { 0.15f, 0.42f, 0.15f };
+    const Vector3   kArrowHeadLeft    { -0.13f, 0.14f, 0.0f };
+    const Vector3   kArrowHeadRight   { 0.13f, 0.14f, 0.0f };
+    constexpr float kArrowHeadTilt    = Math::kPi * 0.25f; // V の傾き(ラジアン)
+    constexpr float kTrainPuffLift    = 0.2f;  // 発車・停車のけむりを出す、線路の上の面からの高さ(m)
+    constexpr float kTrainPuffSize    = 0.35f; // 発車・停車のけむりの大きさ
 
     Matrix4x4 Place(const Vector3& scale, const Vector3& rotate, const Vector3& translate){
         return MatrixMath::MakeAffine(scale, rotate, translate);
@@ -101,7 +131,7 @@ void TrainVisuals::Build(const std::vector<SplineRail>& rails, uint32_t noiseSrv
         batch.dynamics.clear();
         if ( needed == 0 ) { continue; }
         if ( !batch.group || batch.capacity < needed ) {
-            batch.capacity = ( std::max )( needed + 16u, batch.capacity );
+            batch.capacity = ( std::max )( needed + kBatchSpare, batch.capacity );
             batch.group = std::make_unique<InstancedGroup>();
             batch.group->Initialize(name, batch.capacity);
             batch.group->SetNoiseTexture(noiseSrv_);
@@ -117,7 +147,7 @@ void TrainVisuals::AddTrack(const SplineRail& guide){
     for ( float s = kSleeperStep * 0.5f; s < len; s += kSleeperStep ) {
         const Vector3 p = guide.GetPositionByDistance(s);
         const Vector3 t = guide.GetTangentByDistance(s);
-        Push(kSleeperModel, Place({ kRailGauge * 2.0f + 0.9f, kSleeperThick, kSleeperWidth }, { PitchOf(t), YawOf(t), 0.0f },
+        Push(kSleeperModel, Place({ kRailGauge * 2.0f + kSleeperOverhang, kSleeperThick, kSleeperWidth }, { PitchOf(t), YawOf(t), 0.0f },
                                   { p.x, p.y + top - kSleeperThick, p.z }), true);
     }
     // レール：刻みごとの左右の点をつなぐ（カーブの内側と外側で長さが違っても、すき間ができない）
@@ -128,7 +158,7 @@ void TrainVisuals::AddTrack(const SplineRail& guide){
         const float s = len * static_cast< float >( i ) / static_cast< float >( count );
         const Vector3 p = guide.GetPositionByDistance(s);
         const Vector3 t = guide.GetTangentByDistance(s);
-        const float h = ( std::max )( std::sqrt(t.x * t.x + t.z * t.z), 1e-4f );
+        const float h = ( std::max )( std::sqrt(t.x * t.x + t.z * t.z), kMinHorizontal );
         const Vector3 side { t.z / h, 0.0f, -t.x / h }; // 進む向きの右（エンジンの RotateY と同じ回り）
         const float y = p.y + top + kRailThick * 0.5f;
         left.push_back({ p.x - side.x * kRailGauge, y, p.z - side.z * kRailGauge });
@@ -140,9 +170,9 @@ void TrainVisuals::AddTrack(const SplineRail& guide){
             const Vector3& b = ( *line )[i + 1];
             const Vector3 d { b.x - a.x, b.y - a.y, b.z - a.z };
             const float segment = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-            if ( segment < 1e-4f ) { continue; }
+            if ( segment < kMinRailSegment ) { continue; }
             const Vector3 mid { ( a.x + b.x ) * 0.5f, ( a.y + b.y ) * 0.5f, ( a.z + b.z ) * 0.5f };
-            Push(railModel, Place({ kRailWidth, kRailThick, segment + 0.02f }, { PitchOf(d), YawOf(d), 0.0f }, mid), true);
+            Push(railModel, Place({ kRailWidth, kRailThick, segment + kRailOverlap }, { PitchOf(d), YawOf(d), 0.0f }, mid), true);
         }
     }
 }
@@ -156,7 +186,7 @@ void TrainVisuals::AddTrain(const std::vector<SplineRail>& rails, TrainState& st
     auto addCar = [&](const std::vector<ToyTrain::Part>& parts, const Matrix4x4& frame, float stretch){
         for ( const ToyTrain::Part& part : parts ) {
             Vector3 scale = ToyTrain::ModelScale(part);
-            const bool wheel = std::string(part.shape) == "ball" && part.offset.y < 0.6f; // 車輪は伸ばさない
+            const bool wheel = std::string(part.shape) == "ball" && part.offset.y < kWheelMaxY; // 車輪は伸ばさない
             if ( !wheel ) { scale.z *= stretch; }
             const Vector3 offset { part.offset.x, part.offset.y - kRoofTop, part.offset.z * stretch };
             Push(ToyTrain::FeltModel(part.shape, part.color),
@@ -221,17 +251,17 @@ void TrainVisuals::AddBoard(const std::vector<SplineRail>& rails, BoardState& st
         AddBoardPlanks(Place({ 1.0f, 1.0f, 1.0f }, { 0.0f, yaw, 0.0f }, pose.hinge), pose.length, countAll ? pose.length : pose.rolled);
         // 巻いたマット：転がった距離だけ回る（広がりきったら消える。数える時は出しておく）
         if ( countAll || open < 1.0f ) {
-            const float spin = pose.rolled / 0.33f;
+            const float spin = pose.rolled / kRollMatRadius;
             Push(kRollModel, Place({ 1.0f, pose.radius, pose.radius }, { spin, yaw, 0.0f }, pose.center), false);
         }
         if ( events && state.lastOpen <= 0.0f && open > 0.0f ) { // 卵が当たった：ぽん
-            AudioManager::GetInstance()->PlayWave(kRollSe, false, 0.6f);
-            if ( smokeReady_ ) { smoke_.PuffRing(pose.center, 6, 1.0f, 0.4f, PaperFx::PuffColor::White); }
+            AudioManager::GetInstance()->PlayWave(kRollSe, false, kSeVolume);
+            if ( smokeReady_ ) { smoke_.PuffRing(pose.center, kPuffRingCount, 1.0f, kRollHitPuffSize, PaperFx::PuffColor::White); }
         }
         if ( events && state.lastOpen < 1.0f && open >= 1.0f ) { // 広がりきった：ぱたん
-            AudioManager::GetInstance()->PlayWave(kBoardSe, false, 0.6f);
+            AudioManager::GetInstance()->PlayWave(kBoardSe, false, kSeVolume);
             const Vector3 tip { pose.hinge.x + pose.along.x * pose.length, pose.hinge.y, pose.hinge.z + pose.along.z * pose.length };
-            if ( smokeReady_ ) { smoke_.PuffRing(tip, 6, 0.9f, 0.35f, PaperFx::PuffColor::Kraft); }
+            if ( smokeReady_ ) { smoke_.PuffRing(tip, kPuffRingCount, kBoardPuffSpeed, kBoardPuffSize, PaperFx::PuffColor::Kraft); }
         }
         state.lastOpen = open;
         return;
@@ -241,33 +271,33 @@ void TrainVisuals::AddBoard(const std::vector<SplineRail>& rails, BoardState& st
     const Vector3 tip = rail.Board().boardHingeFront ? rail.Nodes().back() : rail.Nodes().front();
     const Vector3 along { tip.x - hinge.x, 0.0f, tip.z - hinge.z };
     const float length = std::sqrt(along.x * along.x + along.z * along.z);
-    if ( length < 0.05f ) { return; }
+    if ( length < kMinBoardLength ) { return; }
     const float lift = ( Math::kPi * 0.5f ) * ( 1.0f - Easing::EaseOutBounce(open) ); // 0＝倒れている / π/2＝起き上がっている
     const Matrix4x4 frame = Place({ 1.0f, 1.0f, 1.0f }, { -lift, YawOf(along), 0.0f }, hinge);
     AddBoardPlanks(frame, length, length);
-    Push(ToyTrain::FeltModel("tube", kBoardHinge), MatrixMath::Multiply(Place({ 0.16f, kBoardWidth - 0.1f, 0.16f }, { 0.0f, 0.0f, Math::kPi * 0.5f }, { 0.0f, -0.08f, 0.0f }), frame), false); // ちょうつがい
+    Push(ToyTrain::FeltModel("tube", kBoardHinge), MatrixMath::Multiply(Place({ kHingeThick, kBoardWidth - kHingeShorter, kHingeThick }, { 0.0f, 0.0f, Math::kPi * 0.5f }, { 0.0f, -kHingeDrop, 0.0f }), frame), false); // ちょうつがい
 
     // 倒れて地面に着いた瞬間：ぱたん・土ぼこり
     if ( events && state.lastOpen < kBoardLand && open >= kBoardLand ) {
-        AudioManager::GetInstance()->PlayWave(kBoardSe, false, 0.6f);
-        if ( smokeReady_ ) { smoke_.PuffRing({ tip.x, tip.y, tip.z }, 6, 0.9f, 0.35f, PaperFx::PuffColor::Kraft); }
+        AudioManager::GetInstance()->PlayWave(kBoardSe, false, kSeVolume);
+        if ( smokeReady_ ) { smoke_.PuffRing({ tip.x, tip.y, tip.z }, kPuffRingCount, kBoardPuffSpeed, kBoardPuffSize, PaperFx::PuffColor::Kraft); }
     }
     state.lastOpen = open;
 
     // 開いている間：板の先の上に、黄色い矢印（下向き）が弾む（その列車・板に乗っている間は出さない）
     const bool riding = playerRail == state.rail || playerRail == rail.Board().boardTrain;
-    if ( !countAll && ( open < 0.99f || riding ) ) { state.time = 0.0f; return; }
+    if ( !countAll && ( open < kBoardFullyOpen || riding ) ) { state.time = 0.0f; return; }
     state.time += deltaTime;
-    const float bob = 0.12f * std::abs(std::sin(state.time * 4.0f));
-    const Vector3 at { hinge.x + along.x * 0.7f, hinge.y + 1.9f + bob, hinge.z + along.z * 0.7f };
+    const float bob = kArrowBobAmp * std::abs(std::sin(state.time * kArrowBobSpeed));
+    const Vector3 at { hinge.x + along.x * kArrowAlong, hinge.y + kArrowHeight + bob, hinge.z + along.z * kArrowAlong };
     const Vector3 eye = camera ? camera->GetWorldPosition() : Vector3 { at.x, at.y, at.z - 1.0f };
     const Matrix4x4 arrow = Place({ 1.0f, 1.0f, 1.0f }, { 0.0f, YawOf({ eye.x - at.x, 0.0f, eye.z - at.z }), 0.0f }, at);
     auto arrowPart = [&](const Vector3& size, const Vector3& offset, float roll){
         Push(ToyTrain::FeltModel("box", kArrowColor), MatrixMath::Multiply(Place(size, { 0.0f, 0.0f, roll }, offset), arrow), false);
     };
-    arrowPart({ 0.16f, 0.42f, 0.16f }, { 0.0f, 0.42f, 0.0f }, 0.0f);                    // 軸
-    arrowPart({ 0.15f, 0.42f, 0.15f }, { -0.13f, 0.14f, 0.0f }, Math::kPi * 0.25f);     // 先（V の左）
-    arrowPart({ 0.15f, 0.42f, 0.15f }, { 0.13f, 0.14f, 0.0f }, -Math::kPi * 0.25f);     // 先（V の右）
+    arrowPart(kArrowShaftSize, kArrowShaftOffset, 0.0f);                    // 軸
+    arrowPart(kArrowHeadSize, kArrowHeadLeft, kArrowHeadTilt);     // 先（V の左）
+    arrowPart(kArrowHeadSize, kArrowHeadRight, -kArrowHeadTilt);     // 先（V の右）
 }
 
 void TrainVisuals::Update(const std::vector<SplineRail>& rails, const Camera* camera, float deltaTime, int playerRail){
@@ -285,8 +315,8 @@ void TrainVisuals::Update(const std::vector<SplineRail>& rails, const Camera* ca
         if ( running != state.wasRunning && deltaTime > 0.0f && smokeReady_ ) {
             const SplineRail& car = rails[state.rail];
             Vector3 feet = car.GetPositionByDistance(car.GetLength() * 0.5f);
-            feet.y -= kRoofTop - 0.2f; // 足場（屋根の上）ではなく、車輪の高さに出す（乗っている恐竜を隠さない）
-            smoke_.PuffRing(feet, 6, 1.0f, 0.35f, running ? PaperFx::PuffColor::White : PaperFx::PuffColor::Kraft);
+            feet.y -= kRoofTop - kTrainPuffLift; // 足場（屋根の上）ではなく、車輪の高さに出す（乗っている恐竜を隠さない）
+            smoke_.PuffRing(feet, kPuffRingCount, 1.0f, kTrainPuffSize, running ? PaperFx::PuffColor::White : PaperFx::PuffColor::Kraft);
         }
         state.wasRunning = running;
         // 煙突から綿のけむり（走っている間はぽこぽこ、止まっている間はゆっくり）

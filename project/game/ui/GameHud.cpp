@@ -21,6 +21,24 @@ namespace {
 	constexpr float kBellyY = 104.0f, kBellySize = 16.0f;
 	constexpr float kCoinX = 70.0f, kCoinY = 144.0f, kCoinSize = 44.0f;
 	constexpr float kCountH = 50.0f, kCoinCountH = 44.0f;
+	constexpr float kBoardRightPad   = 150.0f; // 卵の列の右に足す札の幅
+	constexpr float kBoardHWithCoins = 182.0f; // コインを出す時の札の高さ
+	constexpr float kBoardHEggsOnly  = 128.0f; // 卵だけの時の札の高さ
+	constexpr float kRowStep         = 56.0f;  // 花の行 1 つ分の高さ
+	constexpr float kBoardMargin     = 14.0f;  // 札を中身より外へ広げる量（片側）
+	constexpr float kBoardMarginBoth = 28.0f;  // 札を中身より外へ広げる量（両側の合計）
+	constexpr float kEggCountGap     = 34.0f;  // 最後の卵から「×N」までのずらし
+	constexpr float kCountOffset     = 0.7f;   // アイコンから数字までのずらし（アイコンの大きさに対する割合）
+	constexpr float kFlowerIconScale = 1.1f;   // かくれ花のアイコンの大きさ（コインに対する倍率）
+	constexpr float kComboFlowerIconScale = 1.15f; // コンボ花のアイコンの大きさ（コインに対する倍率）
+	constexpr float kComboFlowerPop  = 0.6f;   // コンボ花を見つけた時に大きくなる割合
+	constexpr float kComboPop        = 0.35f;  // コンボを当てた時に大きくなる割合
+	constexpr float kComboLabelShift = 70.0f;  // 「コンボ」の札を真ん中から左へずらす量
+	constexpr float kComboY          = 130.0f; // コンボの札と数字の高さ
+	constexpr float kComboLabelW     = 364.0f; // 「コンボ」の札の幅
+	constexpr float kComboLabelH     = 105.0f; // 「コンボ」の札の高さ
+	constexpr float kComboNumberShift = 130.0f; // 「×n」を真ん中から右へずらす量
+	constexpr float kComboNumberH    = 84.0f;  // 「×n」の高さ
 
 	std::unique_ptr<Sprite> Make(const char* path){
 		return Sprite::Create(TextureManager::GetInstance()->Load(path).srvIndex, { 0.0f, 0.0f });
@@ -101,9 +119,9 @@ void GameHud::Draw(ID3D12GraphicsCommandList* /*commandList*/){
 	const bool showFlowers = flowerTotal_ > 0; // かくれ花が隠れている木があるステージだけ
 	const bool showComboFlowers = comboFlowerTotal_ > 0; // コンボの的があるステージだけ
 	// 段ボールの札（中身に合わせて伸ばす）
-	const float boardW = kEggX + kEggStep * ( EggSystem::kMaxEggs - 1 ) + 150.0f;
-	const float boardH = ( showCoins ? 182.0f : 128.0f ) + ( showFlowers ? 56.0f : 0.0f ) + ( showComboFlowers ? 56.0f : 0.0f );
-	DrawBoard(kLeft - 14.0f, kTop - 14.0f, boardW + 28.0f, boardH + 28.0f);
+	const float boardW = kEggX + kEggStep * ( EggSystem::kMaxEggs - 1 ) + kBoardRightPad;
+	const float boardH = ( showCoins ? kBoardHWithCoins : kBoardHEggsOnly ) + ( showFlowers ? kRowStep : 0.0f ) + ( showComboFlowers ? kRowStep : 0.0f );
+	DrawBoard(kLeft - kBoardMargin, kTop - kBoardMargin, boardW + kBoardMarginBoth, boardH + kBoardMarginBoth);
 
 	// 卵：持っている分は卵の切り絵、空きは点線の卵。その下に、お腹にためた分のオレンジの丸
 	for ( int i = 0; i < EggSystem::kMaxEggs; ++i ) {
@@ -112,7 +130,7 @@ void GameHud::Draw(ID3D12GraphicsCommandList* /*commandList*/){
 		if ( i < belly_count_ ) { Place(belly_[i].get(), x, kBellyY, kBellySize, kBellySize); }
 	}
 	// 「×N」（お腹にためた分があれば「+n」）
-	const float countX = kEggX + kEggStep * ( EggSystem::kMaxEggs - 1 ) + 34.0f;
+	const float countX = kEggX + kEggStep * ( EggSystem::kMaxEggs - 1 ) + kEggCountGap;
 	std::string count = "x" + std::to_string(held_);
 	if ( belly_count_ > 0 ) { count += "+" + std::to_string(belly_count_); }
 	DrawNumber(count, countX, kEggY, kCountH);
@@ -121,28 +139,28 @@ void GameHud::Draw(ID3D12GraphicsCommandList* /*commandList*/){
 	if ( showCoins ) {
 		Place(coin_.get(), kCoinX, kCoinY, kCoinSize, kCoinSize);
 		// たまった数だけ（コンボや？ブロックでも増えるので「置いてある数」とは比べない）
-		DrawNumber(std::to_string(coins_), kCoinX + kCoinSize * 0.7f, kCoinY, kCoinCountH);
+		DrawNumber(std::to_string(coins_), kCoinX + kCoinSize * kCountOffset, kCoinY, kCoinCountH);
 	}
 	// かくれ花「n/全体」（見つけた瞬間はぽんと大きく）
 	if ( showFlowers ) {
-		const float y = ( showCoins ? kCoinY + 56.0f : kCoinY );
-		const float size = kCoinSize * 1.1f * ( 1.0f + 0.5f * flowerPop_ );
+		const float y = ( showCoins ? kCoinY + kRowStep : kCoinY );
+		const float size = kCoinSize * kFlowerIconScale * ( 1.0f + 0.5f * flowerPop_ );
 		Place(flower_.get(), kCoinX, y, size, size); // コインと同じく、アイコンの真ん中が kCoinX（前は右下へずれて数字に重なっていた）
-		DrawNumber(std::to_string(flowers_) + "/" + std::to_string(flowerTotal_), kCoinX + kCoinSize * 0.7f, y, kCoinCountH);
+		DrawNumber(std::to_string(flowers_) + "/" + std::to_string(flowerTotal_), kCoinX + kCoinSize * kCountOffset, y, kCoinCountH);
 	}
 	// コンボ花「見つけた数/全体」（コンボの的から ×8 を出すと増える。見つけた瞬間はぽんと大きく）
 	if ( showComboFlowers ) {
-		const float y = ( showCoins ? kCoinY + 56.0f : kCoinY ) + ( showFlowers ? 56.0f : 0.0f );
-		const float size = kCoinSize * 1.15f * ( 1.0f + 0.6f * comboFlowerPop_ );
+		const float y = ( showCoins ? kCoinY + kRowStep : kCoinY ) + ( showFlowers ? kRowStep : 0.0f );
+		const float size = kCoinSize * kComboFlowerIconScale * ( 1.0f + kComboFlowerPop * comboFlowerPop_ );
 		Place(comboFlower_.get(), kCoinX, y, size, size);
-		DrawNumber(std::to_string(comboFlowers_) + "/" + std::to_string(comboFlowerTotal_), kCoinX + kCoinSize * 0.7f, y, kCoinCountH);
+		DrawNumber(std::to_string(comboFlowers_) + "/" + std::to_string(comboFlowerTotal_), kCoinX + kCoinSize * kCountOffset, y, kCoinCountH);
 	}
 	// コンボ：画面の上の真ん中に「コンボ」の札と「×n」。当てた瞬間にぽんと大きく
 	if ( combo_ > 0 && comboAlpha_ > 0.0f ) {
 		const float centerX = ( UiScale::kBaseWidth * 0.5f ) * ( float ) WindowProc::GetInstance()->GetClientWidth() / ( UiScale::kBaseWidth * scale_ );
 		// 消える時は薄くせずに縮む（α で薄くすると、画面の α まで書き換わって黒っぽく抜ける）
-		const float pop = ( 1.0f + 0.35f * comboPop_ ) * comboAlpha_;
-		Place(comboLabel_.get(), centerX - 70.0f, 130.0f, 364.0f * pop, 105.0f * pop);
-		DrawNumber("x" + std::to_string(combo_), centerX + 130.0f, 130.0f, 84.0f * pop);
+		const float pop = ( 1.0f + kComboPop * comboPop_ ) * comboAlpha_;
+		Place(comboLabel_.get(), centerX - kComboLabelShift, kComboY, kComboLabelW * pop, kComboLabelH * pop);
+		DrawNumber("x" + std::to_string(combo_), centerX + kComboNumberShift, kComboY, kComboNumberH * pop);
 	}
 }

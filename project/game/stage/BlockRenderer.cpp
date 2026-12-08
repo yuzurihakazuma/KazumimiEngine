@@ -26,8 +26,18 @@ namespace {
         "craftPedestal", // 8: 台座ブロック（2×2m×高さ1m。段ボール層側面）
     };
     const char* kFlowerModelNames[2] = { "flowerOrange", "flowerWhite" };
+    constexpr uint32_t kFlowerSkipMask = 3u;     // ハッシュのこの bit が全部 0 なら咲かせない（1/4）
+    constexpr uint32_t kFlowerYawSteps = 628u;   // 花の向きの段の数（0.01rad ずつで 2π）
+    constexpr float    kFlowerYawStep  = 0.01f;  // 花の向きの 1 段(rad)
+    constexpr uint32_t kFlowerKindShift = 4u;    // 花の種類に使うハッシュの bit の位置
+    constexpr float    kSpringBulge    = 0.25f;  // ばねが縮んだ分だけ横へふくらむ割合
+    constexpr float    kSpringSquash   = 0.45f;  // 跳ねた時にばねが縮む割合
+    constexpr float    kSpringDamping  = 6.0f;   // ばねのゆれが収まる速さ(1/秒)
+    constexpr float    kSpringPeriod   = 0.32f;  // ばねのゆれの周期(秒)
+    constexpr float    kSpringTime     = 0.8f;   // 跳ねたばねを動かす時間(秒)
 
     // セル座標から決まる擬似乱数（花の有無・向きに使う。毎回同じ結果＝チラつかない）
+    //   （混ぜる素数・ずらす量は決まった値）
     uint32_t CellHash(int rail, int cell, int level, int side){
         uint32_t h = ( uint32_t ) ( rail * 73856093 ) ^ ( uint32_t ) ( cell * 19349663 )
                    ^ ( uint32_t ) ( level * 83492791 ) ^ ( uint32_t ) ( ( side + 8 ) * 2971215073u );
@@ -71,14 +81,14 @@ void BlockRenderer::PlaceFlowers(const std::vector<PlacedBlock>& blocks, const B
         if ( grid.Has(block.rail, cell, block.level + 1, block.side) ) continue;     // 自分の上が塞がり
         if ( grid.Has(block.rail, cell + 1, block.level + 1, block.side) ) continue; // 隣の上が塞がり
         uint32_t hash = CellHash(block.rail, cell, block.level, ( int ) std::lround(block.side));
-        if ( ( hash & 3 ) == 0 ) continue; // 1/4は咲かせない（並びすぎ防止のゆらぎ）
+        if ( ( hash & kFlowerSkipMask ) == 0 ) continue; // 1/4は咲かせない（並びすぎ防止のゆらぎ）
         FlowerSpot flower;
         flower.rail = block.rail;
         flower.dist = block.dist + 0.5f; // 継ぎ目（セルの中間）
         flower.side = block.side;
         flower.topY = ( float ) block.level * BlockShape::kSize + BlockShape::kSize;
-        flower.yawOffset = ( ( float ) ( hash % 628 ) ) * 0.01f; // 0〜2π
-        flower.kind = ( hash >> 4 ) & 1;
+        flower.yawOffset = ( ( float ) ( hash % kFlowerYawSteps ) ) * kFlowerYawStep; // 0〜2π
+        flower.kind = ( hash >> kFlowerKindShift ) & 1;
         flowers_.push_back(flower);
     }
 }
@@ -121,7 +131,7 @@ void BlockRenderer::UpdateLook(LookGroup& look, const std::vector<PlacedBlock>& 
             if ( block.type == BlockShape::kTypeSpring && springTimers_.count(idx) ) {
                 // 跳ねたばね：縦に縮めて戻す（縮んだ分だけ少し横へふくらむ）
                 const float squash = SpringSquash(springTimers_[idx]);
-                const float bulge = 1.0f + ( 1.0f - squash ) * 0.25f;
+                const float bulge = 1.0f + ( 1.0f - squash ) * kSpringBulge;
                 obj->SetScale({ bulge, squash, bulge });
             } else {
                 // 道幅いっぱいの種類（斜面・台座。モデルの幅 2m）は、道の幅に合わせて横だけ縮める（道からはみ出さない）
@@ -167,14 +177,14 @@ void BlockRenderer::BounceSpring(int blockIndex){ springTimers_[blockIndex] = 0.
 // ばねの縦の大きさ（跳ねてからの秒 t）。ぎゅっと縮んで、伸びすぎて、ゆれながら戻る
 float BlockRenderer::SpringSquash(float t){
     const float kPi = Math::kPi;
-    return 1.0f - 0.45f * std::exp(-6.0f * t) * std::cos(2.0f * kPi * t / 0.32f);
+    return 1.0f - kSpringSquash * std::exp(-kSpringDamping * t) * std::cos(2.0f * kPi * t / kSpringPeriod);
 }
 
 void BlockRenderer::Update(const std::vector<PlacedBlock>& blocks, const std::vector<SplineRail>& rails){
     const float dt = Time::GetInstance()->GetDeltaTime();
     for ( auto it = springTimers_.begin(); it != springTimers_.end(); ) {
         it->second += dt;
-        if ( it->second > 0.8f || it->first >= ( int ) blocks.size() ) { it = springTimers_.erase(it); } else { ++it; }
+        if ( it->second > kSpringTime || it->first >= ( int ) blocks.size() ) { it = springTimers_.erase(it); } else { ++it; }
     }
     for ( auto& look : typeLooks_ )   { UpdateLook(look, blocks, rails); }
     UpdateLook(usedHatenaLook_, blocks, rails);

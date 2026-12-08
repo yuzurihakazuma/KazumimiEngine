@@ -21,6 +21,20 @@ namespace {
     constexpr float kTargetScale   = TitleLayout::kScale; // 的の大きさ（ジオラマ全体の倍率に合わせる）
     constexpr float kSelectedScale = 1.16f;  // 選んでいる的の大きさ
     constexpr float kDimColor      = 0.72f;  // 選んでいない的の明るさ
+    constexpr float kShownTime     = 10.0f;  // すぐ出す時の、出てからの時間(秒。出る動きが終わった後)
+    constexpr float kFocusRate     = 12.0f;  // 選ばれ具合が追いつく速さ(1/秒)
+    constexpr float kPulseAmount   = 0.04f;  // 選んでいる的が弾む大きさ(割合)
+    constexpr float kPulseSpeed    = 5.0f;   // 選んでいる的が弾む速さ(ラジアン/秒)
+    constexpr float kIdleSwayAngle = 0.022f; // 的がいつもゆらゆらする角度(rad)
+    constexpr float kIdleSwaySpeed = 1.4f;   // 的がゆらゆらする速さ(ラジアン/秒)
+    constexpr float kIdleSwayOffset = 1.9f;  // 的ごとのゆらゆらの位相のずれ(rad)
+    constexpr float kHitTiltAngle  = 0.45f;  // ベロが当たって奥へ倒れる角度(rad)
+    constexpr float kHitDecay      = 4.5f;   // ベロが当たった揺れが収まる速さ
+    constexpr float kHitShakeSpeed = 16.0f;  // ベロが当たった揺れの速さ(ラジアン/秒)
+    constexpr float kHitDuration   = 1.5f;   // ベロが当たった揺れを続ける時間(秒)
+    constexpr float kRefuseAngle   = 0.14f;  // 断る時に横に震える角度(rad)
+    constexpr float kRefuseDecay   = 6.0f;   // 断る震えが収まる速さ
+    constexpr float kRefuseSpeed   = 40.0f;  // 断る震えの速さ(ラジアン/秒)
 }
 
 TitleMenu::TitleMenu() = default;
@@ -61,7 +75,7 @@ void TitleMenu::Show(){
 
 void TitleMenu::ShowImmediately(){
     shown_ = true;
-    time_ = 10.0f;
+    time_ = kShownTime;
     for ( Target& target : targets_ ) { target.appearTime = kAppearTime; }
 }
 
@@ -119,25 +133,25 @@ void TitleMenu::Update(float deltaTime){
 
         // 選ばれ具合をなめらかに追従させる
         const float wanted = ( i == selected_ && IsReady() ) ? 1.0f : 0.0f;
-        target.focus += ( wanted - target.focus ) * ( std::min )( deltaTime * 12.0f, 1.0f );
+        target.focus += ( wanted - target.focus ) * ( std::min )( deltaTime * kFocusRate, 1.0f );
 
         // 選んでいる的：大きくなって、ゆっくり弾む
-        const float pulse = 1.0f + 0.04f * std::sin(time_ * 5.0f);
+        const float pulse = 1.0f + kPulseAmount * std::sin(time_ * kPulseSpeed);
         const float size = kTargetScale * appear * Math::Lerp(1.0f, kSelectedScale * pulse, target.focus);
 
         Vector3 rotation { 0.0f, kFacingYaw, 0.0f };
         // 地面に刺した棒の先なので、いつもほんの少しゆらゆらしている（的ごとにずらす）
-        rotation.z = 0.022f * appear * std::sin(time_ * 1.4f + ( float ) i * 1.9f);
+        rotation.z = kIdleSwayAngle * appear * std::sin(time_ * kIdleSwaySpeed + ( float ) i * kIdleSwayOffset);
         // ベロが当たった：奥へ倒れかけて、揺れながら戻る
         if ( target.hitTime >= 0.0f ) {
             target.hitTime += deltaTime;
-            rotation.x = -0.45f * std::exp(-4.5f * target.hitTime) * std::sin(target.hitTime * 16.0f);
-            if ( target.hitTime > 1.5f ) { target.hitTime = -1.0f; }
+            rotation.x = -kHitTiltAngle * std::exp(-kHitDecay * target.hitTime) * std::sin(target.hitTime * kHitShakeSpeed);
+            if ( target.hitTime > kHitDuration ) { target.hitTime = -1.0f; }
         }
         // 断る：横に小刻みに震える
         if ( target.refuseTime >= 0.0f ) {
             target.refuseTime += deltaTime;
-            rotation.z += 0.14f * std::exp(-6.0f * target.refuseTime) * std::sin(target.refuseTime * 40.0f);
+            rotation.z += kRefuseAngle * std::exp(-kRefuseDecay * target.refuseTime) * std::sin(target.refuseTime * kRefuseSpeed);
             if ( target.refuseTime > 1.0f ) { target.refuseTime = -1.0f; }
         }
 

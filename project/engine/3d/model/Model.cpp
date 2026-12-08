@@ -28,6 +28,63 @@ namespace KazumimiEngine {
 
 using namespace MatrixMath;
 
+namespace {
+	constexpr uint32_t kCubeFaceCount = 6;      // 立方体の面の数
+	constexpr int kQuadVertexCount = 4;         // 四角形 1 枚の頂点の数
+	constexpr float kTiledUvMin = -0.01f;       // これより小さい UV があれば繰り返し貼り
+	constexpr float kTiledUvMax = 1.01f;        // これより大きい UV があれば繰り返し貼り
+	constexpr uint32_t kTriangleIndexCount = 3; // 三角形 1 枚の頂点の数
+	constexpr float kDefaultShininess = 32.0f;  // マテリアルの光沢の既定値
+	constexpr uint32_t kMinDynamicCapacity = 3u; // 動的メッシュのバッファの最小容量（三角形 1 枚）
+	constexpr int kQuadIndexCount = 6;          // 四角形 1 枚（三角形 2 枚）のインデックスの数
+
+	// 円周を分けた 1 区間ぶんの、両端の角度の sin/cos と横方向の UV（輪・円柱で使う）
+	struct RoundSegment {
+		float sin;
+		float cos;
+		float sinNext;
+		float cosNext;
+		float u;     // U成分 (横方向のUV) は円周に沿って 0.0 ～ 1.0 へ変化
+		float uNext;
+	};
+
+	// index 番目の区間の sin/cos と UV を求める
+	RoundSegment MakeRoundSegment(int index, int subdivision, float radianPerDivide){
+		RoundSegment segment;
+		segment.sin = std::sin(index * radianPerDivide);
+		segment.cos = std::cos(index * radianPerDivide);
+		segment.sinNext = std::sin(( index + 1 ) * radianPerDivide);
+		segment.cosNext = std::cos(( index + 1 ) * radianPerDivide);
+		segment.u = float(index) / float(subdivision);
+		segment.uNext = float(index + 1) / float(subdivision);
+		return segment;
+	}
+
+	// 四角形 1 枚の頂点を足し、order の順（四角形の中の番号）で三角形 2 枚ぶんのインデックスを足す
+	void AppendQuad(Model::ModelData& modelData, const Model::VertexData (&quad)[kQuadVertexCount],
+	                const uint32_t (&order)[kQuadIndexCount]){
+		// 頂点をバッファに追加し、基準となるインデックス番号を記憶
+		uint32_t baseIndex = static_cast< uint32_t >( modelData.vertices.size() );
+		for ( int i = 0; i < kQuadVertexCount; ++i ) {
+			modelData.vertices.push_back(quad[i]);
+		}
+		for ( int i = 0; i < kQuadIndexCount; ++i ) {
+			modelData.indices.push_back(baseIndex + order[i]);
+		}
+	}
+
+	// マテリアルの定数バッファに既定値を書く
+	void WriteDefaultMaterial(Model::Material* material){
+		material->color = Vector4(1.0f, 1.0f, 1.0f, 1.0f);
+		material->enableLighting = true;
+		material->matte = 0.0f;
+		material->uvTransform = MakeIdentity4x4();
+		material->shininess = kDefaultShininess;
+		material->emissive = 0.0f;
+		material->environmentCoefficient = 0.0f;
+	}
+}
+
 void Model::Initialize(ModelCommon* modelCommon, const std::string& directoryPath, const std::string& filename, bool keepOrigin){
 
 	// 1. ModelCommonのポインタを記録
@@ -190,8 +247,8 @@ void Model::InitializeCube(ModelCommon* modelCommon, float size){
 	};
 
 	// 2. インデックスデータ
-	for ( uint32_t i = 0; i < 6; ++i ) {
-		uint32_t base = i * 4;
+	for ( uint32_t i = 0; i < kCubeFaceCount; ++i ) {
+		uint32_t base = i * kQuadVertexCount;
 		modelData_.indices.push_back(base + 0);
 		modelData_.indices.push_back(base + 1);
 		modelData_.indices.push_back(base + 2);
@@ -226,16 +283,11 @@ void Model::InitializeRing(ModelCommon* modelCommon, int subdivision, float oute
 	const float radianPerDivide = 2.0f * std::numbers::pi_v<float> / float(subdivision);
 
 	for ( int index = 0; index < subdivision; ++index ) {
-		float sin = std::sin(index * radianPerDivide);
-		float cos = std::cos(index * radianPerDivide);
-		float sinNext = std::sin(( index + 1 ) * radianPerDivide);
-		float cosNext = std::cos(( index + 1 ) * radianPerDivide);
+		const RoundSegment s = MakeRoundSegment(index, subdivision, radianPerDivide);
+		const float sin = s.sin, cos = s.cos, sinNext = s.sinNext, cosNext = s.cosNext;
+		const float u = s.u, uNext = s.uNext;
 
-		// U成分 (横方向のUV) は円周に沿って 0.0 ～ 1.0 へ変化
-		float u = float(index) / float(subdivision);
-		float uNext = float(index + 1) / float(subdivision);
-
-		VertexData v[4];
+		VertexData v[kQuadVertexCount];
 
 		// ① 外側・現在の角度
 		v[0].position = { -sin * outerRadius, cos * outerRadius, 0.0f, 1.0f };
@@ -257,21 +309,9 @@ void Model::InitializeRing(ModelCommon* modelCommon, int subdivision, float oute
 		v[3].texcoord = { uNext, 1.0f };
 		v[3].normal = { 0.0f, 0.0f, -1.0f };
 
-		// 頂点をバッファに追加し、基準となるインデックス番号を記憶
-		uint32_t baseIndex = static_cast< uint32_t >( modelData_.vertices.size() );
-		for ( int i = 0; i < 4; ++i ) {
-			modelData_.vertices.push_back(v[i]);
-		}
-
 		// インデックスデータを追加 (時計回りで三角形を2つ作る)
-		// 1つ目の三角形: ① -> ② -> ③
-		modelData_.indices.push_back(baseIndex + 0);
-		modelData_.indices.push_back(baseIndex + 1);
-		modelData_.indices.push_back(baseIndex + 2);
-		// 2つ目の三角形: ③ -> ② -> ④
-		modelData_.indices.push_back(baseIndex + 2);
-		modelData_.indices.push_back(baseIndex + 1);
-		modelData_.indices.push_back(baseIndex + 3);
+		// 1つ目の三角形: ① -> ② -> ③、2つ目の三角形: ③ -> ② -> ④
+		AppendQuad(modelData_, v, { 0, 1, 2, 2, 1, 3 });
 	}
 
 	// デフォルトのテクスチャ（適当なもの）を指定してバッファ作成
@@ -288,15 +328,11 @@ void Model::InitializeCylinder(ModelCommon* modelCommon, int subdivision, float 
 
 	// 頂点とインデックスの生成
 	for ( int index = 0; index < subdivision; ++index ) {
-		float sin = std::sin(index * radianPerDivide);
-		float cos = std::cos(index * radianPerDivide);
-		float sinNext = std::sin(( index + 1 ) * radianPerDivide);
-		float cosNext = std::cos(( index + 1 ) * radianPerDivide);
+		const RoundSegment s = MakeRoundSegment(index, subdivision, radianPerDivide);
+		const float sin = s.sin, cos = s.cos, sinNext = s.sinNext, cosNext = s.cosNext;
+		const float u = s.u, uNext = s.uNext;
 
-		float u = float(index) / float(subdivision);
-		float uNext = float(index + 1) / float(subdivision);
-
-		VertexData v[4];
+		VertexData v[kQuadVertexCount];
 
 		// ① 下面・現在の角度
 		v[0].position = { sin * radius, -halfHeight, cos * radius, 1.0f };
@@ -318,20 +354,9 @@ void Model::InitializeCylinder(ModelCommon* modelCommon, int subdivision, float 
 		v[3].texcoord = { uNext, 0.0f };
 		v[3].normal = { sinNext, 0.0f, cosNext };
 
-		uint32_t baseIndex = static_cast< uint32_t >( modelData_.vertices.size() );
-		for ( int i = 0; i < 4; ++i ) {
-			modelData_.vertices.push_back(v[i]);
-		}
-
 		// 側面を構成する2つの三角形（時計回り）
-		// 三角形1: ① -> ③ -> ②
-		modelData_.indices.push_back(baseIndex + 0);
-		modelData_.indices.push_back(baseIndex + 2);
-		modelData_.indices.push_back(baseIndex + 1);
-		// 三角形2: ② -> ③ -> ④
-		modelData_.indices.push_back(baseIndex + 1);
-		modelData_.indices.push_back(baseIndex + 2);
-		modelData_.indices.push_back(baseIndex + 3);
+		// 三角形1: ① -> ③ -> ②、三角形2: ② -> ③ -> ④
+		AppendQuad(modelData_, v, { 0, 2, 1, 1, 2, 3 });
 	}
 
 	modelData_.material.textureFilePath = "resources/uvChecker.png";
@@ -574,7 +599,7 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 					float    weight = bone->mWeights[wi].mWeight;
 
 					// 空きスロット（weight==0）を探して追加（最大4つ）
-					for (int slot = 0; slot < 4; ++slot) {
+					for (int slot = 0; slot < kMaxBoneInfluence; ++slot) {
 						if (influences[vid].weights[slot] == 0.0f) {
 							influences[vid].weights[slot] = weight;
 							influences[vid].jointIndices[slot] = static_cast<int32_t>(globalBoneIndex);
@@ -599,7 +624,7 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 			vertex.normal = { normal.x, normal.y, normal.z };
 			vertex.texcoord = { texcoord.x, texcoord.y };
 			// 縦方向に 0〜1 をはみ出す UV があれば、繰り返し貼り（タイル貼り）のモデルとして描く
-			if (texcoord.y < -0.01f || texcoord.y > 1.01f) { modelData.tiledUV = true; }
+			if (texcoord.y < kTiledUvMin || texcoord.y > kTiledUvMax) { modelData.tiledUV = true; }
 			vertex.influence = influences[vertexIndex];
 
 			// もしボーン影響が全くない頂点なら、ルート（またはインデックス0）に100%影響とする
@@ -630,7 +655,7 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 		// 3. Face(面)の解析
 		for (uint32_t faceIndex = 0; faceIndex < mesh->mNumFaces; ++faceIndex) {
 			aiFace& face = mesh->mFaces[faceIndex];
-			assert(face.mNumIndices == 3); // オプションで三角形化しているので必ず3になるはず
+			assert(face.mNumIndices == kTriangleIndexCount); // オプションで三角形化しているので必ず3になるはず
 
 			// インデックスデータを追加
 			for (uint32_t element = 0; element < face.mNumIndices; ++element) {
@@ -765,13 +790,7 @@ void Model::CreateBuffers(){
 	materialResource_->Map(0, nullptr, reinterpret_cast< void** >( &materialData_ ));
 
 	// デフォルト値
-	materialData_->color = Vector4(1.0f, 1.0f, 1.0f, 1.0f);
-	materialData_->enableLighting = true;
-	materialData_->matte = 0.0f;
-	materialData_->uvTransform = MakeIdentity4x4();
-	materialData_->shininess = 32.0f;
-	materialData_->emissive = 0.0f;
-	materialData_->environmentCoefficient = 0.0f;
+	WriteDefaultMaterial(materialData_);
 
 	// 静的モデルの描画数はここで確定（Draw は drawIndexCount_ を参照する）
 	drawIndexCount_ = static_cast< uint32_t >( modelData_.indices.size() );
@@ -797,8 +816,8 @@ void Model::InitializeDynamic(ModelCommon* modelCommon, uint32_t vertexCapacity,
 	textureHandle_ = dxCommon->GetSrvManager()->GetGPUDescriptorHandle(modelData_.material.textureIndex);
 
 	// 頂点/インデックスは容量ぶんを確保して Map しっぱなしにする
-	vertexCapacity_ = ( std::max )( vertexCapacity, 3u );
-	indexCapacity_  = ( std::max )( indexCapacity, 3u );
+	vertexCapacity_ = ( std::max )( vertexCapacity, kMinDynamicCapacity );
+	indexCapacity_  = ( std::max )( indexCapacity, kMinDynamicCapacity );
 
 	vertexResource_ = resourceFactory->CreateBufferResource(sizeof(VertexData) * vertexCapacity_);
 	assert(vertexResource_ != nullptr);
@@ -818,13 +837,7 @@ void Model::InitializeDynamic(ModelCommon* modelCommon, uint32_t vertexCapacity,
 	materialResource_ = resourceFactory->CreateBufferResource(sizeof(Material));
 	assert(materialResource_ != nullptr);
 	materialResource_->Map(0, nullptr, reinterpret_cast< void** >( &materialData_ ));
-	materialData_->color = Vector4(1.0f, 1.0f, 1.0f, 1.0f);
-	materialData_->enableLighting = true;
-	materialData_->matte = 0.0f;
-	materialData_->uvTransform = MakeIdentity4x4();
-	materialData_->shininess = 32.0f;
-	materialData_->emissive = 0.0f;
-	materialData_->environmentCoefficient = 0.0f;
+	WriteDefaultMaterial(materialData_);
 
 	drawIndexCount_ = 0; // UpdateMesh されるまで何も描かない
 }

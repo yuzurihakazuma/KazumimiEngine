@@ -13,6 +13,17 @@
 
 namespace KazumimiEngine {
 
+namespace {
+// ルートパラメータの番号（PipelineManager::CreateInstancedObject3DRootSignature の並び）
+constexpr UINT kRootParamLight      = 3; // 平行光源 (b1)
+constexpr UINT kRootParamCamera     = 4; // カメラ (b2)
+constexpr UINT kRootParamPointLight = 5; // 点光源 (b3)
+constexpr UINT kRootParamSpotLight  = 6; // スポットライト (b4)
+constexpr UINT kRootParamNoise      = 7; // ノイズ画像 (t1)
+constexpr UINT kRootParamDissolve   = 8; // ディゾルブ進行度 (b5)
+constexpr UINT kRootParamEnvMap     = 9; // 環境マップ (t3)
+}
+
 void InstancedGroup::Initialize(const std::string& modelName, uint32_t maxInstanceCount) {
 	maxInstanceCount_ = maxInstanceCount;
 	model_ = ModelManager::GetInstance()->FindModel(modelName);
@@ -75,19 +86,19 @@ void InstancedGroup::Draw(const Camera* camera) {
 	commandList->SetGraphicsRootShaderResourceView(1, instancingResource_->GetGPUVirtualAddress());
 
 	// 3. 全員共通のライトやカメラのデータを渡す
-	commandList->SetGraphicsRootConstantBufferView(3, Obj3dCommon::GetInstance()->GetLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootParamLight, Obj3dCommon::GetInstance()->GetLightResource()->GetGPUVirtualAddress());
 	if (camera) {
-		commandList->SetGraphicsRootConstantBufferView(4, camera->GetCameraResource()->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(kRootParamCamera, camera->GetCameraResource()->GetGPUVirtualAddress());
 	}
-	commandList->SetGraphicsRootConstantBufferView(5, Obj3dCommon::GetInstance()->GetPointLightResource()->GetGPUVirtualAddress());
-	commandList->SetGraphicsRootConstantBufferView(6, Obj3dCommon::GetInstance()->GetSpotLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootParamPointLight, Obj3dCommon::GetInstance()->GetPointLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootParamSpotLight, Obj3dCommon::GetInstance()->GetSpotLightResource()->GetGPUVirtualAddress());
 
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(7, noiseTextureIndex_);
-	commandList->SetGraphicsRootConstantBufferView(8, dissolveResource_->GetGPUVirtualAddress());
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootParamNoise, noiseTextureIndex_);
+	commandList->SetGraphicsRootConstantBufferView(kRootParamDissolve, dissolveResource_->GetGPUVirtualAddress());
 
 	// [9] 環境マップ (t3)。ルートシグネチャが宣言している以上、未束縛のまま Draw すると
 	// デバッグレイヤーの ERROR（DESCRIPTOR_TABLE_NOT_SET）で停止する。Obj3d::Draw と同じ扱いに揃える
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(9,
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootParamEnvMap,
 		Obj3dCommon::GetInstance()->GetEnvironmentTextureSrvIndex());
 
 	// 4. いざ、一括描画！！ (集めた個数だけ一気に描く！)

@@ -25,6 +25,13 @@ namespace {
     constexpr float kThrowStartTime   = 0.45f; // クリップ内の再生開始位置(秒)
     constexpr float kThrowReleaseTime = 0.22f; // 手を離すまでの実時間(秒)
     constexpr float kThrowTime        = 0.7f;  // 投げ終わるまで
+    constexpr float kMinTongueLength  = 0.1f;  // ベロを伸ばす長さの最小(m)
+    constexpr float kHandHeight       = 1.2f;  // 手の位置が分からない時の手の高さ(足元から。m)
+    constexpr float kMaxSpeedRatio    = 1.8f;  // 歩きの再生速度の最大(通常の速さに対する倍率)
+    constexpr float kFlutterPlaySpeed = 3.2f;  // ふんばりの足の再生速度
+    constexpr float kJumpPoseTime     = 0.25f; // ジャンプ中に止める歩きのポーズ(秒)
+    constexpr float kWalkingSpeedRatio = 0.05f; // 歩いているとみなす速さ(通常の速さに対する割合)
+    constexpr float kMinWalkPlaySpeed = 0.4f;  // 歩きの再生速度の最小
 }
 
 TitleDino::TitleDino() = default;
@@ -68,7 +75,7 @@ void TitleDino::CancelAction(){
 void TitleDino::ShootTongue(float distance){
     if ( action_ != Action::None || !model_ ) { return; }
     // 口は体の中心より少し前にあるので、その分を引いた距離だけ伸ばす
-    tongueStretch_ = ( std::max )( distance - kMouthOffset, 0.1f ) / kTongueBaseLength;
+    tongueStretch_ = ( std::max )( distance - kMouthOffset, kMinTongueLength ) / kTongueBaseLength;
     action_ = Action::Tongue;
     actionTime_ = 0.0f;
     tongueHitFired_ = false;
@@ -96,7 +103,7 @@ bool TitleDino::ConsumeThrowRelease(){
 Vector3 TitleDino::GetHandPosition() const{
     Vector3 hand {};
     if ( model_ && model_->GetJointWorldPosition("Item", hand) ) { return hand; }
-    return { position_.x, position_.y + 1.2f, position_.z };
+    return { position_.x, position_.y + kHandHeight, position_.z };
 }
 
 // 歩く／止まる／ジャンプ／ふんばり（PlayerAvatar と同じ選び方）
@@ -108,20 +115,20 @@ void TitleDino::SelectMoveClip(const Player& player, float deltaTime){
         const float dz = position_.z - prevPosition_.z;
         speed = std::sqrt(dx * dx + dz * dz) / deltaTime;
     }
-    const float speedRatio = std::clamp(speed / kWalkBaseSpeed, 0.0f, 1.8f);
+    const float speedRatio = std::clamp(speed / kWalkBaseSpeed, 0.0f, kMaxSpeedRatio);
 
     model_->ClearBoneScaleOverride();
     if ( !player.IsGrounded() ) {
         model_->SetClip("Walk", true);
         if ( player.IsFluttering() ) {
-            model_->SetPlaybackSpeed(3.2f);   // ふんばり：足を高速でバタバタ
+            model_->SetPlaybackSpeed(kFlutterPlaySpeed);   // ふんばり：足を高速でバタバタ
         } else {
             model_->SetPlaybackSpeed(0.0f);   // ジャンプ中：足を伸ばしたポーズで止める
-            model_->SetAnimationTime(0.25f);
+            model_->SetAnimationTime(kJumpPoseTime);
         }
-    } else if ( speedRatio > 0.05f ) {
+    } else if ( speedRatio > kWalkingSpeedRatio ) {
         model_->SetClip("Walk", true);
-        model_->SetPlaybackSpeed(( std::max )( speedRatio, 0.4f ));
+        model_->SetPlaybackSpeed(( std::max )( speedRatio, kMinWalkPlaySpeed ));
     } else {
         model_->SetClip("Idle", true);
         model_->SetPlaybackSpeed(1.0f);

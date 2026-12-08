@@ -387,6 +387,10 @@ exit 0</Command>
     <ClCompile Include="game\editor\BackdropHistory.cpp" />
     <ClCompile Include="game\combat\EnemyHit.cpp" />
     <ClCompile Include="engine\utils\Level\RailSplitMerge.cpp" />
+    <ClCompile Include="engine\3d\obj\Obj3dShared.cpp" />
+    <ClCompile Include="game\scene\PictureBookLook.cpp" />
+    <ClCompile Include="engine\sdf\SDFMeshBuffers.cpp" />
+    <ClCompile Include="engine\sdf\SDFRaymarchCommon.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -617,6 +621,13 @@ exit 0</Command>
     <ClInclude Include="game\editor\BackdropHistory.h" />
     <ClInclude Include="game\combat\EnemyHit.h" />
     <ClInclude Include="engine\utils\Level\RailSplitMerge.h" />
+    <ClInclude Include="engine\3d\obj\Obj3dShared.h" />
+    <ClInclude Include="engine\camera\CameraAxes.h" />
+    <ClInclude Include="engine\graphics\ResourceBarrier.h" />
+    <ClInclude Include="game\scene\PictureBookLook.h" />
+    <ClInclude Include="engine\particle\ParticleQuadMesh.h" />
+    <ClInclude Include="engine\sdf\SDFMeshBuffers.h" />
+    <ClInclude Include="engine\sdf\SDFRaymarchCommon.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

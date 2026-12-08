@@ -6,12 +6,12 @@ namespace KazumimiEngine {
 
 // ブレンドモードの種類
 enum class BlendMode{
-	kNone,      // ブレンドなし
-	kNormal,    // 通常αブレンド
-	kAdd,       // 加算合成
-	kSubtract,  // 減算合成
-	kMultiply,  // 乗算合成
-	kScreen,    // スクリーン合成
+	None,      // ブレンドなし
+	Normal,    // 通常αブレンド
+	Add,       // 加算合成
+	Subtract,  // 減算合成
+	Multiply,  // 乗算合成
+	Screen,    // スクリーン合成
 };
 
 // ブレンド設定を取得

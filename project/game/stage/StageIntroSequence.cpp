@@ -39,6 +39,27 @@ namespace {
     constexpr const char* kRollModel = "introRoll";
     constexpr const char* kSparkleYellow = "IntroSparkleY";
     constexpr const char* kSparklePink = "IntroSparkleP";
+    constexpr float kDropStretch     = 0.12f;  // 落ちるほど縦に伸びる割合
+    constexpr float kLandSquash      = 0.3f;   // 着地でつぶれる割合
+    constexpr float kLandSquashDecay = 0.4f;   // つぶれの戻りで弱まる割合
+    constexpr float kTangentEpsilon  = 1e-4f;  // 向きが無いとみなす長さ
+    constexpr float kHeadHeight      = 1.4f;   // 頭の関節が無い時の頭の高さ(m)
+    constexpr float kSparkleAboveHead = 0.4f;  // キラキラを出す、頭の上の高さ(m)
+    constexpr float kTakeOffDust     = 0.35f;  // 跳び上がる時の土ぼこりの広がり
+    constexpr float kLandDust        = 0.4f;   // 着地する時の土ぼこりの広がり
+    constexpr float kLookLiftRatio   = 0.7f;   // 上がった頭の分のうち、見る所を上げる割合
+    constexpr float kLookLiftRate    = 10.0f;  // 見る所を上げる速さ(1/秒)
+    constexpr float kMinRollRadius   = 0.01f;  // ロールの半径の下限(m)
+    constexpr Vector4 kDustColor     = { 0.86f, 0.76f, 0.6f, 1.0f }; // 土ぼこりの色
+    constexpr int   kDustCount       = 3;      // 土ぼこりの粒の数
+    constexpr float kDustAngleStep   = 2.0944f; // 粒ごとに回す角度(rad。1 周の 3 分の 1)
+    constexpr float kDustSpeed       = 3.0f;   // 土ぼこりの横の速さ（広がり 1 の時。m/s）
+    constexpr float kDustUp          = 0.9f;   // 土ぼこりの上の速さ(m/s)
+    constexpr float kDustUpStep      = 0.25f;  // 粒ごとに足す上の速さ(m/s)
+    constexpr float kDustLift        = 0.1f;   // 土ぼこりを出す、足元からの高さ(m)
+    constexpr float kDustSize        = 0.16f;  // 土ぼこりの粒の大きさ
+    constexpr float kDustSizeStep    = 0.03f;  // 粒ごとに足す大きさ
+    constexpr float kDustLife        = 0.45f;  // 土ぼこりの寿命(秒)
 }
 
 StageIntroSequence::StageIntroSequence() = default;
@@ -119,7 +140,7 @@ struct StageIntroSequence::Drops {
         void Update(StageIntroSequence& sequence, const Context& context, float dt) const override {
             sequence.dropTime_ += dt;
             const float t = ( std::min )( sequence.dropTime_ / kDropFallTime, 1.0f );
-            context.avatar->SetDropPose(kDropHeight * ( 1.0f - t * t ), 1.0f + 0.12f * t); // 落ちるほど縦に伸びる
+            context.avatar->SetDropPose(kDropHeight * ( 1.0f - t * t ), 1.0f + kDropStretch * t); // 落ちるほど縦に伸びる
             if ( t >= 1.0f ) {
                 sequence.drop_ = Drop::Landing;
                 sequence.dropTime_ = 0.0f;
@@ -134,7 +155,7 @@ struct StageIntroSequence::Drops {
         void Update(StageIntroSequence& sequence, const Context& context, float dt) const override {
             sequence.dropTime_ += dt;
             const float u = ( std::min )( sequence.dropTime_ / kDropLandTime, 1.0f );
-            const float squash = 1.0f - 0.3f * std::sin(u * Math::kPi) * ( 1.0f - 0.4f * u );
+            const float squash = 1.0f - kLandSquash * std::sin(u * Math::kPi) * ( 1.0f - kLandSquashDecay * u );
             context.avatar->SetDropPose(0.0f, squash);
             if ( u >= 1.0f ) {
                 sequence.drop_ = Drop::None;
@@ -361,7 +382,7 @@ void StageIntroSequence::CueStart(Player& player, const Vector3& position, const
         if ( rail >= 0 && rail < ( int ) rails.size() ) {
             const float distance = context.railField->GetStartDistance();
             const Vector3 tangent = rails[rail].GetTangentByDistance(distance);
-            if ( std::abs(tangent.x) > 1e-4f || std::abs(tangent.z) > 1e-4f ) { forwardYaw_ = std::atan2(tangent.x, tangent.z); }
+            if ( std::abs(tangent.x) > kTangentEpsilon || std::abs(tangent.z) > kTangentEpsilon ) { forwardYaw_ = std::atan2(tangent.x, tangent.z); }
             start = rails[rail].GetPositionByDistance(distance);
         }
     }
@@ -416,9 +437,9 @@ void StageIntroSequence::CueAction(Player& player, const Vector3& /*position*/, 
 
 // introSparkle：頭の上にキラキラ（黄色とピンク）
 void StageIntroSequence::CueSparkle(Player& /*player*/, const Vector3& position, const Context& context){
-    Vector3 head { position.x, position.y + 1.4f, position.z };
+    Vector3 head { position.x, position.y + kHeadHeight, position.z };
     if ( context.avatar ) { context.avatar->GetJointWorldPosition("Head", head); }
-    head.y += 0.4f;
+    head.y += kSparkleAboveHead;
     ParticleManager::GetInstance()->Emit(kSparkleYellow, head, 2);
     ParticleManager::GetInstance()->Emit(kSparklePink, head, 1);
 }
@@ -457,11 +478,11 @@ void StageIntroSequence::TrackJump(Player& player, const Context& context, float
     if ( !tookOff_ && actionTime_ >= kTakeOffTime ) {
         tookOff_ = true;
         player.SetFaceOverride(true, YawToCamera(position));
-        SpawnDust(context.eggSystem, position, 0.35f);
+        SpawnDust(context.eggSystem, position, kTakeOffDust);
     }
     if ( !landed_ && actionTime_ >= kLandTime ) {
         landed_ = true;
-        SpawnDust(context.eggSystem, position, 0.4f);
+        SpawnDust(context.eggSystem, position, kLandDust);
         if ( faceForwardOnLand_ ) { player.SetFaceOverride(true, forwardYaw_); }
     }
 }
@@ -477,7 +498,7 @@ void StageIntroSequence::PlaceCamera(const Vector3& position, PlayCameraControll
     const Vector3 follow = camCtrl.FollowTargetPosition(position);
     Vector3 toCamera { follow.x - position.x, 0.0f, follow.z - position.z };
     const float length = std::sqrt(toCamera.x * toCamera.x + toCamera.z * toCamera.z);
-    toCamera = ( length > 1e-4f ) ? Vector3 { toCamera.x / length, 0.0f, toCamera.z / length } : Vector3 { 0.0f, 0.0f, -1.0f };
+    toCamera = ( length > kTangentEpsilon ) ? Vector3 { toCamera.x / length, 0.0f, toCamera.z / length } : Vector3 { 0.0f, 0.0f, -1.0f };
     const Vector3 forward { std::sin(forwardYaw_), 0.0f, std::cos(forwardYaw_) };
     introCamera_ = { position.x + toCamera.x * distance_ + forward.x * side_,
                      position.y + height_,
@@ -494,8 +515,8 @@ void StageIntroSequence::UpdateCamera(Camera* camera, const Context& context, fl
     if ( context.avatar && context.avatar->GetJointWorldPosition("Head", head) ) {
         const float headHeight = head.y - position.y;
         if ( headBase_ < 0.0f ) { headBase_ = headHeight; }
-        const float target = ( std::max )( headHeight - headBase_, 0.0f ) * 0.7f;
-        lookLift_ += ( target - lookLift_ ) * ( std::min )( 10.0f * dt, 1.0f );
+        const float target = ( std::max )( headHeight - headBase_, 0.0f ) * kLookLiftRatio;
+        lookLift_ += ( target - lookLift_ ) * ( std::min )( kLookLiftRate * dt, 1.0f );
     }
     Acts::Of(state_).AimCamera(*this, *camera, context, position, dt); // どこから見るかは、段階ごとの状態が決める
 }
@@ -508,7 +529,7 @@ void StageIntroSequence::UpdateRoll(float dt){
     const float radius = rollRadius_ * ( 1.0f - kRollShrink * ( std::min )( rollDistance_ / kRollShrinkDistance, 1.0f ) );
     const float step = rollSpeed_ * dt;
     rollDistance_ += step;
-    rollAngle_ += step / ( std::max )( radius, 0.01f );
+    rollAngle_ += step / ( std::max )( radius, kMinRollRadius );
     if ( rollDistance_ > kRollHideDistance ) { rollState_ = Roll::Hidden; unrolling_ = false; return; } // 画面の外：残りは全部敷く
     const Vector3 forward { std::sin(forwardYaw_), 0.0f, std::cos(forwardYaw_) };
     const float ahead = rollAhead_ + rollDistance_;
@@ -526,10 +547,10 @@ void StageIntroSequence::Draw(){
 // 土ぼこり：足元から横と上へ、ふわっと広がる小さな粒（明るい背景でも見えるよう、加算ではない粒で）
 void StageIntroSequence::SpawnDust(EggSystem* eggSystem, const Vector3& at, float spread) const{
     if ( !eggSystem ) { return; }
-    const Vector4 color { 0.86f, 0.76f, 0.6f, 1.0f };
-    for ( int i = 0; i < 3; ++i ) {
-        const float angle = forwardYaw_ + Math::kHalfPi + ( float ) i * 2.0944f;
-        const Vector3 velocity { std::sin(angle) * spread * 3.0f, 0.9f + 0.25f * ( float ) i, std::cos(angle) * spread * 3.0f };
-        eggSystem->SpawnPuff({ at.x, at.y + 0.1f, at.z }, velocity, color, 0.16f + 0.03f * ( float ) i, 0.45f);
+    const Vector4 color = kDustColor;
+    for ( int i = 0; i < kDustCount; ++i ) {
+        const float angle = forwardYaw_ + Math::kHalfPi + ( float ) i * kDustAngleStep;
+        const Vector3 velocity { std::sin(angle) * spread * kDustSpeed, kDustUp + kDustUpStep * ( float ) i, std::cos(angle) * spread * kDustSpeed };
+        eggSystem->SpawnPuff({ at.x, at.y + kDustLift, at.z }, velocity, color, kDustSize + kDustSizeStep * ( float ) i, kDustLife);
     }
 }

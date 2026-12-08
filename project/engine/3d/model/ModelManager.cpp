@@ -9,6 +9,20 @@
 
 namespace KazumimiEngine {
 
+namespace {
+	constexpr int   kStarPointCount = 10;      // 星の外周と内周の点の数（外周 5・内周 5）
+	constexpr float kStarTipCount = 5.0f;      // 星の角の数
+	constexpr int   kShellSegments = 10;       // 殻のカケラの円周方向の分割数
+	constexpr float kShellCurveScale = 2.2f;   // 殻の曲率半径（カケラの大きさに対する倍率）
+	constexpr float kShellThickness = 0.05f;   // 殻の薄さ（カケラの大きさに対する割合）
+	constexpr float kShellOpenAngle = 0.52f;   // 殻のキャップの開き角(rad)＝カケラの大きさ
+	constexpr float kJagBase = 0.55f;          // 割れ口のギザギザの開き角の最小(割合)
+	constexpr float kJagRange = 0.45f;         // 割れ口のギザギザの開き角の幅(割合)
+	constexpr float kJagStep = 2.39996f;       // 割れ口のギザギザを方位ごとにずらす角(rad。黄金角)
+	constexpr float kJagPhase = 0.7f;          // 割れ口のギザギザの位相(rad)
+	const Vector4 kShellColor { 0.97f, 0.95f, 0.86f, 1.0f }; // 殻のクリーム色
+}
+
 ModelManager::ModelManager(){}
 
 ModelManager::~ModelManager(){}
@@ -107,8 +121,8 @@ void ModelManager::CreateStarModel(const std::string& modelName, float outerRadi
 
 	// 外周5個、内周5個の計10点の星型頂点を生成
 	// 前面10点(Index 2..11) と 後面10点(Index 12..21)
-	for (int i = 0; i < 10; ++i) {
-		float angle = i * (Math::kPi / 5.0f);
+	for (int i = 0; i < kStarPointCount; ++i) {
+		float angle = i * (Math::kPi / kStarTipCount);
 		float r = (i % 2 == 0) ? outerRadius : innerRadius;
 		float x = std::sin(angle) * r;
 		float y = std::cos(angle) * r;
@@ -135,24 +149,24 @@ void ModelManager::CreateStarModel(const std::string& modelName, float outerRadi
 	// vf_next: 2 + next * 2, vb_next: 2 + next * 2 + 1
 	
 	// 1. 前面ポリゴン (扇状に10個の三角形)
-	for (int i = 0; i < 10; ++i) {
-		int next = (i + 1) % 10;
+	for (int i = 0; i < kStarPointCount; ++i) {
+		int next = (i + 1) % kStarPointCount;
 		modelData.indices.push_back(0); // 中心
 		modelData.indices.push_back(2 + next * 2);
 		modelData.indices.push_back(2 + i * 2);
 	}
 
 	// 2. 後面ポリゴン (裏返しの巻き順)
-	for (int i = 0; i < 10; ++i) {
-		int next = (i + 1) % 10;
+	for (int i = 0; i < kStarPointCount; ++i) {
+		int next = (i + 1) % kStarPointCount;
 		modelData.indices.push_back(1); // 中心
 		modelData.indices.push_back(2 + i * 2 + 1);
 		modelData.indices.push_back(2 + next * 2 + 1);
 	}
 
 	// 3. 側面ポリゴン (前面と後面をつなぐ四角形x10 ➔ 三角形x20)
-	for (int i = 0; i < 10; ++i) {
-		int next = (i + 1) % 10;
+	for (int i = 0; i < kStarPointCount; ++i) {
+		int next = (i + 1) % kStarPointCount;
 		int vf_curr = 2 + i * 2;
 		int vb_curr = 2 + i * 2 + 1;
 		int vf_next = 2 + next * 2;
@@ -185,10 +199,10 @@ void ModelManager::CreateEggShellModel(const std::string& modelName, float size)
 
 	Model::ModelData modelData;
 
-	const int   segs      = 10;             // 円周方向の分割数
-	const float R         = size * 2.2f;    // 曲率半径（カケラより大きめ＝ゆるやかに湾曲）
-	const float thickness = size * 0.05f;   // 殻の薄さ
-	const float thetaMax  = 0.52f;          // キャップの開き角(rad)＝カケラの大きさ
+	const int   segs      = kShellSegments;             // 円周方向の分割数
+	const float R         = size * kShellCurveScale;    // 曲率半径（カケラより大きめ＝ゆるやかに湾曲）
+	const float thickness = size * kShellThickness;   // 殻の薄さ
+	const float thetaMax  = kShellOpenAngle;          // キャップの開き角(rad)＝カケラの大きさ
 	const float Ri        = R - thickness;  // 内側（背面）の半径
 	const float PI        = Math::kPi;
 
@@ -210,7 +224,7 @@ void ModelManager::CreateEggShellModel(const std::string& modelName, float size)
 
 	// 割れ口(外周)のギザギザ：方位ごとに開き角を変える
 	auto edgeTheta = [&](int j) -> float {
-		float jag = 0.55f + 0.45f * ( 0.5f + 0.5f * std::sin(( float ) j * 2.39996f + 0.7f ) );
+		float jag = kJagBase + kJagRange * ( 0.5f + 0.5f * std::sin(( float ) j * kJagStep + kJagPhase ) );
 		return thetaMax * jag;
 	};
 
@@ -258,7 +272,7 @@ void ModelManager::CreateEggShellModel(const std::string& modelName, float size)
 
 	// 殻らしいクリーム色＋ライティングONで湾曲の陰影を出す（共有マテリアルにデフォルトとして焼き込む）。
 	if ( auto* mat = newModel->GetMaterial() ) {
-		mat->color          = { 0.97f, 0.95f, 0.86f, 1.0f };
+		mat->color          = kShellColor;
 		mat->enableLighting = 1;
 	}
 

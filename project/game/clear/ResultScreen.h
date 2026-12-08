@@ -74,7 +74,7 @@ private:
 
     // 1080p の座標 → 画面
     void Place(KazumimiEngine::Sprite* sprite, float x, float y, float width, float height, float alpha = 1.0f, float rotation = 0.0f);
-    void PlaceNatural(KazumimiEngine::Sprite* sprite, const KazumimiEngine::Vector2& size, float x, float y, float scale, float alpha = 1.0f);
+    void PlaceNatural(KazumimiEngine::Sprite* sprite, KazumimiEngine::Vector2 size, float x, float y, float scale, float alpha = 1.0f);
     void DrawNumberRight(const std::string& text, float right, float y, float height);
     // 出てからの秒数 → ぽんと出る大きさ（0 → 行き過ぎて → 1）
     float Pop(float shownTime) const;

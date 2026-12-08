@@ -31,12 +31,52 @@ namespace {
     constexpr float kBannerClothWidth = 1240.0f; // 帯の布の幅
     constexpr float kRollDiameterStart = 112.0f; // 巻いた布の太さ：広がるほど細くなる
     constexpr float kRollDiameterEnd = 74.0f;
+    constexpr float kGamma = 2.2f;               // sRGB → linear のガンマ
+    constexpr size_t kColorChannels = 3;         // 色の JSON 配列に要る要素数(RGB)
+    constexpr size_t kStarIdPrefixLength = 4;    // 星の部品の id の頭 "star" の文字数(後ろが番号)
+    // 部品の動き
+    constexpr float kSlideInDistance = 1.15f;    // 台紙がすべって来る距離(カードの幅に対する割合)
+    constexpr float kUnrollEnd = 0.85f;          // 巻いた布が広がり切る所(割合。その後は跳ねる)
+    constexpr float kUnrollBounceTime = 0.15f;   // 広がり切った後に跳ねる長さ(割合)
+    constexpr float kUnrollBounceHeight = 16.0f; // 広がり切った後に跳ねる高さ(px)
+    constexpr float kMinReveal = 0.001f;         // 布の広がりの下限(0 にしない)
+    constexpr float kJumpLandAt = 0.78f;         // ジャンプで着地する所(割合。その後はつぶれる)
+    constexpr float kJumpFromX = -560.0f;        // ジャンプして来る横の距離(px。- が左)
+    constexpr float kJumpHeight = -320.0f;       // ジャンプの高さ(px。- が上)
+    constexpr float kArcPeakScale = 4.0f;        // u(1-u) の山の高さを 1 にする倍率
+    constexpr float kJumpTilt = -0.3f;           // ジャンプ中の傾き(rad)
+    constexpr float kSquashTime = 0.22f;         // 着地でつぶれる長さ(割合)
+    constexpr float kSquashY = 0.22f;            // 着地で縦につぶれる量(割合)
+    constexpr float kStretchX = 0.14f;           // 着地で横に広がる量(割合)
+    constexpr float kRunFromX = 700.0f;          // 走り込んで来る横の距離(px)
+    constexpr float kRunBobSpeed = 16.0f;        // 走る時に弾む速さ(rad/秒)
+    constexpr float kRunBobHeight = 14.0f;       // 走る時に弾む高さ(px)
+    constexpr float kRunTilt = 0.08f;            // 走る時の傾き(rad)
+    constexpr float kRollInDistance = 620.0f;    // 転がって来る横の距離(px)
+    constexpr float kRollInRadiusRatio = 0.45f;  // 転がる時の半径(絵の高さに対する割合)
+    constexpr float kMinCutTime = 0.01f;         // 切る時間・分かれる時間の下限(秒。0 で割らない)
+    constexpr float kScissorsExit = 1.8f;        // はさみを消す所(切る長さに対する割合。右へ抜けた後)
+    constexpr float kTopTurn = -0.10f;           // 上の部分が分かれる時の傾き(rad)
+    constexpr float kBottomTurn = 0.12f;         // 下の帯が分かれる時の傾き(rad)
+    constexpr float kFallEnd = 0.8f;             // 台紙が倒れ切る所(割合。その後は消える)
+    constexpr float kFallFadeTime = 0.2f;        // 倒れ切った後に消える長さ(割合)
+    constexpr float kLiftShadowMargin = 80.0f;   // 引き抜く時に影の分だけ余分に上げる量(px)
+    // 描画
+    constexpr float kBlinkSpeed = 3.0f;          // 「…」が 1 つ増える速さ(個/秒)
+    constexpr int   kBlinkSteps = 4;             // 「…」の 1 周の段数(全部出る＋消える)
+    constexpr float kStampSpeed = 9.0f;          // 足踏みの速さ(rad/秒)
+    constexpr float kStampHeight = 7.0f;         // 足踏みの高さ(px)
+    constexpr float kFallShade = 0.35f;          // 倒れた時に暗くする量(割合)
+    constexpr float kSnipSpeed = 40.0f;          // はさみの開け閉めの速さ(rad/秒)
+    constexpr float kSnipShake = 3.0f;           // はさみの開け閉めでの上下の揺れ(px)
+    constexpr float kSnipTurn = 0.12f;           // はさみの開け閉めでの傾き(rad)
+    constexpr float kVisibleAmount = 0.001f;     // これより大きい時だけ上下の帯を描く
     const char* kEnemies[] = { "enemy_ground", "enemy_air", "enemy_plant" };
 
     // 色（JSON は見た目どおりの sRGB の値）→ 掛け算に使う値。描き先が sRGB なので、そのまま掛けると色が淡くなる
-    float ToLinear(float value){ return std::pow(( std::max )( value, 0.0f ), 2.2f); }
+    float ToLinear(float value){ return std::pow(( std::max )( value, 0.0f ), kGamma); }
     bool ReadColor(const json& value, Vector3& out){
-        if ( !value.is_array() || value.size() < 3 ) { return false; }
+        if ( !value.is_array() || value.size() < kColorChannels ) { return false; }
         out = { ToLinear(value[0].get<float>()), ToLinear(value[1].get<float>()), ToLinear(value[2].get<float>()) };
         return true;
     }
@@ -56,7 +96,7 @@ void StageIntroCard::Load(){
             textures_[name] = textures->Load(kImageDir + name).srvIndex;
         }
     }
-    auto create = [&](const std::string& file, const Vector2& anchor) -> std::unique_ptr<Sprite> {
+    auto create = [&](const std::string& file, Vector2 anchor) -> std::unique_ptr<Sprite> {
         const auto found = textures_.find(file);
         return ( found != textures_.end() ) ? Sprite::Create(found->second, {}, { 1.0f, 1.0f, 1.0f, 1.0f }, anchor) : nullptr;
     };
@@ -125,7 +165,7 @@ void StageIntroCard::Configure(const json& layout){
         element.baseScale = entry.value("scale", 1.0f);
         element.baseAngle = Math::ToRadians(entry.value("angle", 0.0f));
         element.swayAmount = Math::ToRadians(entry.value("sway", 2.0f));
-        element.swaySpeed = entry.value("swaySpeed", 1.6f);
+        element.swaySpeed = entry.value("swaySpeed", element.swaySpeed);
         element.swayPhase = entry.value("swayPhase", 0.0f);
         element.bob = entry.value("bob", 0.0f);
         element.blink = entry.value("blink", -1);
@@ -155,7 +195,7 @@ void StageIntroCard::SetContent(const std::string& content){
         element.color = element.defaultColor;
         if ( element.id == "banner" ) { ReadColor(data.value("bannerColor", json()), element.color); }
         if ( element.id.rfind("star", 0) == 0 ) {
-            const size_t index = ( size_t ) std::atoi(element.id.c_str() + 4);
+            const size_t index = ( size_t ) std::atoi(element.id.c_str() + kStarIdPrefixLength);
             if ( index < starColors.size() ) { ReadColor(starColors[index], element.color); }
         }
         if ( element.id == "name" && !element.layers.empty() ) { // 名前の画像を差し替える（無ければ名前を出さない）
@@ -201,7 +241,7 @@ void StageIntroCard::Animate(const std::string& id, const std::string& motion, f
         const float height = element->layers.empty() ? 0.0f : element->layers[0].height * element->baseScale;
         if ( motion == "slideIn" ) {
             // 台紙：右からすべって来て、少し行き過ぎて止まる（左右の段ボールの切れ目が先頭）
-            element->offsetX = 1.15f * kImageWidth * ( 1.0f - Easing::EaseOutBack(p) );
+            element->offsetX = kSlideInDistance * kImageWidth * ( 1.0f - Easing::EaseOutBack(p) );
             element->angle = ( 1.0f - Easing::EaseOutCubic(p) ) * kSlideTilt;
         } else if ( motion == "pop" ) {
             // ポン：0から大きくなって、少し行き過ぎて戻る。少しひねりながら
@@ -210,8 +250,8 @@ void StageIntroCard::Animate(const std::string& id, const std::string& motion, f
             element->angle = -( 1.0f - Easing::EaseOutCubic(p) ) * 0.5f;
         } else if ( motion == "unroll" ) {
             // 巻いた布が左から右へ転がり、通った所に布が広がる。端で止まって小さく跳ねる
-            const float spread = Easing::EaseOutQuad(Easing::Clamp01(p / 0.85f));
-            element->reveal = ( std::max )( spread, 0.001f );
+            const float spread = Easing::EaseOutQuad(Easing::Clamp01(p / kUnrollEnd));
+            element->reveal = ( std::max )( spread, kMinReveal );
             const float left = element->baseX - kBannerClothWidth * 0.5f * element->baseScale;
             const float traveled = spread * kBannerClothWidth * element->baseScale;
             rollVisible_ = true;
@@ -219,29 +259,29 @@ void StageIntroCard::Animate(const std::string& id, const std::string& motion, f
             rollX_ = left + traveled;
             // 転がった距離 ÷ 半径 ＝ 回った角度（滑らずに転がって見える）。模様は半周で1周期
             rollScroll_ = traveled / ( kPi * rollDiameter_ * 0.5f ) * kRollPeriod;
-            rollBounce_ = ( p > 0.85f ) ? -std::sin(( p - 0.85f ) / 0.15f * kPi) * 16.0f : 0.0f;
+            rollBounce_ = ( p > kUnrollEnd ) ? -std::sin(( p - kUnrollEnd ) / kUnrollBounceTime * kPi) * kUnrollBounceHeight : 0.0f;
         } else if ( motion == "jumpIn" ) {
             // 左から山なりにジャンプして来て、着地で少しつぶれる（足元はそのまま）
-            const float u = Easing::Clamp01(p / 0.78f);
-            element->offsetX = -560.0f * ( 1.0f - u );
-            element->offsetY = -320.0f * 4.0f * u * ( 1.0f - u );
-            element->angle = -0.3f * ( 1.0f - u );
-            const float squash = ( p > 0.78f ) ? std::sin(( p - 0.78f ) / 0.22f * kPi) : 0.0f;
-            element->scaleY = 1.0f - 0.22f * squash;
-            element->scaleX = 1.0f + 0.14f * squash;
+            const float u = Easing::Clamp01(p / kJumpLandAt);
+            element->offsetX = kJumpFromX * ( 1.0f - u );
+            element->offsetY = kJumpHeight * kArcPeakScale * u * ( 1.0f - u );
+            element->angle = kJumpTilt * ( 1.0f - u );
+            const float squash = ( p > kJumpLandAt ) ? std::sin(( p - kJumpLandAt ) / kSquashTime * kPi) : 0.0f;
+            element->scaleY = 1.0f - kSquashY * squash;
+            element->scaleX = 1.0f + kStretchX * squash;
             element->offsetY += height * 0.5f * ( 1.0f - element->scaleY );
         } else if ( motion == "runIn" ) {
             // 右から走り込んで止まる（走っている間は上下に弾む）。止まった後は足踏み
             const float u = Easing::EaseOutCubic(p);
-            element->offsetX = 700.0f * ( 1.0f - u );
-            element->offsetY = -std::abs(std::sin(elapsed * 16.0f)) * 14.0f * ( 1.0f - u );
-            element->angle = 0.08f * ( 1.0f - u );
+            element->offsetX = kRunFromX * ( 1.0f - u );
+            element->offsetY = -std::abs(std::sin(elapsed * kRunBobSpeed)) * kRunBobHeight * ( 1.0f - u );
+            element->angle = kRunTilt * ( 1.0f - u );
             element->arrived = ( p >= 1.0f );
         } else if ( motion == "rollIn" ) {
             // 左から転がってきて止まる（転がった距離 ÷ 半径 ＝ 回った角度）
-            const float distance = 620.0f * ( 1.0f - Easing::EaseOutCubic(p) );
+            const float distance = kRollInDistance * ( 1.0f - Easing::EaseOutCubic(p) );
             element->offsetX = -distance;
-            element->angle = -distance / ( std::max )( height * 0.45f, 1.0f );
+            element->angle = -distance / ( std::max )( height * kRollInRadiusRatio, 1.0f );
         }
         // show：ただ出す（何も動かさない）
     }
@@ -250,31 +290,31 @@ void StageIntroCard::Animate(const std::string& id, const std::string& motion, f
 // はさみ：下の折り目の線を左から右へ切り進む（切り終えても止まらず、そのまま右へ抜ける）。
 //   切り終えたら、上の部分はゆっくり傾きながら上へ、下の帯は下へ落ちる
 void StageIntroCard::SetCut(float elapsed, float cutTime, float flyTime, float lift, float drop){
-    cutTime = ( std::max )( cutTime, 0.01f );
-    flyTime = ( std::max )( flyTime, 0.01f );
+    cutTime = ( std::max )( cutTime, kMinCutTime );
+    flyTime = ( std::max )( flyTime, kMinCutTime );
     snipTime_ = elapsed;
     cutProgress_ = Easing::Clamp01(elapsed / cutTime);
     const float travel = elapsed / cutTime;
-    scissorsX_ = ( travel < 1.8f ) ? travel : -1.0f;
+    scissorsX_ = ( travel < kScissorsExit ) ? travel : -1.0f;
     const float fly = Easing::Clamp01(( elapsed - cutTime ) / flyTime);
     topLift_ = lift * Easing::EaseInCubic(fly);
-    topTurn_ = -0.10f * Easing::EaseInQuad(fly);
+    topTurn_ = kTopTurn * Easing::EaseInQuad(fly);
     bottomDrop_ = drop * Easing::EaseInQuad(fly);
-    bottomTurn_ = 0.12f * Easing::EaseInQuad(fly);
+    bottomTurn_ = kBottomTurn * Easing::EaseInQuad(fly);
     if ( fly >= 1.0f ) { cardVisible_ = false; }
 }
 
 void StageIntroCard::SetFall(float progress){
     const float p = Easing::Clamp01(progress);
-    fall_ = kPi * 0.5f * Easing::EaseInQuad(Easing::Clamp01(p / 0.8f)); // 重さで加速しながら倒れる
-    cardAlpha_ = ( p < 0.8f ) ? 1.0f : 1.0f - ( p - 0.8f ) / 0.2f;    // 倒れ切ったら消える
+    fall_ = kPi * 0.5f * Easing::EaseInQuad(Easing::Clamp01(p / kFallEnd)); // 重さで加速しながら倒れる
+    cardAlpha_ = ( p < kFallEnd ) ? 1.0f : 1.0f - ( p - kFallEnd ) / kFallFadeTime;    // 倒れ切ったら消える
     if ( p >= 1.0f ) { cardVisible_ = false; }
 }
 
 // 上へ引き抜く：ゆっくり動き始めて、すっと抜ける
 void StageIntroCard::SetLift(float progress){
     const float p = Easing::Clamp01(progress);
-    lift_ = Easing::EaseInQuad(p) * ( kImageHeight + 80.0f ); // 影の分だけ余分に上げて、下の端まで画面の外へ
+    lift_ = Easing::EaseInQuad(p) * ( kImageHeight + kLiftShadowMargin ); // 影の分だけ余分に上げて、下の端まで画面の外へ
     if ( p >= 1.0f ) { cardVisible_ = false; }
 }
 
@@ -306,16 +346,16 @@ Vector2 StageIntroCard::Project(float x, float y, bool bottom, float width, floa
 
 void StageIntroCard::DrawElement(const Element& element, float width, float height, float time){
     // 「…」：時間で1つずつ増えて、全部出たら消える
-    if ( element.blink >= 0 && ( int ) ( time * 3.0f ) % 4 <= element.blink ) { return; }
+    if ( element.blink >= 0 && ( int ) ( time * kBlinkSpeed ) % kBlinkSteps <= element.blink ) { return; }
     const float sway = element.swayAmount * std::sin(time * element.swaySpeed + element.swayPhase);
     float moveY = 0.0f;
-    if ( element.stamp && element.arrived ) { moveY = -std::abs(std::sin(time * 9.0f)) * 7.0f; } // 足踏み
+    if ( element.stamp && element.arrived ) { moveY = -std::abs(std::sin(time * kStampSpeed)) * kStampHeight; } // 足踏み
     if ( element.bob > 0.0f ) { moveY -= std::abs(std::sin(time * element.swaySpeed + element.swayPhase)) * element.bob; } // ぴょこぴょこ
     const float angle = element.baseAngle + element.angle + sway;
     const float c = std::cos(angle), s = std::sin(angle);
     const float cx = element.baseX + element.offsetX;
     const float cy = element.baseY + element.offsetY + moveY;
-    const float shade = 1.0f - 0.35f * std::sin(fall_); // 倒れるほど暗く
+    const float shade = 1.0f - kFallShade * std::sin(fall_); // 倒れるほど暗く
     for ( size_t i = 0; i < element.layers.size(); ++i ) {
         const Layer& layer = element.layers[i];
         if ( !layer.sprite ) { continue; }
@@ -354,7 +394,7 @@ void StageIntroCard::DrawRoll(float width, float height){
     auto corner = [&](float lx, float ly){ return Project(cx + lx, cy + ly, banner->bottom, width, height); };
     const Vector2 tl = corner(-w * 0.5f, -h * 0.5f), tr = corner(w * 0.5f, -h * 0.5f);
     const Vector2 bl = corner(-w * 0.5f, h * 0.5f), br = corner(w * 0.5f, h * 0.5f);
-    const float shade = 1.0f - 0.35f * std::sin(fall_);
+    const float shade = 1.0f - kFallShade * std::sin(fall_);
     roll_->SetTextureRect(std::fmod(rollScroll_, kRollPeriod), 0.0f, kRollPeriod, kRollHeight);
     roll_->SetCorners(tl, tr, bl, br);
     roll_->SetPosition({ 0.0f, 0.0f });
@@ -386,9 +426,9 @@ void StageIntroCard::DrawSlit(float width, float height){
 // はさみ：刃先が切れ目の先。チョキチョキ（刃の開け閉め）に合わせて小さく揺れる
 void StageIntroCard::DrawScissors(float width, float height){
     if ( scissorsX_ < 0.0f || !scissors_ ) { return; }
-    const float snip = std::sin(snipTime_ * 40.0f);
-    const float tipX = scissorsX_ * kImageWidth, tipY = cutY_ + snip * 3.0f;
-    const float angle = snip * 0.12f;
+    const float snip = std::sin(snipTime_ * kSnipSpeed);
+    const float tipX = scissorsX_ * kImageWidth, tipY = cutY_ + snip * kSnipShake;
+    const float angle = snip * kSnipTurn;
     const float c = std::cos(angle), s = std::sin(angle);
     auto corner = [&](float lx, float ly){
         const float rx = lx * c - ly * s, ry = lx * s + ly * c;
@@ -418,7 +458,7 @@ void StageIntroCard::Draw(float width, float height){
         DrawScissors(width, height);
     }
     // 上下の帯（プレイヤーの演技の間だけ。カードが分かれる時に入り、カメラが戻る時に引っ込む）
-    if ( bars_ > 0.001f && barTop_ && barBottom_ ) {
+    if ( bars_ > kVisibleAmount && barTop_ && barBottom_ ) {
         const float barHeight = height * kBarHeight;
         const float shown = barHeight * Easing::EaseOutCubic(bars_);
         barTop_->SetPosition({ 0.0f, shown - barHeight });

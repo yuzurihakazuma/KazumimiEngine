@@ -42,6 +42,34 @@ namespace {
     constexpr float kBobAmp = 0.15f;      // スイッチが上下に揺れる幅(m)
     constexpr const char* kEveningSkyModel = "flipEveningSkyDome";
     constexpr float kDialHalfDepth = 1.6f; // スイッチ（文字盤と雲）の奥行きの半分(m)。隠すかどうかの判定に使う
+    constexpr float kMinSegmentLength2 = 1e-8f; // 線分の長さの 2 乗がこれ以下なら点とみなす(m^2)
+    constexpr int kSkySubdivision = 48;         // 夕焼けの空の筒の分割数
+    constexpr float kHitSeVolume = 0.8f;        // スイッチに当たった音の大きさ
+    constexpr float kFlipSeVolume = 0.6f;       // カメラが回り込む音の大きさ
+    constexpr float kMinFlipTime = 0.05f;       // 回り込みの時間の下限(秒。0 で割らない)
+    constexpr float kPointHeightRange = 2.5f;   // 切り替えポイントを通ったとみなす高さの差(m)
+    constexpr float kPointReattachRange = 1.5f; // 外れた切り替えポイントを載せ直すレールの距離(m)
+    constexpr float kOccludeMinHeight = 0.6f;   // 回り込みの中心よりこれだけ高い背景だけ隠す(m)
+    constexpr float kSpinTime = 0.6f;           // 当たった時に文字盤が 1 回転する時間(秒)
+    constexpr float kBobSpeed = 2.2f;           // スイッチが上下に揺れる速さ(rad/秒)
+    constexpr float kDialSwayAmp = 0.12f;       // 文字盤が左右に揺れる角度(rad)
+    constexpr float kDialSwaySpeed = 0.9f;      // 文字盤が左右に揺れる速さ(rad/秒)
+    constexpr float kDialSwayPhase = 1.7f;      // スイッチごとの左右の揺れのずれ(rad)
+    constexpr float kFallbackSwitchHeight = 2.3f; // レールに載っていないスイッチの、地面からの高さ(m)
+    constexpr float kEveningDim = 0.12f;        // 夕方に光を暗くする割合
+    constexpr float kEveningTintGreen = 0.55f;  // 夕方の色味(G)
+    constexpr float kEveningTintBlue = 0.3f;    // 夕方の色味(B)
+    constexpr float kSkyLift = 30.0f;           // 夕焼けの空の筒の、カメラからの高さ(m)
+    constexpr Vector3 kSkyScale { 170.0f, 240.0f, 170.0f }; // 夕焼けの空の筒の大きさ(m)
+    constexpr float kMinDirLength = 1e-4f;      // 向きの長さがこれ以下なら向きなしとみなす
+    constexpr float kSwitchReattachRange = 3.0f; // 外れたスイッチを載せ直すレールの距離(m)
+    constexpr float kLinkEpsilon = 0.01f;       // つなぐ道の終わりの判定の誤差(m)
+    constexpr float kLinkStep = 2.5f;           // つなぐ道の点の間隔(m)
+    constexpr float kPreviewCameraDistance = 10.0f; // スイッチの確かめ用カメラの距離(m)
+    constexpr float kPreviewCameraHeight = 3.5f;    // スイッチの確かめ用カメラの高さ(m)
+    constexpr float kPointLabelHeight = 3.3f;   // 切り替えポイントの名札の、道からの高さ(m)
+    constexpr float kPickRailPixels = 60.0f;    // Game View でレールを拾うマウスからの距離(px)
+    constexpr float kPointPickPixels = 28.0f;   // Game View で切り替えポイントを拾うマウスからの距離(px)
     constexpr const char* kEveningSkyTexture = "resources/flip/sky_evening.png"; // tools/flip/make_flip_assets.py が作る
 
     std::string FlipPath(const std::string& stage){ return "resources/map/" + stage + "_flip.json"; }
@@ -64,7 +92,7 @@ namespace {
         const Vector3 d { to.x - from.x, to.y - from.y, to.z - from.z };
         const Vector3 m { center.x - from.x, center.y - from.y, center.z - from.z };
         const float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-        float t = len2 > 1e-8f ? ( m.x * d.x + m.y * d.y + m.z * d.z ) / len2 : 0.0f;
+        float t = len2 > kMinSegmentLength2 ? ( m.x * d.x + m.y * d.y + m.z * d.z ) / len2 : 0.0f;
         t = Easing::Clamp01(t);
         const Vector3 p { from.x + d.x * t - center.x, from.y + d.y * t - center.y, from.z + d.z * t - center.z };
         return p.x * p.x + p.y * p.y + p.z * p.z <= radius * radius;
@@ -82,7 +110,7 @@ void WorldFlip::Initialize(const Context& context, const std::string& stage){
     FlipDial::LoadModels();
     // 夕焼けの空：カメラのまわりを囲む筒（ふた無しの円柱。光なし・内側から見るので両面）。板1枚だと、回る途中に端が見えていた
     ModelManager* models = ModelManager::GetInstance();
-    if ( !models->FindModel(kEveningSkyModel) ) { models->CreateCylinderModel(kEveningSkyModel, 48, 1.0f, 1.0f); }
+    if ( !models->FindModel(kEveningSkyModel) ) { models->CreateCylinderModel(kEveningSkyModel, kSkySubdivision, 1.0f, 1.0f); }
     if ( Model* model = models->FindModel(kEveningSkyModel) ) {
         model->SetTexture(kEveningSkyTexture);
         if ( Model::Material* material = model->GetMaterial() ) {
@@ -299,7 +327,7 @@ void WorldFlip::BeginTurn(bool withHit, int switchIndex){
         switches_[switchIndex].spin = 1.0f;
         if ( withHit ) { switches_[switchIndex].summoned = true; } // 出す道は、回り終わった所からせり上がる
     }
-    AudioManager::GetInstance()->PlayWave(withHit ? kHitSe : kFlipSe, false, withHit ? 0.8f : 0.6f);
+    AudioManager::GetInstance()->PlayWave(withHit ? kHitSe : kFlipSe, false, withHit ? kHitSeVolume : kFlipSeVolume);
     Time::GetInstance()->SetTimeScale(0.0f);
 }
 
@@ -338,11 +366,11 @@ bool WorldFlip::Update(bool debugCameraActive){
         if ( time_ < hitStop_ ) { return true; }
         phase_ = Phase::Turn;
         time_ = 0.0f;
-        AudioManager::GetInstance()->PlayWave(kFlipSe, false, 0.6f);
+        AudioManager::GetInstance()->PlayWave(kFlipSe, false, kFlipSeVolume);
     }
 
     // 回り込み：カメラはプレイヤーを見たまま、弧を描いて180°。途中で少し遠ざかる
-    const float progress = Easing::Clamp01(time_ / ( std::max )( flipTime_, 0.05f ));
+    const float progress = Easing::Clamp01(time_ / ( std::max )( flipTime_, kMinFlipTime ));
     const float e = Easing::EaseInOutSine(progress);
     look_ = lookFrom_ + ( ( back_ ? 1.0f : 0.0f ) - lookFrom_ ) * e;
     if ( context_.camCtrl && context_.camera && context_.railField && player ) {
@@ -366,7 +394,7 @@ bool WorldFlip::UpdatePoints(){
     bool turned = false;
     for ( FlipPoint& point : points_ ) {
         const float dx = p.x - point.pos.x, dz = p.z - point.pos.z;
-        const bool inside = point.valid && dx * dx + dz * dz <= point.radius * point.radius && std::abs(p.y - point.pos.y) < 2.5f;
+        const bool inside = point.valid && dx * dx + dz * dz <= point.radius * point.radius && std::abs(p.y - point.pos.y) < kPointHeightRange;
         if ( inside && !point.inside && !turned ) {
             const bool wantBack = point.mode == 0 ? !back_ : point.mode == 2;
             if ( wantBack != back_ ) { BeginTurn(false, -1); turned = true; }
@@ -382,7 +410,7 @@ void WorldFlip::UpdatePointAnchors(){
     for ( FlipPoint& point : points_ ) {
         if ( point.rail < 0 && point.hasPos ) {
             // レールの番号が変わって外れた：前の場所に一番近いレールへ載せ直す（1.5m 以内）
-            float bestGap = 1.5f;
+            float bestGap = kPointReattachRange;
             for ( int r = 0; r < ( int ) rails.size(); ++r ) {
                 if ( rails[r].Nodes().size() < 2 ) { continue; }
                 const float d = rails[r].GetClosestDistance(point.pos);
@@ -442,7 +470,7 @@ void WorldFlip::ApplyBackdrop(bool playing){
         hidden.assign(items.size(), 0);
         for ( int i = 0; i < ( int ) items.size(); ++i ) {
             Vector3 lo, hi;
-            if ( context_.backdrop->WorldBounds(i, lo, hi) && lo.z > pivot.z + occludeGap_ && hi.y > pivot.y + 0.6f ) { hidden[i] = 1; }
+            if ( context_.backdrop->WorldBounds(i, lo, hi) && lo.z > pivot.z + occludeGap_ && hi.y > pivot.y + kOccludeMinHeight ) { hidden[i] = 1; }
         }
     }
     context_.backdrop->SetRuntimeHidden(hidden);
@@ -466,10 +494,10 @@ void WorldFlip::UpdateVisuals(bool playing){
     for ( int i = 0; i < ( int ) switches_.size(); ++i ) {
         Switch& sw = switches_[i];
         if ( !sw.dial ) { continue; }
-        sw.spin = ( std::max )( 0.0f, sw.spin - dt / 0.6f );
-        const float bob = std::sin(now * 2.2f + ( float ) i) * kBobAmp;
-        const float yaw = facingLook * kPi + 0.12f * std::sin(now * 0.9f + ( float ) i * 1.7f);
-        const float groundY = sw.rail >= 0 ? sw.pos.y - sw.height : sw.pos.y - 2.3f;
+        sw.spin = ( std::max )( 0.0f, sw.spin - dt / kSpinTime );
+        const float bob = std::sin(now * kBobSpeed + ( float ) i) * kBobAmp;
+        const float yaw = facingLook * kPi + kDialSwayAmp * std::sin(now * kDialSwaySpeed + ( float ) i * kDialSwayPhase);
+        const float groundY = sw.rail >= 0 ? sw.pos.y - sw.height : sw.pos.y - kFallbackSwitchHeight;
         sw.dial->Update({ sw.pos.x, sw.pos.y + FlipDial::kCenterAbove + bob, sw.pos.z }, groundY, yaw, sw.spin, cooling, now);
     }
 
@@ -526,17 +554,17 @@ void WorldFlip::ApplyEvening(float amount){
         const Vector4& from = savedLight_.lights[0].color;
         light->lights[0].color = { from.x + ( eveningLight_.x - from.x ) * evening_, from.y + ( eveningLight_.y - from.y ) * evening_,
                                    from.z + ( eveningLight_.z - from.z ) * evening_, from.w };
-        light->lights[0].intensity = savedLight_.lights[0].intensity * ( 1.0f - 0.12f * evening_ );
+        light->lights[0].intensity = savedLight_.lights[0].intensity * ( 1.0f - kEveningDim * evening_ );
         PostEffect* postEffect = PostEffect::GetInstance();
         postEffect->SetEffectActive(PostEffectType::ColorTint, true);
-        postEffect->SetColorTint(eveningTint_ * evening_, 1.0f, 0.55f, 0.3f);
+        postEffect->SetColorTint(eveningTint_ * evening_, 1.0f, kEveningTintGreen, kEveningTintBlue);
     }
     // 空：カメラを真ん中にした大きな筒（地平線より下まで伸ばして、下に隙間を作らない）。
     //   画像の横の真ん中（夕日）が -Z、つまり裏のカメラの正面に来る。表の奥の丘や空の板は筒より手前なので、そのまま見える
     if ( eveningSky_ && context_.camera ) {
         const Vector3 eye = context_.camera->GetWorldPosition();
-        eveningSky_->SetTranslation({ eye.x, eye.y + 30.0f, eye.z });
-        eveningSky_->SetScale({ 170.0f, 240.0f, 170.0f });
+        eveningSky_->SetTranslation({ eye.x, eye.y + kSkyLift, eye.z });
+        eveningSky_->SetScale(kSkyScale);
         eveningSky_->Update();
     }
 }
@@ -557,7 +585,7 @@ bool WorldFlip::SwitchRailPoint(const Switch& sw, Vector3& outPos, Vector3& outT
     outPos = rails[sw.rail].GetPositionByDistance(sw.dist);
     const Vector3 t = rails[sw.rail].GetTangentByDistance(sw.dist);
     const float len = std::sqrt(t.x * t.x + t.z * t.z);
-    outTangent = len > 1e-4f ? Vector3 { t.x / len, 0.0f, t.z / len } : Vector3 { 1.0f, 0.0f, 0.0f };
+    outTangent = len > kMinDirLength ? Vector3 { t.x / len, 0.0f, t.z / len } : Vector3 { 1.0f, 0.0f, 0.0f };
     return true;
 }
 
@@ -575,7 +603,7 @@ void WorldFlip::UpdateSwitchAnchors(){
             continue;
         }
         if ( sw.rail >= 0 ) { continue; } // レールが消えた：位置はそのまま（パネルに出す）
-        int best = -1; float bestDist = 0.0f, bestGap = 3.0f;
+        int best = -1; float bestDist = 0.0f, bestGap = kSwitchReattachRange;
         for ( int r = 0; r < ( int ) rails.size(); ++r ) {
             if ( rails[r].Nodes().size() < 2 ) { continue; }
             const float d = rails[r].GetClosestDistance(sw.pos);
@@ -620,7 +648,7 @@ void WorldFlip::BuildLinkRoute(int switchIndex, RailEditor* railEditor){
         link.push_back({ base.x + ( joint.x - base.x ) * t, base.y, base.z + ( joint.z - base.z ) * t });
     }
     std::vector<Vector3> back;
-    for ( float s = -linkBefore_; s <= linkAfter_ + 0.01f; s += 2.5f ) {
+    for ( float s = -linkBefore_; s <= linkAfter_ + kLinkEpsilon; s += kLinkStep ) {
         back.push_back({ joint.x + tangent.x * s, joint.y, joint.z + tangent.z * s });
     }
     if ( back.size() < 2 ) { return; }
@@ -649,7 +677,7 @@ void WorldFlip::FrameEditorCamera(Camera* camera, int switchIndex, bool back) co
     }
     const Vector3 side = CameraSideOf(tangent);
     const Vector3 look = back ? side : Vector3 { -side.x, 0.0f, -side.z }; // 表は手前から奥へ、裏は奥から手前へ
-    const float distance = 10.0f, height = 3.5f;
+    const float distance = kPreviewCameraDistance, height = kPreviewCameraHeight;
     camera->SetTranslation({ target.x - look.x * distance, target.y + height, target.z - look.z * distance });
     camera->SetRotation({ std::atan2(height - 1.0f, distance), std::atan2(look.x, look.z), 0.0f });
 }
@@ -673,7 +701,7 @@ int WorldFlip::PointNearMouse(const SceneEditContext& context, float maxPixels) 
         const FlipPoint& point = points_[i];
         if ( point.rail < 0 || !point.valid ) { continue; }
         const float onRoad = context.ScreenDistanceToMouse({ point.pos.x, point.pos.y + 0.5f, point.pos.z });
-        const float onLabel = context.ScreenDistanceToMouse({ point.pos.x, point.pos.y + 3.3f, point.pos.z });
+        const float onLabel = context.ScreenDistanceToMouse({ point.pos.x, point.pos.y + kPointLabelHeight, point.pos.z });
         const float distance = ( std::min )( onRoad, onLabel );
         if ( distance < bestDistance ) { bestDistance = distance; best = i; }
     }
@@ -700,7 +728,7 @@ void WorldFlip::UpdatePointDrag(const SceneEditContext& context){
         context.editor->SetExternalDragActive(true);
         if ( !ImGui::IsMouseDown(ImGuiMouseButton_Left) ) { draggingPoint_ = -1; return; }
         SceneEditContext::RailPick pick;
-        if ( context.PickRailPoint(0.0f, 60.0f, -1, 0.0f, pick) ) {
+        if ( context.PickRailPoint(0.0f, kPickRailPixels, -1, 0.0f, pick) ) {
             FlipPoint& point = points_[draggingPoint_];
             point.rail = pick.rail;
             point.dist = pick.dist;
@@ -717,7 +745,7 @@ void WorldFlip::UpdatePointDrag(const SceneEditContext& context){
         ErasePoint(selectedPoint_);
         return;
     }
-    const int hover = PointNearMouse(context, 28.0f);
+    const int hover = PointNearMouse(context, kPointPickPixels);
     if ( hover < 0 ) { return; }
     context.editor->SetExternalDragActive(true);
     ImGui::SetTooltip("切り替えポイント %d：ドラッグで動かす / 右クリックで消す（選んで Delete でも消せる）", hover);
@@ -789,7 +817,7 @@ void WorldFlip::UpdateGameViewTool(const SceneEditContext& context){
     if ( ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsKeyPressed(ImGuiKey_Escape) ) { tool_ = Tool::None; return; }
     context.editor->SetExternalDragActive(true);
     SceneEditContext::RailPick pick;
-    if ( !context.PickRailPoint(0.0f, 60.0f, -1, 0.0f, pick) ) { return; }
+    if ( !context.PickRailPoint(0.0f, kPickRailPixels, -1, 0.0f, pick) ) { return; }
     const auto& rails = context.Rails();
     const Vector3 at = rails[pick.rail].GetPositionByDistance(pick.dist);
 
@@ -871,7 +899,7 @@ void WorldFlip::DrawGameViewLabels(const SceneEditContext& context){
         if ( point.rail < 0 ) { continue; }
         snprintf(text, sizeof(text), "%d：%s", i, point.mode == 2 ? "ここから裏" : point.mode == 1 ? "ここから表" : "ここで反転");
         const ImU32 background = point.mode == 2 ? IM_COL32(40, 80, 170, 220) : point.mode == 1 ? IM_COL32(160, 120, 0, 220) : IM_COL32(90, 90, 90, 220);
-        label({ point.pos.x, point.pos.y + 3.3f, point.pos.z }, text, background);
+        label({ point.pos.x, point.pos.y + kPointLabelHeight, point.pos.z }, text, background);
     }
     for ( int r = 0; r < ( int ) rails.size(); ++r ) {
         const Side side = RailSide(r);

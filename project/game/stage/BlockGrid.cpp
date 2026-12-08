@@ -4,6 +4,10 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+    constexpr float kSameSideTolerance = 0.51f; // 同じ横ずれとみなす差(m。ブロック半分より少し大きく)
+}
+
 int BlockGrid::CellOf(float dist){ return ( int ) std::lround(dist); }
 
 void BlockGrid::Rebuild(const std::vector<PlacedBlock>& blocks){
@@ -20,7 +24,7 @@ int BlockGrid::Find(int rail, int cell, int level, float side) const{
     if ( found == cells_.end() ) return -1;
     for ( int index : found->second ) {
         const PlacedBlock& block = ( *blocks_ )[index];
-        if ( block.level == level && std::abs(block.side - side) < 0.51f ) return index;
+        if ( block.level == level && std::abs(block.side - side) < kSameSideTolerance ) return index;
     }
     return -1;
 }

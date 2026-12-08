@@ -6,6 +6,7 @@
 #include "engine/base/TimeManager.h"
 #include "engine/camera/Camera.h"
 #include "engine/graphics/RenderTexture.h"
+#include "engine/graphics/ResourceBarrier.h"
 #include "engine/utils/EditorManager.h"
 #ifdef USE_IMGUI
 #include "externals/imgui/imgui.h"
@@ -46,16 +47,6 @@ namespace {
         return std::string(text.begin(), text.end());
     }
     std::wstring Quote(const std::filesystem::path& path){ return L"\"" + path.wstring() + L"\""; }
-
-    void Transition(ID3D12GraphicsCommandList* commandList, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after){
-        D3D12_RESOURCE_BARRIER barrier {};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = resource;
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier.Transition.StateBefore = before;
-        barrier.Transition.StateAfter = after;
-        commandList->ResourceBarrier(1, &barrier);
-    }
 
     // 真ん中を 16:9 に切り抜いて outW×outH の RGB へ縮める（4点の平均）
     void DownscaleRgb(const uint8_t* source, uint32_t width, uint32_t height, uint32_t pitch, uint32_t outW, uint32_t outH, std::vector<uint8_t>& frame){
@@ -309,7 +300,7 @@ void ScreenCapture::PlanGrab(){
     EditorManager* editor = EditorManager::GetInstance();
     if ( shotRequested_ ) {
         shotRequested_ = false;
-        if ( captureMode_ == kGameHud && editor->IsActive() ) { SetEditorHidden(true); shotHidEditor_ = true; } // 写したら戻す
+        if ( captureMode_ == Source_GameHud && editor->IsActive() ) { SetEditorHidden(true); shotHidEditor_ = true; } // 写したら戻す
         frameGrab_.shot = true;
     }
     if ( recording_ && recLight_ ) {
@@ -331,21 +322,21 @@ void ScreenCapture::PlanGrab(){
     if ( replayOn_ && ( replayTick_++ % ( kFramesPerSecond / kReplayFps ) ) == 0 ) { frameGrab_.replay = true; }
     // 写すもの：ゲーム＋HUD はエディタが出ている間は作れない（ゲームが Game View に描かれる）→ ゲーム画面だけ
     frameSource_ = captureMode_;
-    if ( frameSource_ == kGameHud && editor->IsActive() ) { frameSource_ = kGame; }
+    if ( frameSource_ == Source_GameHud && editor->IsActive() ) { frameSource_ = Source_Game; }
 }
 
 void ScreenCapture::OnFinalImage(ID3D12GraphicsCommandList* commandList, RenderTexture* finalTarget){
-    if ( frameSource_ != kGame || !frameGrab_.Any() || copied_ || !finalTarget ) { return; }
+    if ( frameSource_ != Source_Game || !frameGrab_.Any() || copied_ || !finalTarget ) { return; }
     RecordCopy(commandList, finalTarget->GetResource().Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
 void ScreenCapture::OnBeforeImGui(ID3D12GraphicsCommandList* commandList, ID3D12Resource* backBuffer){
-    if ( frameSource_ != kGameHud || !frameGrab_.Any() || copied_ || !backBuffer ) { return; }
+    if ( frameSource_ != Source_GameHud || !frameGrab_.Any() || copied_ || !backBuffer ) { return; }
     RecordCopy(commandList, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
 void ScreenCapture::OnFrameEnd(ID3D12GraphicsCommandList* commandList, ID3D12Resource* backBuffer){
-    if ( frameSource_ != kScreen || !frameGrab_.Any() || copied_ || !backBuffer ) { return; }
+    if ( frameSource_ != Source_Screen || !frameGrab_.Any() || copied_ || !backBuffer ) { return; }
     RecordCopy(commandList, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET);
 }
 
@@ -375,7 +366,7 @@ void ScreenCapture::RecordCopy(ID3D12GraphicsCommandList* commandList, ID3D12Res
         grabHeight_ = desc.Height;
         grabFormat_ = desc.Format;
     }
-    Transition(commandList, resource, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    TransitionResource(commandList, resource, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_TEXTURE_COPY_LOCATION destination {};
     destination.pResource = readback_.Get();
     destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
@@ -385,7 +376,7 @@ void ScreenCapture::RecordCopy(ID3D12GraphicsCommandList* commandList, ID3D12Res
     source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     source.SubresourceIndex = 0;
     commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-    Transition(commandList, resource, D3D12_RESOURCE_STATE_COPY_SOURCE, state);
+    TransitionResource(commandList, resource, D3D12_RESOURCE_STATE_COPY_SOURCE, state);
     copied_ = true;
     copiedGrab_ = frameGrab_;
 }
@@ -558,7 +549,7 @@ void ScreenCapture::StartRecording(int limitFrames){
     recording_ = true;
     recordForTake_ = false;
     // ゲーム＋HUD を録る間は、エディタを隠す（止めたら戻す）
-    if ( captureMode_ == kGameHud && EditorManager::GetInstance()->IsActive() ) { SetEditorHidden(true); recordHidEditor_ = true; }
+    if ( captureMode_ == Source_GameHud && EditorManager::GetInstance()->IsActive() ) { SetEditorHidden(true); recordHidEditor_ = true; }
     UpdateFixedStep(); // きれいに録る時は、次のフレームから 1/60 秒で進める
 }
 
@@ -663,20 +654,20 @@ void ScreenCapture::CloseLightWriter(){
 void ScreenCapture::SaveReplay(){
     if ( !replayOn_ ) { Notify("直前を保存は OFF（パネルの設定で ON にできる）"); return; }
     if ( replayFrames_.size() < ( size_t ) kReplayFps / 2 ) { Notify("まだたまっていない"); return; }
-    auto frames = std::make_shared<std::deque<std::vector<uint8_t>>>(std::move(replayFrames_));
+    std::deque<std::vector<uint8_t>> frames = std::move(replayFrames_); // 書き出しのスレッドへ丸ごと渡す（共有しないので shared_ptr は使わない）
     replayFrames_.clear();
     ReplaySave save;
     save.raw = CaptureDir() / ( "replay_" + TimeStamp() + ".rgb" );
     save.width = replayW_;
     save.height = replayH_;
     const std::filesystem::path raw = save.raw;
-    save.written = std::async(std::launch::async, [frames, raw]{
+    const float seconds = frames.size() / ( float ) kReplayFps;
+    save.written = std::async(std::launch::async, [frames = std::move(frames), raw]{
         std::ofstream file(raw, std::ios::binary);
         if ( !file ) { return false; }
-        for ( const auto& frame : *frames ) { file.write(reinterpret_cast< const char* >( frame.data() ), ( std::streamsize ) frame.size()); }
+        for ( const auto& frame : frames ) { file.write(reinterpret_cast< const char* >( frame.data() ), ( std::streamsize ) frame.size()); }
         return ( bool ) file;
     });
-    const float seconds = frames->size() / ( float ) kReplayFps;
     replaySaves_.push_back(std::move(save));
     char text[64];
     std::snprintf(text, sizeof(text), "直前 %.1f 秒を GIF・mp4 にしている…", seconds);
@@ -956,7 +947,7 @@ void ScreenCapture::DrawOverlay(){
     const ImVec2 size = viewport->Size;
     const ImVec2 origin = viewport->Pos;
     // 「画面そのまま」を録っている間は、印が録画に入るので何も出さない
-    const bool quiet = recording_ && captureMode_ == kScreen;
+    const bool quiet = recording_ && captureMode_ == Source_Screen;
 
     // 3・2・1（大きな数字。録画はこの後から）
     if ( countdown_ >= 0.0f ) {
@@ -1055,11 +1046,11 @@ void ScreenCapture::DrawPanel([[maybe_unused]] const char* windowTitle){
 
     // ---- 写すもの ----
     ImGui::TextUnformatted("写すもの");
-    ImGui::SameLine(); ImGui::RadioButton("ゲーム画面だけ", &captureMode_, kGame);
+    ImGui::SameLine(); ImGui::RadioButton("ゲーム画面だけ", &captureMode_, Source_Game);
     if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("HUD もエディタも無い、ゲームの絵だけ"); }
-    ImGui::SameLine(); ImGui::RadioButton("ゲーム＋HUD", &captureMode_, kGameHud);
+    ImGui::SameLine(); ImGui::RadioButton("ゲーム＋HUD", &captureMode_, Source_GameHud);
     if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("遊んでいる時の画面（HUD 入り）。撮る・録る間はエディタを自動で隠して、終わったら戻す\n（直前を保存は、エディタが出ている間はゲーム画面だけになる）"); }
-    ImGui::SameLine(); ImGui::RadioButton("画面そのまま", &captureMode_, kScreen);
+    ImGui::SameLine(); ImGui::RadioButton("画面そのまま", &captureMode_, Source_Screen);
     if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("見えているまま（エディタの窓も入る）"); }
 
     // 今の様子

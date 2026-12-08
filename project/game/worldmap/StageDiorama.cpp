@@ -31,6 +31,54 @@ namespace {
     constexpr float kSleeperStep = 1.2f;   // 枕木の間
     constexpr float kTrackLift = 0.14f;    // 枕木の厚み（レールと汽車はこの上）
     constexpr float kTrainSpeed = 6.0f;    // 汽車の速さ(m/秒)
+    constexpr float kTrackCornerRatio = 0.45f; // 線路の角の丸みの半径(四角の短い方の半分に対する割合)
+    constexpr float kSleeperOverhang  = 0.9f;  // 枕木がレールの外へはみ出す長さ(左右の合計 m)
+    constexpr float kSleeperWidth     = 0.45f; // 枕木の幅(m)
+    constexpr float kTrackRailWidth   = 0.32f; // 線路のレール(布)の幅(m)
+    constexpr float kTrackRailLift    = 0.01f; // 線路のレール(布)を浮かせる高さ(m)
+    const Vector3   kTrackRailColor { 0.62f, 0.62f, 0.66f }; // 線路のレールの色(灰色)
+
+    // 箱庭を作る時
+    constexpr size_t kXyzCount       = 3;     // 座標・色の要素の数
+    constexpr float kSideMatch       = 0.01f; // ブロックの横の位置が同じとみなす差(m)
+    constexpr float kMinWindowDepth  = 4.0f;  // 切り抜く四角の奥行きの下限(m)
+    constexpr float kMinDepth        = 0.01f; // 台座の奥行きの下限(0 で割らないため)
+    constexpr float kEnemyWeight     = 4.0f;  // 四角の置き場所を選ぶ時の敵の重み
+    constexpr float kRoadWeight      = 0.2f;  // 同じく道(1m ごと)の重み
+    constexpr float kStartWeight     = 8.0f;  // 同じくスタートの重み
+    constexpr float kRangeEpsilon    = 0.01f; // 候補を並べる時に終わりを誤差で落とさない余裕(m)
+    constexpr float kScoreEpsilon    = 0.01f; // 点数が上回ったとみなす差
+    constexpr float kRoadInset       = 0.4f;  // 道を残す、四角のふちからの内側の幅(m)
+    constexpr float kItemInset       = 0.3f;  // 背景の物・敵・ゴールを残す、ふちからの内側の幅(m)
+    constexpr float kBlockInset      = 0.2f;  // ブロックを残す、ふちからの内側の幅(m)
+    constexpr float kMinGroundPiece  = 0.05f; // 切った地面を残す大きさの下限(m)
+    constexpr float kFlattenMargin   = 0.3f;  // 道の高さよりこれだけ上に出た物を平らにならす(m)
+    constexpr float kBaseSink        = 0.03f; // 草の台の上面を地面より下げる量(m)
+    constexpr float kMinBaseHeight   = 0.1f;  // 草の台の高さの下限(m)
+    constexpr float kAirEnemyLift    = 1.4f;  // 飛ぶ敵を浮かせる高さ(m)
+    constexpr float kBobPhaseStep    = 0.7f;  // 駒ごとの揺れの位相のずらし(秒)
+    constexpr float kGoalScale       = 1.2f;  // ゴールの駒の大きさの倍率
+    constexpr float kMinPathLength   = 10.0f; // なぞる道のりの下限(m)
+
+    // 跳ね・揺れ
+    constexpr float kSelectedScale    = 1.05f; // 選ばれている間の大きさ
+    constexpr float kBouncePeakScale  = 1.1f;  // 選んだ時に跳ねる一番大きい大きさ
+    constexpr float kBounceRiseTime   = 0.12f; // 跳ねて大きくなるまで(秒)
+    constexpr float kBounceSettleEnd  = 0.32f; // 選ばれている大きさに落ち着くまで(秒)
+    constexpr float kBounceSettleTime = 0.2f;  // 落ち着くのにかける時間(秒)
+    constexpr float kReleaseTime      = 0.2f;  // 離れた時に元の大きさへ戻るまで(秒)
+    constexpr float kBounceEndTime    = 0.4f;  // 跳ねを終える時間(秒)
+    constexpr float kSplashAmp        = 0.09f; // 飛び込まれた時の揺れの大きさ
+    constexpr float kSplashDamping    = 5.0f;  // 揺れが収まる速さ(1/秒)
+    constexpr float kSplashFreq       = 22.0f; // 揺れの速さ(ラジアン/秒)
+    constexpr float kSplashTime       = 1.5f;  // 揺れを終える時間(秒)
+    constexpr float kSpinWrapTurns    = 8.0f;  // 回った角度を巻き戻す周回数
+    constexpr float kReturnSpeedDive  = 12.0f; // 飛び込み中に正面へ戻る速さ(1/秒)
+    constexpr float kReturnSpeed      = 4.0f;  // 正面へ戻る速さ(1/秒)
+    constexpr float kGoalBobAmp       = 0.02f; // ゴールの駒が上下に揺れる幅(m)
+    constexpr float kGoalBobSpeed     = 3.0f;  // 上下に揺れる速さ(ラジアン/秒)
+    constexpr float kGoalSwayAmp      = 0.25f; // ゴールの駒が左右に向きを振る幅(ラジアン)
+    constexpr float kGoalSwaySpeed    = 1.4f;  // 向きを振る速さ(ラジアン/秒)
 
     // 角の丸い四角の輪（x,z。始点と終点が同じ）
     std::vector<Vector3> RoundedLoop(float cx, float cz, float hx, float hz, float radius, float y, float step){
@@ -96,7 +144,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     for ( size_t i = 0; i < lines.size(); ++i ) {
         SplineRail rail;
         for ( const json& point : lines[i] ) {
-            if ( point.is_array() && point.size() >= 3 ) { rail.AddNode({ point[0].get<float>(), point[1].get<float>(), point[2].get<float>() }); }
+            if ( point.is_array() && point.size() >= kXyzCount ) { rail.AddNode({ point[0].get<float>(), point[1].get<float>(), point[2].get<float>() }); }
         }
         rail.SetLineMode(At<int>(level, "railLineModes", i, 0));
         rail.BuildDistanceTable();
@@ -118,7 +166,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
             look.curl = skin.value("curl", look.curl);
             look.stitch = skin.value("stitch", look.stitch);
             look.layer = skin.value("layer", look.layer);
-            if ( skin.contains("color") && skin["color"].size() >= 3 ) {
+            if ( skin.contains("color") && skin["color"].size() >= kXyzCount ) {
                 look.color = { skin["color"][0].get<float>(), skin["color"][1].get<float>(), skin["color"][2].get<float>() };
             }
             rail.SetSkin(look);
@@ -136,7 +184,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     const json blocks = level.value("blocks", json::array());
     auto hasBlock = [&](int rail, float dist, int height, float side){
         for ( const json& other : blocks ) {
-            if ( other.value("rail", 0) == rail && other.value("level", 0) == height && std::fabs(other.value("side", 0.0f) - side) < 0.01f
+            if ( other.value("rail", 0) == rail && other.value("level", 0) == height && std::fabs(other.value("side", 0.0f) - side) < kSideMatch
                  && std::fabs(other.value("dist", 0.0f) - dist) < 0.5f ) { return true; }
         }
         return false;
@@ -177,8 +225,8 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     if ( hasStart ) { start = full[startRail].GetPositionByDistance(full[startRail].GetDistanceFromT(( float ) level.value("startNodeIndex", 0))); }
 
     // --- 切り抜く四角（ステージの中の m）。台座と同じ縦横の比 ---
-    const float windowDepth = ( std::max )( window.depth, 4.0f );
-    const float windowWidth = windowDepth * width / ( std::max )( depth, 0.01f );
+    const float windowDepth = ( std::max )( window.depth, kMinWindowDepth );
+    const float windowWidth = windowDepth * width / ( std::max )( depth, kMinDepth );
     Vector3 lo { 1e9f, 1e9f, 1e9f }, hi { -1e9f, -1e9f, -1e9f };
     for ( const SplineRail& rail : full ) {
         if ( !rail.Config().visible || rail.Nodes().size() < 2 ) { continue; }
@@ -199,7 +247,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
         for ( const BackdropItem& item : blockItems ) { points.push_back({ item.pos.x, item.pos.z, 2.0f }); }
         for ( const json& enemy : level.value("enemies", json::array()) ) {
             Vector3 p;
-            if ( railPoint(enemy.value("railIndex", -1), enemy.value("distance", 0.0f), p) ) { points.push_back({ p.x, p.z, 4.0f }); }
+            if ( railPoint(enemy.value("railIndex", -1), enemy.value("distance", 0.0f), p) ) { points.push_back({ p.x, p.z, kEnemyWeight }); }
         }
         for ( const json& coin : level.value("coins", json::array()) ) {
             Vector3 p;
@@ -209,13 +257,13 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
             if ( !rail.Config().visible || rail.Nodes().size() < 2 || rail.Config().skin.style == RailSkin::Hidden ) { continue; }
             for ( float d = 0.0f; d <= rail.GetLength(); d += 1.0f ) {
                 const Vector3 p = rail.GetPositionByDistance(d);
-                points.push_back({ p.x, p.z, 0.2f });
+                points.push_back({ p.x, p.z, kRoadWeight });
             }
         }
-        if ( hasStart ) { points.push_back({ start.x, start.z, 8.0f }); }
+        if ( hasStart ) { points.push_back({ start.x, start.z, kStartWeight }); }
         auto range = [](float a, float b, float size, std::vector<float>& out){
             if ( b - a <= size ) { out.push_back(( a + b ) * 0.5f); return; }
-            for ( float c = a + size * 0.5f; c <= b - size * 0.5f + 0.01f; c += 2.0f ) { out.push_back(c); }
+            for ( float c = a + size * 0.5f; c <= b - size * 0.5f + kRangeEpsilon; c += 2.0f ) { out.push_back(c); }
         };
         std::vector<float> xs, zs;
         range(lo.x - 2.0f, hi.x + 2.0f, windowWidth, xs);
@@ -227,7 +275,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
                 for ( const Weighted& p : points ) {
                     if ( std::fabs(p.x - x) <= windowWidth * 0.5f && std::fabs(p.z - z) <= windowDepth * 0.5f ) { score += p.w; }
                 }
-                if ( score > best + 0.01f ) { best = score; cx = x; cz = z; }
+                if ( score > best + kScoreEpsilon ) { best = score; cx = x; cz = z; }
             }
         }
     }
@@ -265,7 +313,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
         for ( int k = 0; k <= steps; ++k ) {
             const float d = length * ( float ) k / ( float ) steps;
             const Vector3 p = rail.GetPositionByDistance(d);
-            if ( inside(p.x, p.z, 0.4f) ) {
+            if ( inside(p.x, p.z, kRoadInset) ) {
                 if ( run.empty() ) { fromStart = ( k == 0 ); }
                 run.push_back(p);
                 holes.push_back(rail.IsHoleAtDistance(d) ? 1 : 0);
@@ -289,7 +337,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
         if ( backdrop_.IsGround(i) && backdrop_.WorldBounds(i, boxMin, boxMax) ) {
             const float cx0 = ( std::max )( boxMin.x, x0 ), cx1 = ( std::min )( boxMax.x, x1 );
             const float cz0 = ( std::max )( boxMin.z, z0 ), cz1 = ( std::min )( boxMax.z, z1 );
-            if ( cx1 - cx0 < 0.05f || cz1 - cz0 < 0.05f ) { backdrop_.RemoveItem(i); continue; }
+            if ( cx1 - cx0 < kMinGroundPiece || cz1 - cz0 < kMinGroundPiece ) { backdrop_.RemoveItem(i); continue; }
             if ( cx0 > boxMin.x || cx1 < boxMax.x || cz0 > boxMin.z || cz1 < boxMax.z ) {
                 // はみ出した分だけ縮めて、切り口を四角のふちへ合わせる
                 item.scale.x *= ( cx1 - cx0 ) / ( boxMax.x - boxMin.x );
@@ -306,7 +354,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
             lowestTop = ( std::min )( lowestTop, boxMax.y );
             continue;
         }
-        if ( !inside(item.pos.x, item.pos.z, 0.3f) ) { backdrop_.RemoveItem(i); }
+        if ( !inside(item.pos.x, item.pos.z, kItemInset) ) { backdrop_.RemoveItem(i); }
     }
     float railLow = 1e9f;
     for ( const SplineRail& rail : rails_ ) {
@@ -316,7 +364,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     // 目印の汽車：四角のふちに沿った線路。地面は道の高さより上を平らにならし、線路のまわりの物はどける
     const bool hasTrain = window.feature == "train";
     const float trackHx = windowWidth * 0.5f - kTrackInset, trackHz = windowDepth * 0.5f - kTrackInset;
-    const float trackRadius = ( std::min )( trackHx, trackHz ) * 0.45f;
+    const float trackRadius = ( std::min )( trackHx, trackHz ) * kTrackCornerRatio;
     float flatTop = -1e9f;
     for ( const SplineRail& rail : rails_ ) {
         for ( const Vector3& p : rail.Nodes() ) { flatTop = ( std::max )( flatTop, p.y ); }
@@ -330,14 +378,14 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
             if ( item.removed ) { continue; }
             Vector3 boxMin, boxMax;
             if ( backdrop_.IsGround(i) ) {
-                if ( backdrop_.WorldBounds(i, boxMin, boxMax) && boxMax.y > flatTop + 0.3f ) {
+                if ( backdrop_.WorldBounds(i, boxMin, boxMax) && boxMax.y > flatTop + kFlattenMargin ) {
                     item.pos.y -= boxMax.y - flatTop;
                     backdrop_.SetItem(i, item);
                 }
                 continue;
             }
             if ( onTrack(item.pos.x, item.pos.z) ) { backdrop_.RemoveItem(i); continue; }
-            if ( item.pos.y > flatTop + 0.3f ) {
+            if ( item.pos.y > flatTop + kFlattenMargin ) {
                 item.pos.y = flatTop;
                 backdrop_.SetItem(i, item);
             }
@@ -347,7 +395,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     {
         Vector3 modelMin, modelMax;
         if ( backdrop_.ModelBounds(kBaseModel, modelMin, modelMax) ) {
-            const float height = ( std::max )( lowestTop - 0.03f - groundBottom, 0.1f );
+            const float height = ( std::max )( lowestTop - kBaseSink - groundBottom, kMinBaseHeight );
             BackdropItem base;
             base.model = kBaseModel;
             base.scale = { windowWidth / ( modelMax.x - modelMin.x ), height / ( modelMax.y - modelMin.y ), windowDepth / ( modelMax.z - modelMin.z ) };
@@ -357,7 +405,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
         }
     }
     for ( const BackdropItem& item : blockItems ) {
-        if ( inside(item.pos.x, item.pos.z, 0.2f) && !onTrack(item.pos.x, item.pos.z) ) { backdrop_.AddItem(item); }
+        if ( inside(item.pos.x, item.pos.z, kBlockInset) && !onTrack(item.pos.x, item.pos.z) ) { backdrop_.AddItem(item); }
     }
     if ( hasTrain ) { BuildTrain(cx, cz, trackHx, trackHz, flatTop, camera); }
 
@@ -376,7 +424,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     // --- 敵とゴール（四角の中にある物だけ。ステージと同じ大きさの比で） ---
     for ( const json& enemy : level.value("enemies", json::array()) ) {
         Vector3 local;
-        if ( !railPoint(enemy.value("railIndex", -1), enemy.value("distance", 0.0f), local) || !inside(local.x, local.z, 0.3f)
+        if ( !railPoint(enemy.value("railIndex", -1), enemy.value("distance", 0.0f), local) || !inside(local.x, local.z, kItemInset)
              || onTrack(local.x, local.z) ) { continue; }
         const int type = enemy.value("type", 0);
         const char* model = type == 1 ? "enemyPlant" : type == 2 ? "enemyAir" : "enemyGround";
@@ -388,21 +436,21 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
         token.skinned->LoadClips("resources/enemy", fileName);
         token.skinned->SetClip(type == 2 ? "Fly" : "Idle", true);
         token.local = local;
-        if ( type == 2 ) { token.local.y += 1.4f; }
+        if ( type == 2 ) { token.local.y += kAirEnemyLift; }
         token.yaw = kPi; // こっち（カメラのある手前）を向く
         token.scale = ( std::max )( scale_, kMinToken ) * enemy.value("scale", 1.0f);
-        token.bobPhase = ( float ) tokens_.size() * 0.7f;
+        token.bobPhase = ( float ) tokens_.size() * kBobPhaseStep;
         tokens_.push_back(std::move(token));
     }
     const int goalRail = level.value("goalRailIndex", -1);
     if ( goalRail >= 0 && goalRail < ( int ) full.size() && full[goalRail].Nodes().size() >= 2 ) {
         const Vector3 goal = full[goalRail].GetPositionByDistance(full[goalRail].GetDistanceFromT(( float ) level.value("goalNodeIndex", 0)));
-        if ( inside(goal.x, goal.z, 0.3f) ) {
+        if ( inside(goal.x, goal.z, kItemInset) ) {
             Token token;
             token.obj = Obj3d::Create("menu_target");
             token.local = goal;
             token.yaw = kPi;
-            token.scale = ( std::max )( scale_, kMinToken ) * 1.2f;
+            token.scale = ( std::max )( scale_, kMinToken ) * kGoalScale;
             tokens_.push_back(std::move(token));
         }
     }
@@ -410,7 +458,7 @@ bool StageDiorama::Build(const std::string& stage, const Vector3& top, float wid
     coinCount_ = ( int ) level.value("coins", json::array()).size();
     pathLength_ = 0.0f;
     for ( const SplineRail& rail : rails_ ) { if ( rail.Config().skin.HasCloth() ) { pathLength_ += rail.GetLength(); } }
-    pathLength_ = ( std::max )( pathLength_, 10.0f );
+    pathLength_ = ( std::max )( pathLength_, kMinPathLength );
     // なぞり始め：スタートに近い道（スタートが無ければ、いちばん左の道の端）
     startRail_ = 0;
     startDist_ = 0.0f;
@@ -470,7 +518,7 @@ void StageDiorama::ApplyRoot(){
 
 // 線路：角の丸い四角の輪。枕木は段ボールの細い板、2本のレールは灰色の布。汽車はその上を走る
 void StageDiorama::BuildTrain(float cx, float cz, float halfWidth, float halfDepth, float height, Camera* camera){
-    const float radius = ( std::min )( halfWidth, halfDepth ) * 0.45f;
+    const float radius = ( std::min )( halfWidth, halfDepth ) * kTrackCornerRatio;
     SplineRail center;
     center.SetNodes(RoundedLoop(cx, cz, halfWidth, halfDepth, radius, height + kTrackLift, 0.5f));
     // 台座が回る向きと同じ向きに走らせる（逆向きだと、回るのと打ち消し合って止まって見える）
@@ -485,7 +533,7 @@ void StageDiorama::BuildTrain(float cx, float cz, float halfWidth, float halfDep
         sleeper.model = "craftLayer";
         sleeper.pos = { p.x, height, p.z };
         sleeper.rot = { 0.0f, std::atan2(tangent.x, tangent.z) * kDeg, 0.0f };
-        sleeper.scale = { kTrackGauge * 2.0f + 0.9f, kTrackLift, 0.45f };
+        sleeper.scale = { kTrackGauge * 2.0f + kSleeperOverhang, kTrackLift, kSleeperWidth };
         backdrop_.AddItem(sleeper);
     }
     // 2本のレール
@@ -498,11 +546,11 @@ void StageDiorama::BuildTrain(float cx, float cz, float halfWidth, float halfDep
         rail.AutoDetectType();
         RailSkin cloth = rail.Config().skin;
         cloth.style = RailSkin::Cloth;
-        cloth.width = 0.32f;
-        cloth.lift = 0.01f;
+        cloth.width = kTrackRailWidth;
+        cloth.lift = kTrackRailLift;
         cloth.curl = 0.0f;
         cloth.stitch = 0;
-        cloth.color = { 0.62f, 0.62f, 0.66f };
+        cloth.color = kTrackRailColor;
         rail.SetSkin(cloth);
         trackRails_.push_back(std::move(rail));
     }
@@ -523,34 +571,34 @@ void StageDiorama::Splash(){ splashTime_ = 0.0f; }
 void StageDiorama::Update(float deltaTime, bool previewing, const Camera* camera){
     if ( !built_ ) { return; }
     // 跳ね：選んだ時は 1.0 → 1.1 → 1.05、離れたら 1.05 → 1.0
-    float base = selected_ ? 1.05f : 1.0f;
+    float base = selected_ ? kSelectedScale : 1.0f;
     if ( bounceTime_ >= 0.0f ) {
         bounceTime_ += deltaTime;
         if ( selected_ ) {
             const float t = bounceTime_;
-            base = t < 0.12f ? Math::Lerp(1.0f, 1.1f, Easing::EaseOutQuad(t / 0.12f))
-                 : t < 0.32f ? Math::Lerp(1.1f, 1.05f, Easing::EaseInOutCubic(( t - 0.12f ) / 0.2f)) : 1.05f;
+            base = t < kBounceRiseTime ? Math::Lerp(1.0f, kBouncePeakScale, Easing::EaseOutQuad(t / kBounceRiseTime))
+                 : t < kBounceSettleEnd ? Math::Lerp(kBouncePeakScale, kSelectedScale, Easing::EaseInOutCubic(( t - kBounceRiseTime ) / kBounceSettleTime)) : kSelectedScale;
         } else {
-            base = Math::Lerp(1.05f, 1.0f, Easing::EaseOutQuad(Easing::Clamp01(bounceTime_ / 0.2f)));
+            base = Math::Lerp(kSelectedScale, 1.0f, Easing::EaseOutQuad(Easing::Clamp01(bounceTime_ / kReleaseTime)));
         }
-        if ( bounceTime_ > 0.4f ) { bounceTime_ = -1.0f; }
+        if ( bounceTime_ > kBounceEndTime ) { bounceTime_ = -1.0f; }
     }
     // 飛び込まれた時：水面のように揺れて収まる
     if ( splashTime_ >= 0.0f ) {
         splashTime_ += deltaTime;
-        base *= 1.0f + 0.09f * std::exp(-5.0f * splashTime_) * std::sin(splashTime_ * 22.0f);
-        if ( splashTime_ > 1.5f ) { splashTime_ = -1.0f; }
+        base *= 1.0f + kSplashAmp * std::exp(-kSplashDamping * splashTime_) * std::sin(splashTime_ * kSplashFreq);
+        if ( splashTime_ > kSplashTime ) { splashTime_ = -1.0f; }
     }
     bounce_ = base;
     // 選ばれている間は、台座ごとゆっくり回る。離れたら正面（1周の切れ目）へなめらかに戻る
     const float turn = 2.0f * kPi;
     if ( selected_ && !spinHold_ ) {
         yaw_ += deltaTime * turn / ( std::max )( spinSeconds_, 1.0f );
-        if ( yaw_ > turn * 8.0f ) { yaw_ -= turn * 8.0f; }
+        if ( yaw_ > turn * kSpinWrapTurns ) { yaw_ -= turn * kSpinWrapTurns; }
     } else {
         // 正面（1周の切れ目）へ。飛び込み中は、構えの間に戻り切るくらい速く
         const float front = std::round(yaw_ / turn) * turn;
-        yaw_ += ( front - yaw_ ) * ( std::min )( deltaTime * ( spinHold_ ? 12.0f : 4.0f ), 1.0f );
+        yaw_ += ( front - yaw_ ) * ( std::min )( deltaTime * ( spinHold_ ? kReturnSpeedDive : kReturnSpeed ), 1.0f );
     }
     ApplyRoot();
 
@@ -590,10 +638,10 @@ void StageDiorama::Update(float deltaTime, bool previewing, const Camera* camera
         } else if ( token.obj ) {
             // ゴールの駒はゆっくり揺れて目立たせる
             token.bobPhase += deltaTime;
-            position.y += 0.02f * std::sin(token.bobPhase * 3.0f);
+            position.y += kGoalBobAmp * std::sin(token.bobPhase * kGoalBobSpeed);
             token.obj->SetTranslation(position);
             token.obj->SetScale({ size, size, size });
-            token.obj->SetRotation({ 0.0f, token.yaw + yaw_ + 0.25f * std::sin(token.bobPhase * 1.4f), 0.0f });
+            token.obj->SetRotation({ 0.0f, token.yaw + yaw_ + kGoalSwayAmp * std::sin(token.bobPhase * kGoalSwaySpeed), 0.0f });
             token.obj->Update();
         }
     }

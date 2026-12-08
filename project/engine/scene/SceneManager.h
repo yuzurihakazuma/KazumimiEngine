@@ -16,6 +16,7 @@ class ISceneTransition;
 // シーンマネージャークラス
 class SceneManager : public Singleton<SceneManager> {
 	friend class Singleton<SceneManager>; // 土台（Singleton）だけが作れる
+	static constexpr float kDefaultFadeSeconds = 0.3f; // フェードアウト・フェードインの既定の長さ(秒)
 public:
 	// シーンマネージャーの初期化
 	void Update();
@@ -30,7 +31,7 @@ public:
 	void ChangeScene(std::unique_ptr<IScene> nextScene);
 
 	// フェード付きシーン切替：黒フェードアウト→切替→フェードイン
-	void ChangeSceneWithFade(const std::string& sceneName, float fadeOutSec = 0.3f, float fadeInSec = 0.3f);
+	void ChangeSceneWithFade(const std::string& sceneName, float fadeOutSec = kDefaultFadeSeconds, float fadeInSec = kDefaultFadeSeconds);
 	// フェード中か
 	bool IsFading() const { return fadeState_ != FadeState::None; }
 
@@ -67,8 +68,8 @@ private:
 	enum class FadeState{ None, FadeOut, FadeIn };
 	FadeState   fadeState_ = FadeState::None;
 	float       fadeTimer_ = 0.0f;
-	float       fadeOutDuration_ = 0.3f;
-	float       fadeInDuration_ = 0.3f;
+	float       fadeOutDuration_ = kDefaultFadeSeconds;
+	float       fadeInDuration_ = kDefaultFadeSeconds;
 	float       fadeAlpha_ = 0.0f;          // 黒オーバーレイの不透明度(0〜1)
 	std::string pendingSceneName_;          // フェードアウト後に作るシーン名
 	std::unique_ptr<Sprite> fadeSprite_;    // 全画面の黒オーバーレイ

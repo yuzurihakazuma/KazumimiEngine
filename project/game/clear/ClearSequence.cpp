@@ -36,6 +36,15 @@ namespace {
     constexpr float kRainLife = 2.6f;               // 降らせる紙吹雪の、消えるまでの長さ（ふつうの紙吹雪に対する倍）
     constexpr float kDustSpread = 1.6f;             // 着地の土ぼこりが広がる速さ(m/秒)
     constexpr int   kDustCount = 6;
+    constexpr float kDustRise = 0.9f;               // 着地の土ぼこりの上向きの速さ(m/秒)
+    constexpr float kDustLift = 0.1f;               // 土ぼこりを出す、足元からの高さ(m)
+    constexpr float kDustScale = 0.2f;              // 土ぼこりの粒の大きさ(m)
+    constexpr float kRainDepthMin = -1.5f;          // 紙吹雪を降らせる奥行きの範囲：奥側(m。カメラの方が +)
+    constexpr float kRainDepthMax = 0.6f;           // 紙吹雪を降らせる奥行きの範囲：手前側(m)
+    constexpr float kRainHeightMinRatio = 0.55f;    // 紙吹雪を降らせる高さの下限(設定の高さに対する割合)
+    constexpr unsigned kRainSeed = 11u;             // 紙吹雪の乱数の種
+    constexpr float kMinFlightTime = 0.2f;          // 着地までの時間の下限(秒)
+    constexpr float kMinWalkSpeed = 0.1f;           // 歩く速さの下限(m/秒。0 で割らない)
     const Vector4 kDustColor { 0.86f, 0.76f, 0.6f, 1.0f };
 
     // 恐竜の向き：position から target の方（水平）
@@ -52,8 +61,8 @@ namespace {
         if ( context.eggSystem ) {
             for ( int i = 0; i < kDustCount; ++i ) {
                 const float angle = 2.0f * Easing::kPi * static_cast<float>( i ) / static_cast<float>( kDustCount );
-                const Vector3 velocity { std::cos(angle) * kDustSpread, 0.9f, std::sin(angle) * kDustSpread };
-                context.eggSystem->SpawnPuff({ position.x, position.y + 0.1f, position.z }, velocity, kDustColor, 0.2f, 0.5f);
+                const Vector3 velocity { std::cos(angle) * kDustSpread, kDustRise, std::sin(angle) * kDustSpread };
+                context.eggSystem->SpawnPuff({ position.x, position.y + kDustLift, position.z }, velocity, kDustColor, kDustScale, 0.5f);
             }
         }
         if ( context.clearCamera ) {
@@ -123,8 +132,8 @@ namespace {
                 rainTimer_ = confetti.rainInterval;
                 const Vector3 right = VectorMath::Cross({ 0.0f, 1.0f, 0.0f }, context.toCamera * -1.0f);
                 std::uniform_real_distribution<float> across(-confetti.spread, confetti.spread);
-                std::uniform_real_distribution<float> depth(-1.5f, 0.6f);
-                std::uniform_real_distribution<float> height(confetti.height * 0.55f, confetti.height);
+                std::uniform_real_distribution<float> depth(kRainDepthMin, kRainDepthMax);
+                std::uniform_real_distribution<float> height(confetti.height * kRainHeightMinRatio, confetti.height);
                 const Vector3 at = context.landPoint + right * across(random_) + context.toCamera * depth(random_)
                                  + Vector3 { 0.0f, height(random_), 0.0f };
                 context.paperFx->Confetti(at, confetti.rain, kRainSpeed, kConfettiSize, kRainLife);
@@ -133,7 +142,7 @@ namespace {
 
     private:
         float rainTimer_ = 0.0f;
-        std::mt19937 random_ { 11u };
+        std::mt19937 random_ { kRainSeed };
     };
 
     // --- 幕：読み込み中のカード（段ボールの台紙に、恐竜・卵・敵の切り絵）で画面を覆って、次のシーンへ ---
@@ -193,8 +202,8 @@ void ClearSequence::UpdateActor(ClearContext& context, float deltaTime){
         if ( std::abs(remaining) > kArriveDistance ) {
             // 着地までの時間で、ちょうど着く速さ（歩く速さより速くはしない。行き過ぎないよう、残りの距離でも抑える）
             const ClearJump& jump = context.settings->jump;
-            const float timeLeft = ( std::max )( jump.land - jump.takeOff, 0.2f );
-            const float walkSpeed = ( std::max )( player.GetMoveSpeed(), 0.1f );
+            const float timeLeft = ( std::max )( jump.land - jump.takeOff, kMinFlightTime );
+            const float walkSpeed = ( std::max )( player.GetMoveSpeed(), kMinWalkSpeed );
             const float wanted = ( std::min )( context.stage->landAhead / timeLeft, walkSpeed );
             const float speed = ( std::min )( wanted, std::abs(remaining) / deltaTime );
             const float amount = std::clamp(speed / walkSpeed, 0.0f, 1.0f);

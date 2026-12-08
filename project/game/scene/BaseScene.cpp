@@ -34,6 +34,13 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+constexpr Vector3 kInitialCameraPosition = { 0.0f, 2.0f, -15.0f };  // メインカメラのはじめの位置
+constexpr UINT kRootEnvironmentMap = 9;                             // 環境マップのルートパラメータ番号（Object3D）
+constexpr float kGridSize = 20.0f;                                  // デバッグ用グリッドの広さ(m)
+constexpr Vector4 kGridColor = { 0.3f, 0.3f, 0.35f, 0.5f };         // デバッグ用グリッドの線の色
+}
+
 BaseScene::BaseScene() = default;
 BaseScene::~BaseScene() = default;
 
@@ -86,7 +93,7 @@ void BaseScene::SyncDemoPresence(){
 // メインカメラ／デバッグカメラの生成・エディタへの登録
 void BaseScene::SetupCameras(){
     camera_ = Camera::Create(); // ウィンドウサイズ等は内部で自動取得
-    camera_->SetTranslation({ 0.0f, 2.0f, -15.0f });
+    camera_->SetTranslation(kInitialCameraPosition);
     // 既定（アクティブ）カメラに設定 → 以降の Obj3d::Create は自動でこのカメラを使う
     Obj3dCommon::GetInstance()->SetDefaultCamera(camera_.get());
 
@@ -213,7 +220,7 @@ void BaseScene::DrawScene3D(ID3D12GraphicsCommandList* commandList){
 
     Obj3dCommon::GetInstance()->PreDraw(commandList);
     // 環境マップを束縛（PreDraw でルートシグネチャが張り直されるため毎フレーム必要）
-    SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(9, envMapSrv_);
+    SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootEnvironmentMap, envMapSrv_);
 
     // --- 不透明 ---
     if ( demoVisible ) { demo_->DrawOpaque(); } // 展示物（回転キューブ・スキンメッシュ）
@@ -238,7 +245,7 @@ void BaseScene::DrawScene3D(ID3D12GraphicsCommandList* commandList){
     // デバッグ描画：MRT（シーンRT）内で線を描く → ポストエフェクト/Bloomを通って
     //   Game View にも単体表示にも反映される（深度テストありで3D形状に隠れる）
     if ( EditorManager::GetInstance()->IsGridVisible() ) {
-        DebugDraw::GetInstance()->Grid(20.0f, 1.0f, { 0.3f, 0.3f, 0.35f, 0.5f }, 0.0f);
+        DebugDraw::GetInstance()->Grid(kGridSize, 1.0f, kGridColor, 0.0f);
     }
     DebugDraw::GetInstance()->Render(camera_.get());
 }
@@ -275,32 +282,9 @@ void BaseScene::ComposeFrame(ID3D12GraphicsCommandList* commandList){
 void BaseScene::DrawOverlayInto(ID3D12GraphicsCommandList* commandList, RenderTexture* target){
     if ( !target ) return;
     DirectXCommon* dxCommon = DirectXCommon::GetInstance();
-
-    // 読み取り用 → 描画用 に遷移
-    D3D12_RESOURCE_BARRIER barrier {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = target->GetResource().Get();
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    commandList->ResourceBarrier(1, &barrier);
-
-    // 描画先を設定（クリアはしない＝既存の絵の上に重ねる）
-    D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = target->GetRtvHandle();
-    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = dxCommon->GetDsvHandle();
-    commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
-    D3D12_VIEWPORT viewport = { 0.0f, 0.0f,
-        ( float ) dxCommon->GetClientWidth(), ( float ) dxCommon->GetClientHeight(), 0.0f, 1.0f };
-    D3D12_RECT scissor = { 0, 0, ( LONG ) dxCommon->GetClientWidth(), ( LONG ) dxCommon->GetClientHeight() };
-    commandList->RSSetViewports(1, &viewport);
-    commandList->RSSetScissorRects(1, &scissor);
-
+    target->BeginDrawOver(commandList, dxCommon); // 読み取り用 → 描画用（クリアしない＝今の絵の上に重ねる）
     OnDrawOverlay2D(commandList);
-
-    // 描画用 → 読み取り用 に戻す（この後 FinalBlit / Game View がサンプルする）
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    commandList->ResourceBarrier(1, &barrier);
+    target->PostDrawScene(commandList, dxCommon); // 描画用 → 読み取り用（この後 FinalBlit / Game View がサンプルする）
 }
 
 // =====================================================================

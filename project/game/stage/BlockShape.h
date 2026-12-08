@@ -19,6 +19,8 @@ namespace BlockShape {
     constexpr float kSurfaceY = 0.0f;
 
     constexpr int kTypeCount    = 9; // ブロックの種類数（BlockData::type と対応）
+    constexpr int kTypeSlope45  = 2; // 斜面45°
+    constexpr int kTypeSlope26  = 3; // ゆるい斜面26.6°
     constexpr int kTypeSpring   = 4; // ジャンプ台（上に飛び乗ると大きく跳ねる）
     constexpr int kTypeHatena   = 5; // ？ブロック（下から頭突きするとコインが出る。1回きり）
     constexpr int kTypeCloud    = 6; // すり抜け床（上には乗れる/下と横からは通り抜ける）
@@ -26,16 +28,18 @@ namespace BlockShape {
     constexpr int kTypePedestal = 8; // 台座ブロック（2×2m。道幅いっぱいの土台）
 
     // 斜面（2=45° / 3=ゆるい26°）か
-    inline bool IsSlope(int type){ return type == 2 || type == 3; }
+    inline bool IsSlope(int type){ return type == kTypeSlope45 || type == kTypeSlope26; }
     // 進行方向の半幅（斜面26°・横長・台座は2mぶん＝1.0、他は0.5）
     inline float FootprintHalf(int type){
-        return ( type == 3 || type == kTypeWide || type == kTypePedestal ) ? 1.0f : 0.5f;
+        return ( type == kTypeSlope26 || type == kTypeWide || type == kTypePedestal ) ? 1.0f : 0.5f;
     }
     // 道幅いっぱいに作ってある種類か（斜面・台座。モデルの幅 2m）。置くレールの道の幅に合わせて細くする
     inline bool IsRoadWide(int type){ return IsSlope(type) || type == kTypePedestal; }
     // 斜面のモデルを見た目だけ下げる量(m)。モデルは段ボールの筒を並べた形で、筒の上の線が、歩く面（当たり判定の直線）より
     //   平均で 45°＝0.19m・26°＝0.17m 高い。下げないと足が筒にめり込み、坂の上の端が隣のブロックより 5〜10cm 高く出る
-    inline float SlopeVisualDrop(int type){ return type == 2 ? 0.19f : ( type == 3 ? 0.165f : 0.0f ); }
+    constexpr float kSlope45VisualDrop = 0.19f;  // 斜面45°を見た目だけ下げる量(m)
+    constexpr float kSlope26VisualDrop = 0.165f; // ゆるい斜面26°を見た目だけ下げる量(m)
+    inline float SlopeVisualDrop(int type){ return type == kTypeSlope45 ? kSlope45VisualDrop : ( type == kTypeSlope26 ? kSlope26VisualDrop : 0.0f ); }
 }
 
 // 置かれたブロック1個（実行時）

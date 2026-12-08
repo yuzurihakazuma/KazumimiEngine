@@ -8,6 +8,14 @@ using namespace KazumimiEngine;
 namespace {
     // ここより下へ落ちた卵は割る（どこにも当たらず奈落へ落ちた時の後始末）
     const float kEggKillY = -30.0f;
+    constexpr float kHeldFollowRate = 8.0f;  // 持っている卵が目標の所へ寄る速さ(1/秒)
+    constexpr float kSpeedEpsilon   = 1e-4f; // 止まっているとみなす速さ(m/s)
+    constexpr float kSpinSpeed      = 3.0f;  // 卵が回る速さ(rad/s)
+    constexpr float kBornTime       = 0.25f; // 生まれてから通常の大きさへ膨らむまで(秒)
+    constexpr float kBornMinScale   = 0.3f;  // 生まれた瞬間の大きさ（通常の大きさに対する割合）
+    constexpr float kBornGrowScale  = 0.7f;  // 膨らんで足す大きさ（通常の大きさに対する割合）
+    constexpr float kThrowFlyTime   = 1.5f;  // 投げた卵が飛んでいられる時間(秒)
+    constexpr float kBrokenTime     = 0.3f;  // 割れてから消えるまで(秒)
 }
 
 Egg::Egg(const Vector3& birthPos) : pos_(birthPos), prevPos_(birthPos), target_(birthPos) {}
@@ -27,7 +35,7 @@ void Egg::Update(float dt){
     case EggState::Held: {
         // 生まれた所(プレイヤー付近)から目標スロットへ滑らかに寄る＝「生まれて後ろに並ぶ＆追従」。
         //   状態を分けず、毎フレーム目標へイージングで近づくだけ（生まれた直後も移動中も同じ処理）。
-        float easeFactor = ( std::min )( 8.0f * dt, 1.0f ); // ()でwindows.hのminマクロ展開を防ぐ
+        float easeFactor = ( std::min )( kHeldFollowRate * dt, 1.0f ); // ()でwindows.hのminマクロ展開を防ぐ
         pos_.x += ( target_.x - pos_.x ) * easeFactor;
         pos_.y += ( target_.y - pos_.y ) * easeFactor;
         pos_.z += ( target_.z - pos_.z ) * easeFactor;
@@ -41,7 +49,7 @@ void Egg::Update(float dt){
         prevPos_ = pos_;
         {   // 飛んでいる向きを覚えておく（壁で止まると速さは 0 になるので、その前に）
             const float speed = std::sqrt(vel_.x * vel_.x + vel_.y * vel_.y + vel_.z * vel_.z);
-            if ( speed > 1e-4f ) { flightDir_ = { vel_.x / speed, vel_.y / speed, vel_.z / speed }; }
+            if ( speed > kSpeedEpsilon ) { flightDir_ = { vel_.x / speed, vel_.y / speed, vel_.z / speed }; }
         }
         pos_.x += vel_.x * dt;
         pos_.y += vel_.y * dt;
@@ -63,12 +71,12 @@ void Egg::Update(float dt){
     if ( bornTimer_ > 0.0f ) { bornTimer_ -= dt; if ( bornTimer_ < 0.0f ) bornTimer_ = 0.0f; }
     // 産卵演出（SDF）中は回転を止めておく：SDF卵は回っていないので、
     // 交代の瞬間に斑点の向きが飛ばないよう「同じ向き(回転0)」から回り始める
-    if ( !visualHidden_ && !spinPaused_ ) { spinAngle_ += dt * 3.0f; }
+    if ( !visualHidden_ && !spinPaused_ ) { spinAngle_ += dt * kSpinSpeed; }
 
     if ( obj_ ) {
         // 生まれた直後は小さく→通常サイズへ膨らむ（ポンッと出る演出）
-        float born = 1.0f - ( bornTimer_ / 0.25f ); // 0→1
-        float growScale = 0.3f + 0.7f * std::clamp(born, 0.0f, 1.0f);
+        float born = 1.0f - ( bornTimer_ / kBornTime ); // 0→1
+        float growScale = kBornMinScale + kBornGrowScale * std::clamp(born, 0.0f, 1.0f);
         obj_->SetTranslation(pos_);
         obj_->SetScale({ baseScale_.x * growScale, baseScale_.y * growScale, baseScale_.z * growScale });
         obj_->SetRotation({ 0.0f, spinAngle_, 0.0f });
@@ -105,7 +113,7 @@ void Egg::Throw(const Vector3& dir, float speed){
     prevPos_ = pos_;
     hitObstacle_ = false;
     vel_      = { dir.x * speed, dir.y * speed, dir.z * speed };
-    flyTimer_ = 1.5f;
+    flyTimer_ = kThrowFlyTime;
     state_    = EggState::Flying;
 }
 
@@ -113,6 +121,6 @@ void Egg::Throw(const Vector3& dir, float speed){
 void Egg::Break(){
     if ( state_ == EggState::Broken ) return;
     state_       = EggState::Broken;
-    brokenTimer_ = 0.3f;
+    brokenTimer_ = kBrokenTime;
     justBroke_   = true; // 割れた瞬間（EggSystem が拾って星を弾けさせる）
 }

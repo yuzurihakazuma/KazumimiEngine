@@ -9,11 +9,13 @@ using namespace KazumimiEngine;
 namespace EnemyEditorWidgets {
 
 ImVec4 TypeColorOf(EnemyType type){
-    switch ( type ) {
-    case EnemyType::Zako:   return ImVec4(1.0f, 0.35f, 0.25f, 1.0f); // 赤
-    case EnemyType::Strong: return ImVec4(0.75f, 0.4f, 1.0f, 1.0f);  // 紫
-    default:                return ImVec4(0.35f, 0.8f, 1.0f, 1.0f);  // 水色
-    }
+    // EnemyType の並びと同じ順の表（色が違うだけなので、分岐ではなく表で持つ）
+    static const ImVec4 kTypeColors[kTypeCount] = {
+        ImVec4(1.0f, 0.35f, 0.25f, 1.0f), // Zako：赤
+        ImVec4(0.75f, 0.4f, 1.0f, 1.0f),  // Strong：紫
+        ImVec4(0.35f, 0.8f, 1.0f, 1.0f),  // Air：水色
+    };
+    return kTypeColors[std::clamp(( int ) type, 0, kTypeCount - 1)];
 }
 
 bool DrawTypeCombo(const char* label, EnemyType* type){

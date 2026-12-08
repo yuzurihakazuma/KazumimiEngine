@@ -23,11 +23,13 @@ const float kArcStepDeg = 12.0f;  // 円弧の刻み
 const float kPlainTopV0    = 0.89f;
 const float kPlainTopVSpan = 0.09f;
 
+constexpr float kMinDirLength = 1e-4f; // 向きとして使える最小の長さ
+
 // 点pの「外向き水平方向」（ノード中心 N から離れる向き）
 Vector3 OutwardFromNode(const Vector3& p, const Vector3& N){
     Vector3 o = { p.x - N.x, 0.0f, p.z - N.z };
     float l = Length(o);
-    if ( l < 1e-4f ) return { 1.0f, 0.0f, 0.0f };
+    if ( l < kMinDirLength ) return { 1.0f, 0.0f, 0.0f };
     return Multiply(o, 1.0f / l);
 }
 

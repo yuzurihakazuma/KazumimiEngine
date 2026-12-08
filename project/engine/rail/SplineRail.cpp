@@ -9,6 +9,25 @@ namespace KazumimiEngine {
 // 共通の数学関数（Length/Cross/Dot/Lerp/NormalizeSafe）は VectorMath に一本化した
 using namespace VectorMath;
 
+namespace {
+constexpr float kTinyLength        = 1e-6f; // 長さを 0 とみなす境目(m)
+constexpr float kTinyLengthSq      = 1e-8f; // 長さの2乗を 0 とみなす境目
+constexpr float kLevelMinLengthSq  = 1e-6f; // 終点の横向きを水平にそろえる時の、外積の長さの2乗の下限
+constexpr float kHermiteT2Coeff    = 3.0f;  // エルミート基底の t^2 の係数
+constexpr int   kSamplesPerSegment = 40;    // 距離テーブルで 1 区間を分ける数
+constexpr float kChordCheckOffset  = 0.1f;  // 接線の保険で前後を見る距離(m)
+constexpr float kMinChordSpan      = 1e-3f; // 接線の保険を使う最短の区間(m)
+constexpr float kChordAgreeCos     = 0.95f; // 接線と結んだ向きの食い違いを許す cos(約18°)
+constexpr float kJointEpsilon      = 1e-5f; // 端とみなす距離の誤差(m)
+constexpr float kRollRecoverMaxSlope = 0.7f; // ロールを水平へ戻す接線の傾き(|T.y|)の上限
+constexpr float kRollRecoverRate   = 0.15f; // ロールを水平へ戻す割合(1フレーム)
+constexpr float kTangentDeltaT     = 0.01f; // t で接線を求める時の前後の幅
+constexpr float kTangentSampleOffset = 0.1f; // 距離で接線を求める時に前後を見る距離(m)
+constexpr float kLoopMinSampleRatio = 4.0f; // ループで継ぎ目をまたいで見るのに要る長さ(見る距離の倍数)
+constexpr float kMinSampleSpan     = 1e-5f; // 前後の点が近すぎて向きを出せない幅(m)
+constexpr int   kCoarseSearchStride = 8;    // 近い点探しで粗く見る時の間隔(サンプル数)
+}
+
 // ========================================================
 // 追加: 指定したt（進行度）における座標を計算して返す関数
 // （Catmull-Rom スプラインを使用して滑らかな曲線を計算します）
@@ -71,7 +90,7 @@ Vector3 SplineRail::EvaluatePosition(float t) const{
     auto clampTangent = [&](Vector3 m){
         const float length = std::sqrt(m.x * m.x + m.y * m.y + m.z * m.z);
         const float limit = 2.0f * segmentLength;
-        if ( length > limit && length > 1e-6f ) { const float k = limit / length; m = { m.x * k, m.y * k, m.z * k }; }
+        if ( length > limit && length > kTinyLength ) { const float k = limit / length; m = { m.x * k, m.y * k, m.z * k }; }
         return m;
     };
     Vector3 m1 = clampTangent({ ( p2.x - p0.x ) * 0.5f, ( p2.y - p0.y ) * 0.5f, ( p2.z - p0.z ) * 0.5f });
@@ -84,8 +103,8 @@ Vector3 SplineRail::EvaluatePosition(float t) const{
         m2 = { links_.backTangent.x * segmentLength, links_.backTangent.y * segmentLength, links_.backTangent.z * segmentLength };
     }
     const float t2 = localT * localT, t3 = t2 * localT;
-    const float h00 = 2.0f * t3 - 3.0f * t2 + 1.0f, h10 = t3 - 2.0f * t2 + localT;
-    const float h01 = -2.0f * t3 + 3.0f * t2,       h11 = t3 - t2;
+    const float h00 = 2.0f * t3 - kHermiteT2Coeff * t2 + 1.0f, h10 = t3 - 2.0f * t2 + localT;
+    const float h01 = -2.0f * t3 + kHermiteT2Coeff * t2,       h11 = t3 - t2;
     Vector3 result;
     result.x = h00 * p1.x + h10 * m1.x + h01 * p2.x + h11 * m2.x;
     result.y = h00 * p1.y + h10 * m1.y + h01 * p2.y + h11 * m2.y;
@@ -140,7 +159,7 @@ void SplineRail::BuildDistanceTable(){
 
     // 1つの区間を何分割して距離を測るか（精度）
     // 大きいほど弧長(=等速移動)が正確になる。曲がりの強いレールでもブレにくくする
-    const int resolution = 40;
+    const int resolution = kSamplesPerSegment;
     int totalSamples = static_cast< int >( maxT * resolution );
     if ( totalSamples < 1 ) totalSamples = 1;
 
@@ -190,19 +209,19 @@ void SplineRail::BuildFrameCache(){
         //   前後 0.1m の点を結んだ向きと18°以上食い違う時は、結んだ向きを使う
         //   （始点で狂うと、その向きが RMF で坂の上まで運ばれて、道が横倒しにねじれていた）
         {
-            const float d0 = ( std::max )( frameDistance - 0.1f, 0.0f );
-            const float d1 = ( std::min )( frameDistance + 0.1f, totalLength_ );
+            const float d0 = ( std::max )( frameDistance - kChordCheckOffset, 0.0f );
+            const float d1 = ( std::min )( frameDistance + kChordCheckOffset, totalLength_ );
             const Vector3 a = GetPositionByDistance(d0), b = GetPositionByDistance(d1);
             const Vector3 chord { b.x - a.x, b.y - a.y, b.z - a.z };
-            if ( d1 - d0 > 1e-3f && Dot(chord, chord) > 1e-8f ) {
+            if ( d1 - d0 > kMinChordSpan && Dot(chord, chord) > kTinyLengthSq ) {
                 const Vector3 chordDir = NormalizeSafe(chord, frame.tangent);
-                if ( Dot(chordDir, frame.tangent) < 0.95f ) { frame.tangent = chordDir; }
+                if ( Dot(chordDir, frame.tangent) < kChordAgreeCos ) { frame.tangent = chordDir; }
             }
         }
         // 端どうしでつながった端：相手と共通の向きをそのまま使う。
         //   前後 0.1m から測る向きは、端では片側しか見られず、曲がっている所で相手と 2° ほど食い違う
-        const bool jointFront = !links_.isLoop && links_.hasFrontTangent && frameDistance <= 1e-5f;
-        const bool jointBack  = !links_.isLoop && links_.hasBackTangent && frameDistance >= totalLength_ - 1e-5f;
+        const bool jointFront = !links_.isLoop && links_.hasFrontTangent && frameDistance <= kJointEpsilon;
+        const bool jointBack  = !links_.isLoop && links_.hasBackTangent && frameDistance >= totalLength_ - kJointEpsilon;
         if ( jointFront ) { frame.tangent = links_.frontTangent; }
         if ( jointBack )  { frame.tangent = links_.backTangent; }
         const Vector3& T = frame.tangent;
@@ -210,26 +229,26 @@ void SplineRail::BuildFrameCache(){
         Vector3 right;
         if ( i == 0 ) {
             right = Cross(worldUp, T);
-            if ( Dot(right, right) < 1e-8f ) { right = Cross({ 0.0f, 0.0f, 1.0f }, T); } // 真上向きの保険
+            if ( Dot(right, right) < kTinyLengthSq ) { right = Cross({ 0.0f, 0.0f, 1.0f }, T); } // 真上向きの保険
             right = NormalizeSafe(right, { 1.0f, 0.0f, 0.0f });
         } else {
             // RMF: 前フレームの right を現在の接線に直交化して運ぶ
             right = { prevRight.x - T.x * Dot(prevRight, T),
                   prevRight.y - T.y * Dot(prevRight, T),
                   prevRight.z - T.z * Dot(prevRight, T) };
-            if ( Dot(right, right) < 1e-8f ) {
+            if ( Dot(right, right) < kTinyLengthSq ) {
                 right = Cross(worldUp, T);
-                if ( Dot(right, right) < 1e-8f ) { right = Cross({ 0.0f, 0.0f, 1.0f }, T); }
+                if ( Dot(right, right) < kTinyLengthSq ) { right = Cross({ 0.0f, 0.0f, 1.0f }, T); }
             }
             right = NormalizeSafe(right, { 1.0f, 0.0f, 0.0f });
 
             // ロール回復：接線が水平寄りなら理想の right（水平）へ少しずつ戻す
-            if ( std::abs(T.y) < 0.7f ) {
+            if ( std::abs(T.y) < kRollRecoverMaxSlope ) {
                 Vector3 ideal = Cross(worldUp, T);
-                if ( Dot(ideal, ideal) > 1e-8f ) {
+                if ( Dot(ideal, ideal) > kTinyLengthSq ) {
                     ideal = NormalizeSafe(ideal, { 1.0f, 0.0f, 0.0f });
                     if ( Dot(ideal, right) < 0.0f ) { ideal = { -ideal.x, -ideal.y, -ideal.z }; } // 反転側へ回復しない
-                    right = NormalizeSafe(Math::Lerp(right, ideal, 0.15f), { 1.0f, 0.0f, 0.0f });
+                    right = NormalizeSafe(Math::Lerp(right, ideal, kRollRecoverRate), { 1.0f, 0.0f, 0.0f });
                 }
             }
         }
@@ -238,7 +257,7 @@ void SplineRail::BuildFrameCache(){
         //   つなぎ目で 2 本の道の断面が食い違う（幅の端で 1cm ほどの段になる）
         if ( jointBack && i > 0 ) {
             Vector3 level = Cross(worldUp, T);
-            if ( Dot(level, level) > 1e-6f ) {
+            if ( Dot(level, level) > kLevelMinLengthSq ) {
                 level = NormalizeSafe(level, right);
                 if ( Dot(level, right) < 0.0f ) { level = { -level.x, -level.y, -level.z }; }
                 right = level;
@@ -260,7 +279,7 @@ SplineRail::RailFrame SplineRail::GetFrameAtDistance(float distance) const{
         fallbackFrame.position = GetPositionByDistance(distance);
         fallbackFrame.tangent  = NormalizeSafe(GetTangentByDistance(distance), { 1.0f, 0.0f, 0.0f });
         Vector3 right = Cross({ 0.0f, 1.0f, 0.0f }, fallbackFrame.tangent);
-        if ( Dot(right, right) < 1e-8f ) { right = Cross({ 0.0f, 0.0f, 1.0f }, fallbackFrame.tangent); }
+        if ( Dot(right, right) < kTinyLengthSq ) { right = Cross({ 0.0f, 0.0f, 1.0f }, fallbackFrame.tangent); }
         fallbackFrame.right = NormalizeSafe(right, { 1.0f, 0.0f, 0.0f });
         fallbackFrame.up = NormalizeSafe(Cross(fallbackFrame.tangent, fallbackFrame.right), { 1.0f, 0.0f, 0.0f });
         return fallbackFrame;
@@ -300,7 +319,7 @@ float SplineRail::GetTFromDistance(float targetDistance) const{
 }
 
 Vector3 SplineRail::EvaluateTangent(float t) const{
-    float delta = 0.01f;
+    float delta = kTangentDeltaT;
     float maxT = nodes_.empty() ? 0.0f : static_cast< float >( nodes_.size() - 1 );
 
     float t1, t2;
@@ -338,11 +357,11 @@ Vector3 SplineRail::GetPositionByDistance(float distance) const{
 
 // 距離 s における進行方向（距離空間で前後をサンプルするので端でも反転しない）
 Vector3 SplineRail::GetTangentByDistance(float distance) const{
-    const float sampleOffset = 0.1f; // 前後 10cm を見て向きを求める
+    const float sampleOffset = kTangentSampleOffset; // 前後 10cm を見て向きを求める
     float distBehind = distance - sampleOffset;
     float distAhead = distance + sampleOffset;
 
-    if ( links_.isLoop && totalLength_ > sampleOffset * 4.0f ) {
+    if ( links_.isLoop && totalLength_ > sampleOffset * kLoopMinSampleRatio ) {
         // ループは継ぎ目をまたいでラップしてサンプル（シームでも向きが滑らか）
         auto wrap = [&](float dist) -> float{
             while ( dist < 0.0f )          dist += totalLength_;
@@ -359,7 +378,7 @@ Vector3 SplineRail::GetTangentByDistance(float distance) const{
 
     if ( distBehind < 0.0f ) distBehind = 0.0f;
     if ( distAhead > totalLength_ ) distAhead = totalLength_;
-    if ( distAhead - distBehind < 1e-5f ) return { 0.0f, 0.0f, 1.0f };
+    if ( distAhead - distBehind < kMinSampleSpan ) return { 0.0f, 0.0f, 1.0f };
 
     Vector3 posBehind = GetPositionByDistance(distBehind);
     Vector3 posAhead = GetPositionByDistance(distAhead);
@@ -377,7 +396,7 @@ float SplineRail::GetClosestDistance(const Vector3& worldPos) const{
     const int sampleCount = ( int ) distanceTable_.size();
 
     // 1. 粗い走査：8個おきにサンプルして最も近い大まかな位置を見つける
-    const int stride = 8;
+    const int stride = kCoarseSearchStride;
     float bestDistSq = 1e30f;
     int   bestIndex = 0;
     for ( int i = 0; i < sampleCount; i += stride ) {

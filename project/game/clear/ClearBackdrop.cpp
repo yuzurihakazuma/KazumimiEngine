@@ -15,6 +15,7 @@ namespace {
     constexpr float kRiseDepth = 18.0f;   // せり上がる前の深さ(m)
     constexpr float kRiseTime = 0.9f;     // せり上がる時間(秒)
     constexpr float kRiseStagger = 0.06f; // 1 つずつの遅れ(秒)
+    constexpr float kMinDirLength = 1e-4f; // 向きの長さがこれ以下なら向きなしとみなす
 }
 
 ClearBackdrop::ClearBackdrop() = default;
@@ -40,7 +41,7 @@ void ClearBackdrop::Initialize(const std::vector<ClearBackdropItem>& items){
 void ClearBackdrop::Begin(const Vector3& origin, const Vector3& back){
     origin_ = origin;
     const float length = std::sqrt(back.x * back.x + back.z * back.z);
-    back_ = ( length > 1e-4f ) ? Vector3 { back.x / length, 0.0f, back.z / length } : Vector3 { 1.0f, 0.0f, 0.0f };
+    back_ = ( length > kMinDirLength ) ? Vector3 { back.x / length, 0.0f, back.z / length } : Vector3 { 1.0f, 0.0f, 0.0f };
     right_ = { back_.z, 0.0f, -back_.x };              // カメラから見て右
     faceYaw_ = std::atan2(-back_.x, -back_.z);           // 表（+Z）をカメラの方へ
     time_ = 0.0f;

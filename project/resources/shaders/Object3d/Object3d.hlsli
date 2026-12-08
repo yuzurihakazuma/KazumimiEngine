@@ -33,7 +33,7 @@ struct DirectionalLight
 
 struct DirectionalLightData
 {
-    DirectionalLight lights[4]; // MAX_DIRECTIONAL_LIGHTS = 4
+    DirectionalLight lights[4]; // kMaxDirectionalLights = 4
     int activeCount;
     float3 padding; // 16バイトアライメント用の空き箱
 };

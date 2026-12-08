@@ -9,15 +9,24 @@
 using namespace KazumimiEngine;
 
 namespace {
+    constexpr int     kQuadCorners      = 4;      // リボン 1 枚の頂点数
+    constexpr float   kLineThickness    = 0.08f;  // 線の太さ(m)
+    constexpr Vector4 kLineColor        = { 0.2f, 1.0f, 0.35f, 1.0f }; // 通常区間の色：明るい緑
+    constexpr Vector4 kHoleColor        = { 1.0f, 0.2f, 0.15f, 1.0f }; // 穴区間の色：赤
+    constexpr float   kLayEndEpsilon    = 0.001f; // 線を並べる時に終点を誤差で落とさない余裕(m)
+    constexpr float   kMinSegmentLength = 1e-4f;  // リボンを作る区間の長さの下限(m)
+    constexpr uint32_t kSlotMaxVertices = 4096;   // 1 本ぶんのメッシュの頂点数の上限
+    constexpr uint32_t kSlotMaxIndices  = 12288;  // 1 本ぶんのメッシュのインデックス数の上限
+
     // 1セグメント（十字リボン2枚=4三角形）を out へ追加する。
     //   断面は「横リボン＋縦リボン」の十字型で、どの方向から見ても線に見える
     void AppendCrossRibbon(Model::ModelData& out, const SplineRail::RailFrame& f0,
                            const SplineRail::RailFrame& f1, float half){
         auto quad = [&](const Vector3& a0, const Vector3& a1, const Vector3& b1, const Vector3& b0, const Vector3& normal){
             uint32_t base = static_cast< uint32_t >( out.vertices.size() );
-            const Vector3 ps[4] = { a0, a1, b1, b0 };
-            const Vector2 uv[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-            for ( int k = 0; k < 4; ++k ) {
+            const Vector3 ps[kQuadCorners] = { a0, a1, b1, b0 };
+            const Vector2 uv[kQuadCorners] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
+            for ( int k = 0; k < kQuadCorners; ++k ) {
                 Model::VertexData v {};
                 v.position = { ps[k].x, ps[k].y, ps[k].z, 1.0f };
                 v.normal = normal;
@@ -45,9 +54,9 @@ void RailMarkers::Build(const std::vector<SplineRail>& rails, Camera* camera, ui
     slotsUsed_ = 0;
 
     const float spacing   = 0.5f;
-    const float thickness = 0.08f;
-    const Vector4 lineColor = { 0.2f, 1.0f, 0.35f, 1.0f }; // 通常区間：明るい緑
-    const Vector4 holeColor = { 1.0f, 0.2f, 0.15f, 1.0f }; // 穴区間：赤
+    const float thickness = kLineThickness;
+    const Vector4 lineColor = kLineColor; // 通常区間：明るい緑
+    const Vector4 holeColor = kHoleColor; // 穴区間：赤
 
     for ( int railIdx = 0; railIdx < ( int ) rails.size(); ++railIdx ) {
         const SplineRail& rail = rails[railIdx];
@@ -64,10 +73,10 @@ void RailMarkers::Build(const std::vector<SplineRail>& rails, Camera* camera, ui
         Model::ModelData lineData, holeData;
         SplineRail::RailFrame prev = rail.GetFrameAtDistance(0.0f);
         float prevS = 0.0f;
-        for ( float s = spacing; s <= len + 0.001f; s += spacing ) {
+        for ( float s = spacing; s <= len + kLayEndEpsilon; s += spacing ) {
             float clamped = ( s > len ) ? len : s;
             SplineRail::RailFrame cur = rail.GetFrameAtDistance(clamped);
-            if ( clamped - prevS > 1e-4f ) {
+            if ( clamped - prevS > kMinSegmentLength ) {
                 AppendCrossRibbon(isHole(( prevS + clamped ) * 0.5f) ? holeData : lineData, prev, cur, thickness * 0.5f);
             }
             prev = cur;
@@ -92,7 +101,7 @@ void RailMarkers::Emit(const Model::ModelData& data, int railIdx, const Vector4&
         slot->model = std::make_unique<Model>();
         // 白テクスチャ（GamePlayScene が先読み済み）＋マテリアル色で単色の線にする
         slot->model->InitializeDynamic(ModelManager::GetInstance()->GetModelCommon(),
-                                       4096, 12288, "resources/block/white1x1.png");
+                                       kSlotMaxVertices, kSlotMaxIndices, "resources/block/white1x1.png");
         slot->obj = std::make_unique<Obj3d>();
         slot->obj->Initialize(slot->model.get());
         slot->obj->SetPipelineType(PipelineType::Object3D_CullNone);

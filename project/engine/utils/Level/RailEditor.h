@@ -332,6 +332,8 @@ public:
     void  RestoreAllJoints();
 
 private:
+    // 編集対象のレール番号が今のレールの数の中にあるか（各タブ・操作の入口で見る）
+    bool HasEditRail() const { return currentEditRailIndex_ >= 0 && currentEditRailIndex_ < ( int ) data_->railLines.size(); }
     // 編集対象（所有しない）。アドレスは LevelEditor の levelData_ メンバで安定。
     LevelData* data_ = nullptr;
 

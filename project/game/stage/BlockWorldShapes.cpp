@@ -6,6 +6,17 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+    constexpr float kCloudCenterUp   = 0.93f; // すり抜け床の網の中心の高さ(m。モデルの高さ 0.86〜1.0)
+    constexpr float kCloudHalfHeight = 0.07f; // すり抜け床の網の厚みの半分(m)
+    constexpr float kMinSweepStep    = 0.05f; // 区間を調べる刻みの最小(m)
+    constexpr int   kMaxSweepSteps   = 96;    // 区間を調べる回数の上限
+    constexpr int   kAxisCount       = 3;     // 箱の軸の数
+    constexpr float kParallelEpsilon = 1e-6f; // レイが面と平行とみなす長さ
+    constexpr int   kBoxCorners      = 8;     // 箱の頂点の数
+    constexpr int   kBoxEdges        = 12;    // 箱の辺の数
+}
+
 bool BlockWorldShapes::MakeBox(const std::vector<SplineRail>& rails, const PlacedBlock& block, Box& box){
     Vector3 origin {}; float yaw = 0.0f; float pitch = 0.0f;
     if ( !BlockShape::PoseOnRail(rails, block, origin, yaw, &pitch) ) return false;
@@ -23,7 +34,7 @@ bool BlockWorldShapes::MakeBox(const std::vector<SplineRail>& rails, const Place
     float halfAlong  = BlockShape::FootprintHalf(block.type);
     float halfHeight = kHalf;
     float centerUp   = kHalf; // 底面中心（原点）から箱の中心までの高さ
-    if ( block.type == BlockShape::kTypeCloud ) { centerUp = 0.93f; halfHeight = 0.07f; } // マスの上の端の網（モデルの高さ 0.86〜1.0）
+    if ( block.type == BlockShape::kTypeCloud ) { centerUp = kCloudCenterUp; halfHeight = kCloudHalfHeight; } // マスの上の端の網（モデルの高さ 0.86〜1.0）
     box.half   = { halfSide, halfHeight, halfAlong };
     box.center = { origin.x + box.up.x * centerUp,
                    origin.y + box.up.y * centerUp,
@@ -82,7 +93,7 @@ bool BlockWorldShapes::SweepSphere(const Vector3& from, const Vector3& to, float
     if ( candidates.empty() ) return false;
 
     // 区間を球の半径の半分刻みで進めて調べる（速い弾が薄い壁を1フレームで飛び越さない）
-    int steps = std::clamp(( int ) std::ceil(length / ( std::max )( radius * 0.5f, 0.05f )), 1, 96);
+    int steps = std::clamp(( int ) std::ceil(length / ( std::max )( radius * 0.5f, kMinSweepStep )), 1, kMaxSweepSteps);
     Vector3 lastFree = from;
     for ( int i = 1; i <= steps; ++i ) {
         float t = ( float ) i / ( float ) steps;
@@ -104,15 +115,15 @@ bool BlockWorldShapes::Raycast(const Vector3& origin, const Vector3& direction, 
     for ( const Box& box : boxes_ ) {
         // レイを箱のローカル座標へ（3軸それぞれの板の間に入る区間の重なり＝スラブ法）
         Vector3 delta = { origin.x - box.center.x, origin.y - box.center.y, origin.z - box.center.z };
-        const Vector3* axes[3] = { &box.right, &box.up, &box.forward };
-        const float halves[3] = { box.half.x, box.half.y, box.half.z };
+        const Vector3* axes[kAxisCount] = { &box.right, &box.up, &box.forward };
+        const float halves[kAxisCount] = { box.half.x, box.half.y, box.half.z };
         float tEnter = 0.0f, tExit = 1e9f;
         int   enterAxis = 1, enterSign = 1;
         bool  miss = false;
-        for ( int axis = 0; axis < 3 && !miss; ++axis ) {
+        for ( int axis = 0; axis < kAxisCount && !miss; ++axis ) {
             float localOrigin = delta.x * axes[axis]->x + delta.y * axes[axis]->y + delta.z * axes[axis]->z;
             float localDir    = direction.x * axes[axis]->x + direction.y * axes[axis]->y + direction.z * axes[axis]->z;
-            if ( std::abs(localDir) < 1e-6f ) {
+            if ( std::abs(localDir) < kParallelEpsilon ) {
                 if ( std::abs(localOrigin) > halves[axis] ) { miss = true; }
                 continue;
             }
@@ -137,8 +148,8 @@ bool BlockWorldShapes::Raycast(const Vector3& origin, const Vector3& direction, 
 void BlockWorldShapes::DrawWire(const Box& box, const Vector4& color, float inflate){
     DebugDraw* debugDraw = DebugDraw::GetInstance();
     // 8頂点（ビット0=道幅 / ビット1=上下 / ビット2=進行方向）
-    Vector3 corners[8];
-    for ( int i = 0; i < 8; ++i ) {
+    Vector3 corners[kBoxCorners];
+    for ( int i = 0; i < kBoxCorners; ++i ) {
         float signX = ( i & 1 ) ? 1.0f : -1.0f;
         float signY = ( i & 2 ) ? 1.0f : -1.0f;
         float signZ = ( i & 4 ) ? 1.0f : -1.0f;
@@ -156,11 +167,11 @@ void BlockWorldShapes::DrawWire(const Box& box, const Vector4& color, float infl
             box.center.y + box.right.y * offsetX + box.up.y * offsetY + box.forward.y * offsetZ,
             box.center.z + box.right.z * offsetX + box.up.z * offsetY + box.forward.z * offsetZ };
     }
-    const int edges[12][2] = {
+    constexpr int kEdges[kBoxEdges][2] = {
         { 0, 1 }, { 2, 3 }, { 4, 5 }, { 6, 7 },   // 道幅方向
         { 0, 2 }, { 1, 3 }, { 4, 6 }, { 5, 7 },   // 上下
         { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } }; // 進行方向
-    for ( const auto& edge : edges ) { debugDraw->Line(corners[edge[0]], corners[edge[1]], color); }
+    for ( const auto& edge : kEdges ) { debugDraw->Line(corners[edge[0]], corners[edge[1]], color); }
 }
 
 void BlockWorldShapes::DrawAll(const Vector4& color) const{

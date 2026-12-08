@@ -33,9 +33,10 @@ public:
     }
 
 private:
+    static constexpr int kRailKeyShift = 32; // キーの上位にレール番号を入れる bit の位置
     // (レール, 1mセル) を1つの整数キーにまとめる
     static uint64_t KeyOf(int rail, int cell){
-        return ( static_cast< uint64_t >( static_cast< uint32_t >( rail ) ) << 32 ) | static_cast< uint32_t >( cell );
+        return ( static_cast< uint64_t >( static_cast< uint32_t >( rail ) ) << kRailKeyShift ) | static_cast< uint32_t >( cell );
     }
 
     const std::vector<PlacedBlock>* blocks_ = nullptr;

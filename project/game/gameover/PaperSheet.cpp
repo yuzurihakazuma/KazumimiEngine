@@ -24,6 +24,33 @@ namespace {
     constexpr float kPi = Math::kPi;
     constexpr uint32_t kSeed = 20261027u;     // くしゃくしゃと広げで同じシード（シワの位置が一致する）
     constexpr const char* kBackTexture = "resources/craft/textures/kraft.png";
+    constexpr float kSmoothStepCoef = 3.0f;      // smoothstep の式 t²(3−2t) の係数
+    // 格子の値ノイズのハッシュ（よく使われる大きな素数で混ぜる）
+    constexpr uint32_t kHashPrimeX = 374761393u;    // x に掛ける素数
+    constexpr uint32_t kHashPrimeY = 668265263u;    // y に掛ける素数
+    constexpr uint32_t kHashPrimeSeed = 2246822519u; // シードに掛ける素数
+    constexpr uint32_t kHashMixPrime = 1274126177u;  // 混ぜ直しに掛ける素数
+    constexpr int kHashShiftFirst = 13;          // 1 回目の混ぜのビットずらし
+    constexpr int kHashShiftSecond = 16;         // 2 回目の混ぜのビットずらし
+    constexpr float kHashMaxValue = 65535.0f;    // 取り出した 16 ビットの最大値（0〜1 にする割る数）
+    // 尾根の立ったノイズ
+    constexpr float kRidgedFirstAmp = 0.6f;      // 1 段目の強さ
+    constexpr int kRidgedOctaves = 3;            // 重ねる段の数
+    constexpr float kRidgedBias = 0.45f;         // 山折り・谷折りの境目（これより低いと谷）
+    constexpr float kRidgedLacunarity = 2.2f;    // 段ごとに細かくする倍率
+    constexpr float kRidgedGain = 1.6f;          // 最後に強める倍率
+    constexpr float kCreaseScaleU = 7.0f;        // 折れ目のノイズの横の細かさ
+    constexpr float kCreaseScaleV = 4.5f;        // 折れ目のノイズの縦の細かさ
+    constexpr float kShiftNoiseScaleU = 3.0f;    // 横ずれのノイズの横の細かさ
+    constexpr float kShiftNoiseOffsetU = 5.0f;   // 横ずれの y 成分のノイズを x 成分とずらす量
+    constexpr uint32_t kShiftSaltX = 11u;        // 横ずれの x 成分のノイズの種
+    constexpr uint32_t kShiftSaltY = 12u;        // 横ずれの y 成分のノイズの種
+    constexpr float kCoverOffset = 0.003f;       // 重ねる絵を表から浮かせる距離（紙の法線方向）
+    constexpr float kBackOffset = 0.004f;        // 裏を表から沈める距離（紙の法線方向）
+    constexpr int kIndicesPerCell = 6;           // 格子 1 マスの頂点数（三角形 2 枚 × 3）
+    constexpr float kCornerDistance = 1.4142f;   // 真ん中から角までの距離（√2。-1〜1 の座標で）
+    constexpr float kBallWrap = 0.94f;           // ふちが球の裏へ回り込む割合（1＝真裏まで）
+    constexpr float kBallCurlSpeed = 1.5f;       // ふちから丸まる進み方（倍率）
 
     // ベクトルの計算は、エンジンの VectorMath を使う（前は、同じ物をこのファイルの中にも書いていた）
     using VectorMath::Add;
@@ -33,13 +60,13 @@ namespace {
     using VectorMath::Subtract;
     // 長さ 1 にする。長さが無い時は、手前向き（-Z）
     Vector3 Normalize(const Vector3& v){ return VectorMath::NormalizeSafe(v, { 0.0f, 0.0f, -1.0f }); }
-    float Smooth(float t){ t = std::clamp(t, 0.0f, 1.0f); return t * t * ( 3.0f - 2.0f * t ); }
+    float Smooth(float t){ t = std::clamp(t, 0.0f, 1.0f); return t * t * ( kSmoothStepCoef - 2.0f * t ); }
 
     // 格子の値ノイズ（シード固定）
     float Hash(int x, int y, uint32_t salt){
-        uint32_t h = ( uint32_t ) x * 374761393u + ( uint32_t ) y * 668265263u + ( kSeed + salt ) * 2246822519u;
-        h = ( h ^ ( h >> 13 ) ) * 1274126177u;
-        return ( float ) ( ( h ^ ( h >> 16 ) ) & 0xffffu ) / 65535.0f;
+        uint32_t h = ( uint32_t ) x * kHashPrimeX + ( uint32_t ) y * kHashPrimeY + ( kSeed + salt ) * kHashPrimeSeed;
+        h = ( h ^ ( h >> kHashShiftFirst ) ) * kHashMixPrime;
+        return ( float ) ( ( h ^ ( h >> kHashShiftSecond ) ) & 0xffffu ) / kHashMaxValue;
     }
     float ValueNoise(float x, float y, uint32_t salt){
         const int ix = ( int ) std::floor(x), iy = ( int ) std::floor(y);
@@ -50,14 +77,14 @@ namespace {
     }
     // 尾根の立ったノイズ（折れ目が鋭い）。-1〜1（谷折り・山折り）
     float Ridged(float x, float y){
-        float sum = 0.0f, amp = 0.6f, freq = 1.0f;
-        for ( int octave = 0; octave < 3; ++octave ) {
+        float sum = 0.0f, amp = kRidgedFirstAmp, freq = 1.0f;
+        for ( int octave = 0; octave < kRidgedOctaves; ++octave ) {
             const float n = 1.0f - std::fabs(ValueNoise(x * freq, y * freq, 1u + octave) * 2.0f - 1.0f);
-            sum += ( n * n - 0.45f ) * amp;
-            freq *= 2.2f;
+            sum += ( n * n - kRidgedBias ) * amp;
+            freq *= kRidgedLacunarity;
             amp *= 0.5f;
         }
-        return std::clamp(sum * 1.6f, -1.0f, 1.0f);
+        return std::clamp(sum * kRidgedGain, -1.0f, 1.0f);
     }
 }
 
@@ -72,8 +99,8 @@ void PaperSheet::Initialize(uint32_t frontSrv){
         for ( int column = 0; column <= kCells; ++column ) {
             const float u = ( float ) column / kCells, v = ( float ) row / kCells;
             const int index = row * ( kCells + 1 ) + column;
-            crease_[index] = Ridged(u * 7.0f, v * 4.5f);
-            shift_[index] = { ValueNoise(u * 3.0f, v * 2.0f, 11u) * 2.0f - 1.0f, ValueNoise(u * 3.0f + 5.0f, v * 2.0f, 12u) * 2.0f - 1.0f };
+            crease_[index] = Ridged(u * kCreaseScaleU, v * kCreaseScaleV);
+            shift_[index] = { ValueNoise(u * kShiftNoiseScaleU, v * 2.0f, kShiftSaltX) * 2.0f - 1.0f, ValueNoise(u * kShiftNoiseScaleU + kShiftNoiseOffsetU, v * 2.0f, kShiftSaltY) * 2.0f - 1.0f };
         }
     }
     grid_.resize(count);
@@ -87,10 +114,10 @@ void PaperSheet::BuildLayers(){
     struct Setup { const char* texture; float offset; bool reversed; bool lit; };
     const Setup setups[LayerCount] = {
         { "resources/block/white1x1.png", 0.0f, false, true },     // 表（写し取った絵・光を当てる）
-        { "resources/block/white1x1.png", 0.003f, false, false },  // 重ねる絵（光なし）
-        { kBackTexture, -0.004f, true, true },                     // 裏（段ボール）
+        { "resources/block/white1x1.png", kCoverOffset, false, false },  // 重ねる絵（光なし）
+        { kBackTexture, -kBackOffset, true, true },                     // 裏（段ボール）
     };
-    const uint32_t capacity = kCells * kCells * 6;
+    const uint32_t capacity = kCells * kCells * kIndicesPerCell;
     for ( const Setup& setup : setups ) {
         LayerData layer;
         layer.model = std::make_unique<Model>();
@@ -157,15 +184,15 @@ Vector3 PaperSheet::Deform(int column, int row) const{
 
     // 紙玉：表の真ん中が手前の極、ふちが裏側へ回り込む球（折れ目で半径を凸凹に）
     const float px = ( u - 0.5f ) * 2.0f, py = ( v - 0.5f ) * 2.0f;
-    const float rho = std::clamp(std::sqrt(px * px + py * py) / 1.4142f, 0.0f, 1.0f);
-    const float phi = rho * kPi * 0.94f;
+    const float rho = std::clamp(std::sqrt(px * px + py * py) / kCornerDistance, 0.0f, 1.0f);
+    const float phi = rho * kPi * kBallWrap;
     const float theta = std::atan2(py, px) + ballSpin_;
     const Vector3 around = Add(Multiply(right_, std::cos(theta)), Multiply(up_, std::sin(theta)));
     const Vector3 dir = Add(Multiply(normal_, std::cos(phi)), Multiply(around, std::sin(phi)));
     const float bump = 1.0f + kBallCrease * crease_[index];
     const Vector3 onBall = Add(center, Multiply(dir, ballRadius_ * bump));
     // ふちから先に丸まる（真ん中は最後まで平ら＝アイリスのように外側から閉じる）
-    const float k = Smooth(ball_ * 1.5f - 0.5f * ( 1.0f - rho ));
+    const float k = Smooth(ball_ * kBallCurlSpeed - 0.5f * ( 1.0f - rho ));
     return Add(flat, Multiply(Subtract(onBall, flat), k));
 }
 
@@ -178,8 +205,8 @@ void PaperSheet::Update(){
 
     std::vector<Model::VertexData> vertices;
     std::vector<uint32_t> indices;
-    vertices.reserve(kCells * kCells * 6);
-    indices.reserve(kCells * kCells * 6);
+    vertices.reserve(kCells * kCells * kIndicesPerCell);
+    indices.reserve(kCells * kCells * kIndicesPerCell);
     for ( int index = 0; index < LayerCount; ++index ) {
         LayerData& layer = layers_[index];
         vertices.clear();

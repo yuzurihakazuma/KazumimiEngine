@@ -21,7 +21,7 @@ bool SceneEditContext::ProjectToScreen(const Vector3& world, Vector2& out) const
 	return true;
 }
 
-bool SceneEditContext::ScreenRay(const Vector2& screen, Vector3& outOrigin, Vector3& outDir) const{
+bool SceneEditContext::ScreenRay(Vector2 screen, Vector3& outOrigin, Vector3& outDir) const{
 	const auto& view = View();
 	if ( view.imgSize.x <= 1.0f || view.imgSize.y <= 1.0f ) return false;
 	const float ndcX = ( screen.x - view.imgMin.x ) / view.imgSize.x * 2.0f - 1.0f;

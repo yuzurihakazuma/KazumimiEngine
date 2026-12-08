@@ -8,6 +8,8 @@ using namespace KazumimiEngine;
 
 namespace {
     const float kVisualEmbed = 0.02f; // 見た目だけ道へ2cm沈める（スプライン曲率の継ぎ目で髪の毛ほど浮くのを隠す）
+    constexpr float kMinRoadHalfWidth = 0.2f;  // 道の幅の半分の最小(m)
+    constexpr float kTangentEpsilon   = 1e-4f; // 接線がほぼ真上とみなす横の長さ
 }
 
 float PlacedBlock::SurfaceHeightAt(float atDist) const{
@@ -22,7 +24,7 @@ float PlacedBlock::SurfaceHeightAt(float atDist) const{
 }
 
 float BlockShape::RoadHalfWidth(const SplineRail& rail){
-    return rail.Config().skin.HasCloth() ? ( std::max )( rail.Config().skin.width * 0.5f, 0.2f ) : 1.0f;
+    return rail.Config().skin.HasCloth() ? ( std::max )( rail.Config().skin.width * 0.5f, kMinRoadHalfWidth ) : 1.0f;
 }
 
 float BlockShape::SideHalf(const std::vector<SplineRail>& rails, const PlacedBlock& block){
@@ -44,7 +46,7 @@ bool BlockShape::PoseOnRail(const std::vector<SplineRail>& rails, const PlacedBl
     // 道幅方向（水平の右）＝ up × tangent。接線がほぼ真上を向く場合はずらさない
     float horizLen = std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
     Vector3 right { 0.0f, 0.0f, 0.0f };
-    if ( horizLen > 1e-4f ) { right = { tangent.z / horizLen, 0.0f, -tangent.x / horizLen }; }
+    if ( horizLen > kTangentEpsilon ) { right = { tangent.z / horizLen, 0.0f, -tangent.x / horizLen }; }
 
     // モデルは原点が底面中心・実寸1m角。底面は「道の上面」（＝レール線）＋段数に置く。
     //   これでブロックが道にぴったり接地し、プレイヤーが上に乗った時の見た目も
@@ -52,12 +54,12 @@ bool BlockShape::PoseOnRail(const std::vector<SplineRail>& rails, const PlacedBl
     outPos = { base.x + right.x * block.side,
                base.y + kSurfaceY + ( float ) block.level * kSize - kVisualEmbed,
                base.z + right.z * block.side };
-    outYaw = ( horizLen > 1e-4f ) ? std::atan2(tangent.x, tangent.z) : 0.0f;
+    outYaw = ( horizLen > kTangentEpsilon ) ? std::atan2(tangent.x, tangent.z) : 0.0f;
     // 道の勾配（ピッチ）。道はレールに沿って傾くのに、ブロックを水平のまま置くと
     // 坂で縁が浮く/めり込む。この角度で傾ければ底面が道と平行になり、
     // 上面もレール相対で一定＝当たり判定(SurfaceHeightAt)と見た目が一致する
     if ( outPitch ) {
-        *outPitch = ( horizLen > 1e-4f ) ? std::atan2(-tangent.y, horizLen) : 0.0f;
+        *outPitch = ( horizLen > kTangentEpsilon ) ? std::atan2(-tangent.y, horizLen) : 0.0f;
     }
     return true;
 }

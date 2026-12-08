@@ -15,6 +15,10 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr int kPrevKeyStateBit = 30; // WM_KEYDOWN の lparam で「前から押されていた」ビットの位置
+} // namespace
+
 // WindowProcの初期化
 void WindowProc::Initialize(){
 
@@ -166,7 +170,7 @@ LRESULT WindowProc::WndProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam){
 		break;
 	case WM_KEYDOWN:
 		// F11：フルスクリーン ⇔ ウィンドウ（押しっぱなしの連続入力では切り替えない）
-		if ( wparam == VK_F11 && ( lparam & ( 1 << 30 ) ) == 0 ) {
+		if ( wparam == VK_F11 && ( lparam & ( 1 << kPrevKeyStateBit ) ) == 0 ) {
 			GetInstance()->ToggleFullscreen();
 			return 0;
 		}

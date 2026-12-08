@@ -10,6 +10,7 @@
 #include "engine/base/Input.h"
 #include "engine/base/WindowProc.h"
 #include "engine/graphics/RenderTexture.h"
+#include "engine/graphics/ResourceBarrier.h"
 #include "engine/graphics/SrvManager.h"
 #include "engine/graphics/TextureManager.h"
 #include "engine/scene/IScene.h"
@@ -54,6 +55,38 @@ namespace {
 	constexpr float kCurtainHemRatio = kImageHeight / ( kImageHeight - kCurtainHemPixels ); // 裾のギザギザ（画像の下 48px）を画面の下の外へ出す（閉じた時にすき間を作らない）
 	constexpr float kValanceHeight = 200.0f; // valance.png の高さ（1920 幅のとき）
 	constexpr const char* kWhitePath = "resources/block/white1x1.png";
+	// 部品の動き（定義 JSON に値が無い時の既定値も）
+	constexpr float kDefaultPictureRotateDeg = 14.0f; // 絵が吹き飛ぶ時に回る角度の既定(度)
+	constexpr float kPictureFlyDistance = 1.35f;     // 絵が横へ吹き飛ぶ距離(画面幅に対する割合)
+	constexpr float kPictureLift = -0.06f;          // 絵が吹き飛ぶ時に上がる量(画面の高さに対する割合)
+	constexpr float kDefaultBannerPop = 0.3f;       // 「はじまり」が出る時間の既定(秒)
+	constexpr float kDefaultBannerFade = 0.3f;      // 「はじまり」が消える時間の既定(秒)
+	constexpr float kMinPartTime = 0.01f;           // 部品の時間の下限(秒。0 で割らない)
+	constexpr float kBannerFadeInTime = 0.08f;      // 「はじまり」が見えるまでの時間(秒)
+	constexpr float kDefaultEggFromX = -0.12f;      // 卵が飛んでくる横の位置の既定(真ん中からのずれ。画面幅に対する割合)
+	constexpr float kEggStartY = 1.15f;             // 卵が飛んでくる縦の位置(画面の高さに対する割合。画面の下の外)
+	constexpr float kDefaultEggArc = 0.3f;          // 卵の山なりの高さの既定(画面の高さに対する割合)
+	constexpr float kArcPeakScale = 4.0f;           // p(1-p) の山の高さを 1 にする倍率
+	constexpr float kEggSpinHalfTurns = 3.0f;       // 卵が飛ぶ間に回る量(半回転の数)
+	constexpr float kValanceRiseStart = 0.55f;      // 幕が開く時、幕板が上がり始める所(割合)
+	constexpr float kValanceRiseTime = 0.45f;       // 幕板が上がり切るまでの長さ(割合)
+	constexpr float kDefaultFrameZoom = 2.6f;       // 枠をくぐる時の大きさの既定(倍)
+	constexpr float kFrameFadeStart = 0.65f;        // 枠が消え始める所(割合)
+	constexpr float kFrameFadeTime = 0.35f;         // 枠が消え切るまでの長さ(割合)
+	constexpr float kDefaultCutTime = 0.4f;         // はさみで切る時間の既定(秒)
+	constexpr float kDefaultCutLift = 1.25f;        // 切った上の部分が上がる量の既定
+	constexpr float kEggBounceX = 0.22f;            // はね返った卵の横の速さ(画面幅/秒)
+	constexpr float kEggBounceUp = 0.45f;           // はね返った卵の上向きの速さ(画面の高さ/秒)
+	constexpr float kEggFallGravity = 2.2f;         // はね返った卵の落ち方(画面の高さ/秒^2)
+	constexpr float kEggFallSpin = 9.0f;            // はね返った卵の回る速さ(rad/秒)
+	constexpr float kEggFadeStart = 0.35f;          // はね返った卵が消え始める時間(秒)
+	constexpr float kEggFadeTime = 0.3f;            // はね返った卵が消え切るまでの時間(秒)
+	constexpr float kEggFallEnd = 0.7f;             // はね返った卵を消す時間(秒)
+	// 描画
+	constexpr float kVisibleAlpha = 0.001f;         // これより大きい時だけ描く(アルファ・閉じ具合)
+	constexpr float kDoorOverOpen = 1.12f;          // 扉の開き具合の上限(行き過ぎの分も)
+	constexpr float kMinDoorWidthRatio = 0.02f;     // 開いた扉の横幅の下限(cos の値)
+	constexpr float kBannerY = 0.47f;               // 「はじまり」の縦の位置(画面の高さに対する割合)
 	const char* kSounds[] = {
 		"resources/kamishibai/se_hyoshigi.wav",
 		"resources/kamishibai/se_door.wav",
@@ -63,18 +96,7 @@ namespace {
 	// 遷移先に選べるシーン（SceneFactory の名前）
 	const char* kSceneNames[] = { "STAGESELECT", "GAMEPLAY", "TITLE" };
 
-	void Transition(ID3D12GraphicsCommandList* commandList, ID3D12Resource* resource,
-	                D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after){
-		D3D12_RESOURCE_BARRIER barrier {};
-		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-		barrier.Transition.pResource = resource;
-		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-		barrier.Transition.StateBefore = before;
-		barrier.Transition.StateAfter = after;
-		commandList->ResourceBarrier(1, &barrier);
-	}
-
-	void DrawSprite(Sprite* sprite, const Vector2& position, const Vector2& size, const Vector4& color, float rotation = 0.0f){
+	void DrawSprite(Sprite* sprite, Vector2 position, Vector2 size, const Vector4& color, float rotation = 0.0f){
 		if ( !sprite ) { return; }
 		sprite->SetPosition(position);
 		sprite->SetSize(size);
@@ -126,10 +148,10 @@ public:
 		// 一瞬こらえて（EaseInBack で逆へ少し戻る）から、横へ吹き飛ぶ
 		const float p = part.progress;
 		const float direction = part.params.value("direction", -1.0f);
-		const float rotate = Math::ToRadians(part.params.value("rotate", 14.0f));
-		t.pictureOffset_ = direction * 1.35f * Easing::EaseInBack(p);
+		const float rotate = Math::ToRadians(part.params.value("rotate", kDefaultPictureRotateDeg));
+		t.pictureOffset_ = direction * kPictureFlyDistance * Easing::EaseInBack(p);
 		t.pictureAngle_ = direction * rotate * Easing::EaseInQuad(p);
-		t.pictureLift_ = -0.06f * Easing::EaseInQuad(p);
+		t.pictureLift_ = kPictureLift * Easing::EaseInQuad(p);
 		if ( part.finished ) { t.pictureVisible_ = false; }
 	}
 };
@@ -163,12 +185,12 @@ class KamishibaiTransition::BannerAction final : public PartAction {
 public:
 	void Apply(KamishibaiTransition& t, const Part& part) const override {
 		if ( part.finished ) { t.bannerAlpha_ = 0.0f; return; }
-		const float pop = part.params.value("pop", 0.3f);
-		const float fade = part.params.value("fade", 0.3f);
+		const float pop = part.params.value("pop", kDefaultBannerPop);
+		const float fade = part.params.value("fade", kDefaultBannerFade);
 		const float time = part.elapsed;
-		t.bannerScale_ = Easing::EaseOutBack(time / ( std::max )( pop, 0.01f ));
-		const float fadeOut = Easing::Clamp01(( time - ( part.duration - fade ) ) / ( std::max )( fade, 0.01f ));
-		t.bannerAlpha_ = Easing::Clamp01(time / 0.08f) * ( 1.0f - fadeOut );
+		t.bannerScale_ = Easing::EaseOutBack(time / ( std::max )( pop, kMinPartTime ));
+		const float fadeOut = Easing::Clamp01(( time - ( part.duration - fade ) ) / ( std::max )( fade, kMinPartTime ));
+		t.bannerAlpha_ = Easing::Clamp01(time / kBannerFadeInTime) * ( 1.0f - fadeOut );
 	}
 };
 
@@ -180,10 +202,10 @@ public:
 		if ( !part.finished ) {
 			t.eggVisible_ = true;
 			t.eggAlpha_ = 1.0f;
-			const float fromX = 0.5f + part.params.value("fromX", -0.12f);
+			const float fromX = 0.5f + part.params.value("fromX", kDefaultEggFromX);
 			t.eggX_ = Math::Lerp(fromX, 0.5f, p);
-			t.eggY_ = Math::Lerp(1.15f, 0.5f, p) - part.params.value("arc", 0.3f) * 4.0f * p * ( 1.0f - p );
-			t.eggAngle_ = p * 3.0f * kPi;
+			t.eggY_ = Math::Lerp(kEggStartY, 0.5f, p) - part.params.value("arc", kDefaultEggArc) * kArcPeakScale * p * ( 1.0f - p );
+			t.eggAngle_ = p * kEggSpinHalfTurns * kPi;
 		}
 		if ( part.justFinished ) {
 			t.timeline_.Fire(part.params.value("emit", std::string("doorHit")));
@@ -212,7 +234,7 @@ public:
 		const bool open = part.params.value("open", false);
 		if ( open ) {
 			t.curtainClose_ = 1.0f - Easing::EaseInOutCubic(p);
-			t.valanceDrop_ = 1.0f - Easing::EaseInCubic(Easing::Clamp01(( p - 0.55f ) / 0.45f));
+			t.valanceDrop_ = 1.0f - Easing::EaseInCubic(Easing::Clamp01(( p - kValanceRiseStart ) / kValanceRiseTime));
 		} else {
 			t.curtainClose_ = Easing::EaseOutBack(p);
 			t.valanceDrop_ = Easing::EaseOutCubic(Easing::Clamp01(p * 2.0f));
@@ -227,8 +249,8 @@ class KamishibaiTransition::FrameZoomAction final : public PartAction {
 public:
 	void Apply(KamishibaiTransition& t, const Part& part) const override {
 		const float p = part.progress;
-		t.frameZoom_ = 1.0f + ( part.params.value("scale", 2.6f) - 1.0f ) * Easing::EaseInCubic(p);
-		t.frameAlpha_ = 1.0f - Easing::Clamp01(( p - 0.65f ) / 0.35f);
+		t.frameZoom_ = 1.0f + ( part.params.value("scale", kDefaultFrameZoom) - 1.0f ) * Easing::EaseInCubic(p);
+		t.frameAlpha_ = 1.0f - Easing::Clamp01(( p - kFrameFadeStart ) / kFrameFadeTime);
 	}
 };
 
@@ -250,8 +272,8 @@ public:
 class KamishibaiTransition::IntroCutAction final : public PartAction {
 public:
 	void Apply(KamishibaiTransition& t, const Part& part) const override {
-		const float cutTime = part.params.value("cutTime", 0.4f);
-		t.stageIntro_.SetCut(part.elapsed, cutTime, part.duration - cutTime, part.params.value("lift", 1.25f), part.params.value("drop", 0.5f));
+		const float cutTime = part.params.value("cutTime", kDefaultCutTime);
+		t.stageIntro_.SetCut(part.elapsed, cutTime, part.duration - cutTime, part.params.value("lift", kDefaultCutLift), part.params.value("drop", 0.5f));
 	}
 };
 
@@ -330,18 +352,18 @@ const KamishibaiTransition::PartAction* KamishibaiTransition::FindAction(const s
 void KamishibaiTransition::Load(){
 	if ( loaded_ ) { return; }
 	TextureManager* textures = TextureManager::GetInstance();
-	frame_     = Sprite::Create(textures->Load(kFramePath).srvIndex, {}, Colors::WHITE, { 0.5f, 0.5f });
-	doorLeft_  = Sprite::Create(textures->Load(kDoorLeftPath).srvIndex, {}, Colors::WHITE, { 0.0f, 0.5f });  // 蝶番＝左の辺
-	doorRight_ = Sprite::Create(textures->Load(kDoorRightPath).srvIndex, {}, Colors::WHITE, { 1.0f, 0.5f }); // 蝶番＝右の辺
-	banner_    = Sprite::Create(textures->Load(kBannerPath).srvIndex, {}, Colors::WHITE, { 0.5f, 0.5f });
-	egg_       = Sprite::Create(textures->Load(kEggPath).srvIndex, {}, Colors::WHITE, { 0.5f, 0.5f });
+	frame_     = Sprite::Create(textures->Load(kFramePath).srvIndex, {}, Colors::kWhite, { 0.5f, 0.5f });
+	doorLeft_  = Sprite::Create(textures->Load(kDoorLeftPath).srvIndex, {}, Colors::kWhite, { 0.0f, 0.5f });  // 蝶番＝左の辺
+	doorRight_ = Sprite::Create(textures->Load(kDoorRightPath).srvIndex, {}, Colors::kWhite, { 1.0f, 0.5f }); // 蝶番＝右の辺
+	banner_    = Sprite::Create(textures->Load(kBannerPath).srvIndex, {}, Colors::kWhite, { 0.5f, 0.5f });
+	egg_       = Sprite::Create(textures->Load(kEggPath).srvIndex, {}, Colors::kWhite, { 0.5f, 0.5f });
 	// 写し取った画面を貼る板。1x1 の画像で作ってから、写し取った絵に差し替える（UV が 0〜1 になる）
-	picture_   = Sprite::Create(textures->Load(kWhitePath).srvIndex, {}, Colors::WHITE, { 0.5f, 0.5f });
+	picture_   = Sprite::Create(textures->Load(kWhitePath).srvIndex, {}, Colors::kWhite, { 0.5f, 0.5f });
 	const uint32_t curtainTexture = textures->Load(kCurtainPath).srvIndex;
-	curtainLeft_  = Sprite::Create(curtainTexture, {}, Colors::WHITE, { 0.0f, 0.0f }); // 左の辺から伸びる
-	curtainRight_ = Sprite::Create(curtainTexture, {}, Colors::WHITE, { 1.0f, 0.0f }); // 右の辺から伸びる
+	curtainLeft_  = Sprite::Create(curtainTexture, {}, Colors::kWhite, { 0.0f, 0.0f }); // 左の辺から伸びる
+	curtainRight_ = Sprite::Create(curtainTexture, {}, Colors::kWhite, { 1.0f, 0.0f }); // 右の辺から伸びる
 	curtainRight_->SetIsFlipX(true);
-	valance_      = Sprite::Create(textures->Load(kValancePath).srvIndex, {}, Colors::WHITE, { 0.0f, 0.0f });
+	valance_      = Sprite::Create(textures->Load(kValancePath).srvIndex, {}, Colors::kWhite, { 0.0f, 0.0f });
 
 	snapshotWidth_ = ( std::max )( 1u, ( uint32_t ) WindowProc::GetInstance()->GetClientWidth() );
 	snapshotHeight_ = ( std::max )( 1u, ( uint32_t ) WindowProc::GetInstance()->GetClientHeight() );
@@ -484,11 +506,11 @@ void KamishibaiTransition::ApplyParts(float step){
 	if ( eggFallTime_ >= 0.0f ) {
 		eggFallTime_ += step;
 		const float t = eggFallTime_;
-		eggX_ = 0.5f + 0.22f * t;
-		eggY_ = 0.5f - 0.45f * t + 2.2f * t * t;
-		eggAngle_ += step * 9.0f;
-		eggAlpha_ = 1.0f - Easing::Clamp01(( t - 0.35f ) / 0.3f);
-		if ( t > 0.7f ) { eggVisible_ = false; eggFallTime_ = -1.0f; }
+		eggX_ = 0.5f + kEggBounceX * t;
+		eggY_ = 0.5f - kEggBounceUp * t + kEggFallGravity * t * t;
+		eggAngle_ += step * kEggFallSpin;
+		eggAlpha_ = 1.0f - Easing::Clamp01(( t - kEggFadeStart ) / kEggFadeTime);
+		if ( t > kEggFallEnd ) { eggVisible_ = false; eggFallTime_ = -1.0f; }
 	}
 }
 
@@ -515,11 +537,7 @@ void KamishibaiTransition::Capture(ID3D12GraphicsCommandList* commandList, Rende
 		snapshotHeight_ = height;
 	}
 	ID3D12Resource* destination = snapshot_->GetResource().Get();
-	Transition(commandList, source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
-	Transition(commandList, destination, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
-	commandList->CopyResource(destination, source);
-	Transition(commandList, destination, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-	Transition(commandList, source, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	CopyShaderResource(commandList, source, destination);
 	snapshotValid_ = true;
 }
 
@@ -537,7 +555,7 @@ void KamishibaiTransition::DrawInto(ID3D12GraphicsCommandList* commandList, Rend
 	const float height = ( float ) desc.Height;
 
 	// 最終画像の上に重ねて描く（クリアしない）
-	Transition(commandList, resource, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+	TransitionResource(commandList, resource, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = target->GetRtvHandle();
 	D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = dxCommon->GetDsvHandle();
 	commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
@@ -547,7 +565,7 @@ void KamishibaiTransition::DrawInto(ID3D12GraphicsCommandList* commandList, Rend
 	commandList->RSSetScissorRects(1, &scissor);
 	DrawLayers(commandList, width, height);
 
-	Transition(commandList, resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	TransitionResource(commandList, resource, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
 // 遷移の絵を、今の描き先へ描く（カード・幕・枠と扉・帯・卵・写し取った画面）
@@ -562,10 +580,10 @@ void KamishibaiTransition::DrawLayers(ID3D12GraphicsCommandList* commandList, fl
 		return Vector2 { center.x + ( x * scaleX - center.x ) * frameZoom_, center.y + ( y * scaleY - center.y ) * frameZoom_ };
 	};
 
-	if ( stageVisible_ && frameAlpha_ > 0.001f ) {
+	if ( stageVisible_ && frameAlpha_ > kVisibleAlpha ) {
 		// 観音開きの扉：蝶番の辺を軸に手前へ開く（横幅を cos で縮め、開くほど暗くする）
-		const float angle = std::clamp(doorOpen_, 0.0f, 1.12f) * kDoorMaxAngle;
-		const float doorWidth = ( kWindowRight - kWindowLeft ) * 0.5f * scaleX * frameZoom_ * ( std::max )( std::cos(angle), 0.02f );
+		const float angle = std::clamp(doorOpen_, 0.0f, kDoorOverOpen) * kDoorMaxAngle;
+		const float doorWidth = ( kWindowRight - kWindowLeft ) * 0.5f * scaleX * frameZoom_ * ( std::max )( std::cos(angle), kMinDoorWidthRatio );
 		const float doorHeight = ( kWindowBottom - kWindowTop ) * scaleY * frameZoom_;
 		const float shade = 1.0f - 0.5f * std::sin(angle);
 		const Vector4 doorColor { shade, shade, shade, frameAlpha_ };
@@ -575,19 +593,19 @@ void KamishibaiTransition::DrawLayers(ID3D12GraphicsCommandList* commandList, fl
 		DrawSprite(frame_.get(), center, { width * frameZoom_, height * frameZoom_ }, { 1.0f, 1.0f, 1.0f, frameAlpha_ });
 	}
 	// 赤い幕（色画用紙の蛇腹）：幅を伸び縮みさせる（蛇腹が伸びて閉じ、縮んで開くように見える）
-	if ( curtainClose_ > 0.001f ) {
+	if ( curtainClose_ > kVisibleAlpha ) {
 		const float curtainWidth = width * kCurtainHalf * curtainClose_;
 		const float curtainHeight = height * kCurtainHemRatio;
-		DrawSprite(curtainLeft_.get(), { 0.0f, 0.0f }, { curtainWidth, curtainHeight }, Colors::WHITE);
-		DrawSprite(curtainRight_.get(), { width, 0.0f }, { curtainWidth, curtainHeight }, Colors::WHITE);
+		DrawSprite(curtainLeft_.get(), { 0.0f, 0.0f }, { curtainWidth, curtainHeight }, Colors::kWhite);
+		DrawSprite(curtainRight_.get(), { width, 0.0f }, { curtainWidth, curtainHeight }, Colors::kWhite);
 	}
-	if ( valanceDrop_ > 0.001f ) {
+	if ( valanceDrop_ > kVisibleAlpha ) {
 		const float valanceHeight = kValanceHeight * scaleX;
-		DrawSprite(valance_.get(), { 0.0f, -valanceHeight * ( 1.0f - valanceDrop_ ) }, { width, valanceHeight }, Colors::WHITE);
+		DrawSprite(valance_.get(), { 0.0f, -valanceHeight * ( 1.0f - valanceDrop_ ) }, { width, valanceHeight }, Colors::kWhite);
 	}
 	stageIntro_.Draw(width, height); // カード（読み込み中・ステージ開始）と上下の帯（使っていなければ何も描かない）
-	if ( bannerAlpha_ > 0.001f ) {
-		DrawSprite(banner_.get(), { center.x, height * 0.47f },
+	if ( bannerAlpha_ > kVisibleAlpha ) {
+		DrawSprite(banner_.get(), { center.x, height * kBannerY },
 		           { kBannerWidth * scaleX * bannerScale_, kBannerHeight * scaleX * bannerScale_ }, { 1.0f, 1.0f, 1.0f, bannerAlpha_ });
 	}
 	if ( eggVisible_ ) {
@@ -598,7 +616,7 @@ void KamishibaiTransition::DrawLayers(ID3D12GraphicsCommandList* commandList, fl
 		// 写し取った画面（絵）。吹き飛ぶまでは画面にぴったり重なっているので、切り替わりの継ぎ目は見えない
 		picture_->SetTextureHandle(SrvManager::GetInstance()->GetGPUDescriptorHandle(snapshot_->GetSrvIndex()));
 		DrawSprite(picture_.get(), { center.x + pictureOffset_ * width, center.y + pictureLift_ * height },
-		           { width, height }, Colors::WHITE, pictureAngle_);
+		           { width, height }, Colors::kWhite, pictureAngle_);
 	}
 }
 

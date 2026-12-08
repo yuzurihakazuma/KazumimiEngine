@@ -45,7 +45,7 @@ struct SourceVoiceDeleter{
 using SourceVoicePtr = std::unique_ptr<IXAudio2SourceVoice, SourceVoiceDeleter>;
 
 // 音の種別（BGM / SE をまとめて音量調整できるように）
-enum class AudioCategory{ BGM, SE };
+enum class AudioCategory{ Bgm, Se };
 
 // =====================================================================
 //  AudioHandle : 再生中の1音を後から操作するための軽量ハンドル
@@ -101,7 +101,7 @@ public: // メンバ関数
 
     // 音声再生（ハンドルを返す版。Stop/音量/フェードに使う）
     AudioHandle Play(const std::string& filename, bool loop = false, float volume = 1.0f,
-                     AudioCategory category = AudioCategory::SE);
+                     AudioCategory category = AudioCategory::Se);
 
     // --- 全体音量（0.0〜1.0）---
     void  SetMasterVolume(float v);
@@ -125,15 +125,16 @@ public: // メンバ関数
     void UpdateVoices();
 
 private: // 内部構造体（WAV読み込み用）
+    static constexpr size_t kChunkIdLength = 4; // チャンクIDの文字数
     // チャンクヘッダ
     struct ChunkHeader{
-        char id[4]; // チャンクID
+        char id[kChunkIdLength]; // チャンクID
         int32_t size; // チャンクのサイズ
     };
     // RIFFヘッダチャンク
     struct RiffHeader{
         ChunkHeader chunk; // RIFF
-        char type[4]; // WAVE
+        char type[kChunkIdLength]; // WAVE
     };
     // FMTチャンク
     struct FormatChunk{
@@ -162,7 +163,7 @@ private:
     // 再生中の1音の情報（id で管理し、ハンドルから操作できるようにする）
     struct PlayingVoice{
         SourceVoicePtr voice;
-        AudioCategory  category = AudioCategory::SE;
+        AudioCategory  category = AudioCategory::Se;
         float userVolume = 1.0f;    // ユーザ指定の音量
         bool  paused = false;
         bool  loop = false;

@@ -7,6 +7,9 @@
 namespace KazumimiEngine {
 
 namespace {
+    constexpr size_t kVector3Components = 3; // Vector3 の要素数（x・y・z）
+    constexpr size_t kVector4Components = 4; // Vector4 の要素数（x・y・z・w）
+
     // 並びの先頭 count 個が、全部数か
     bool IsNumberList(const nlohmann::json& list, size_t count){
         if ( !list.is_array() || list.size() < count ) { return false; }
@@ -56,22 +59,22 @@ namespace JsonFile {
         }
     }
     void Read(const nlohmann::json& object, const char* key, Vector3& out){
-        if ( const nlohmann::json* list = NumberList(object, key, 3) ) {
+        if ( const nlohmann::json* list = NumberList(object, key, kVector3Components) ) {
             out = { ( *list )[0].get<float>(), ( *list )[1].get<float>(), ( *list )[2].get<float>() };
         }
     }
     void Read(const nlohmann::json& object, const char* key, Vector4& out){
-        if ( const nlohmann::json* list = NumberList(object, key, 4) ) {
+        if ( const nlohmann::json* list = NumberList(object, key, kVector4Components) ) {
             out = { ( *list )[0].get<float>(), ( *list )[1].get<float>(), ( *list )[2].get<float>(), ( *list )[3].get<float>() };
         }
     }
 
     Vector3 ToVector3(const nlohmann::json& value, const Vector3& fallback){
-        if ( !IsNumberList(value, 3) ) { return fallback; }
+        if ( !IsNumberList(value, kVector3Components) ) { return fallback; }
         return { value[0].get<float>(), value[1].get<float>(), value[2].get<float>() };
     }
 
-    nlohmann::json ToJson(const Vector2& value){ return nlohmann::json::array({ value.x, value.y }); }
+    nlohmann::json ToJson(Vector2 value){ return nlohmann::json::array({ value.x, value.y }); }
     nlohmann::json ToJson(const Vector3& value){ return nlohmann::json::array({ value.x, value.y, value.z }); }
     nlohmann::json ToJson(const Vector4& value){ return nlohmann::json::array({ value.x, value.y, value.z, value.w }); }
 

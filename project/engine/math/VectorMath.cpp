@@ -3,6 +3,16 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr float kNormalizeMinLength = 1e-6f; // これより短いベクトルは正規化せず代わりの値を返す
+
+// Catmull-Rom スプラインの式の係数（標準の式）
+constexpr float kCatmullRomT2P1 = 5.0f; // t² の項の p1 の係数（-5 倍）
+constexpr float kCatmullRomT2P2 = 4.0f; // t² の項の p2 の係数（4 倍）
+constexpr float kCatmullRomT3P1 = 3.0f; // t³ の項の p1 の係数（3 倍）
+constexpr float kCatmullRomT3P2 = 3.0f; // t³ の項の p2 の係数（-3 倍）
+}
+
 namespace VectorMath {
 
 	Vector3 Add(const Vector3& v1, const Vector3& v2) {
@@ -51,7 +61,7 @@ namespace VectorMath {
 
 	Vector3 NormalizeSafe(const Vector3& v, const Vector3& fallback) {
 		float len = Length(v);
-		if (len < 1e-6f) {
+		if (len < kNormalizeMinLength) {
 			return fallback;
 		}
 		return v / len;
@@ -79,10 +89,10 @@ namespace VectorMath {
 		Vector3 v1 = ( -p0 - p2 ) * t;
 
 		// t2の項は、p0を1倍、p1を-5倍、p2を4倍、p3を-1倍して足し合わせる
-		Vector3 v2 = ( p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3 ) * t2;
+		Vector3 v2 = ( p0 * 2.0f - p1 * kCatmullRomT2P1 + p2 * kCatmullRomT2P2 - p3 ) * t2;
 		
 		// t3の項は、p0を-1倍、p1を3倍、p2を-3倍、p3を1倍して足し合わせる
-		Vector3 v3 = ( -p0 + p1 * 3.0f - p2 * 3.0f + p3 ) * t3;
+		Vector3 v3 = ( -p0 + p1 * kCatmullRomT3P1 - p2 * kCatmullRomT3P2 + p3 ) * t3;
 		// 最後に全ての項を足して、0.5倍する
 		return ( v0 + v1 + v2 + v3 ) * 0.5f;
 	}

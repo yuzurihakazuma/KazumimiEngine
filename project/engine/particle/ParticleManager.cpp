@@ -21,6 +21,8 @@ using json = nlohmann::json;
 #include "engine/base/DirectXCommon.h"
 #include "engine/graphics/SrvManager.h"
 #include "engine/camera/Camera.h"
+#include "engine/graphics/ResourceFactory.h"
+#include "ParticleQuadMesh.h"
 
 // --- 数学関数（新しく分けたもの） ---
 #include "engine/math/Matrix4x4.h"
@@ -32,6 +34,11 @@ namespace KazumimiEngine {
 using namespace MatrixMath;
 using namespace VectorMath;
 
+namespace {
+constexpr UINT kQuadVertexCount = 6; // 板ポリ 1 枚の頂点数
+constexpr int  kJsonIndent      = 4; // JSON を保存する時の字下げ(文字数)
+}
+
 void ParticleManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager){
 	assert(dxCommon);
 	dxCommon_ = dxCommon;
@@ -40,11 +47,6 @@ void ParticleManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager
 	// モデルデータの作成
 	CreateModel();
 
-	D3D12_HEAP_PROPERTIES uploadHeapProps {};
-	uploadHeapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-	D3D12_RESOURCE_DESC resourceDesc {};
-	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
 	// シェーダーの Material（Particle.hlsli）と同じ並び：色・ライティング・UV の変換行列
 	struct ParticleMaterial {
 		Vector4   color;
@@ -52,22 +54,8 @@ void ParticleManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager
 		float     padding[3];
 		Matrix4x4 uvTransform;
 	};
-	resourceDesc.Width = ( sizeof(ParticleMaterial) + 0xFF ) & ~0xFF;
-	resourceDesc.Height = 1;
-	resourceDesc.DepthOrArraySize = 1;
-	resourceDesc.MipLevels = 1;
-	resourceDesc.SampleDesc.Count = 1;
-	resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-	[[maybe_unused]] HRESULT hr = dxCommon_->GetDevice()->CreateCommittedResource(
-		&uploadHeapProps,
-		D3D12_HEAP_FLAG_NONE,
-		&resourceDesc,
-		D3D12_RESOURCE_STATE_GENERIC_READ,
-		nullptr,
-		IID_PPV_ARGS(&materialResource_)
-	);
-	assert(SUCCEEDED(hr));
+	// アップロードヒープに作る（大きさは 256 バイト単位に切り上げる）
+	materialResource_ = ResourceFactory::GetInstance()->CreateBufferResource(( sizeof(ParticleMaterial) + 0xFF ) & ~0xFF);
 
 	// 白色(1,1,1,1)と、UV の変換は単位行列を書き込んでおく
 	//   （以前は色だけ書いていて UV の変換が 0 のままだったため、どの粒もテクスチャの左上の1点の色で塗られていた。
@@ -195,7 +183,7 @@ void ParticleManager::Draw(ID3D12GraphicsCommandList* commandList){
 		srvManager_->SetGraphicsRootDescriptorTable(2, group.textureSrvIndex);
 
 		// 描画 (6頂点 * インスタンス数)
-		commandList->DrawInstanced(6, group.kNumInstance, 0, 0);
+		commandList->DrawInstanced(kQuadVertexCount, group.kNumInstance, 0, 0);
 	}
 }
 
@@ -220,28 +208,8 @@ void ParticleManager::CreateParticleGroup(const std::string& name, const std::st
 
 
 
-	// インスタンシング用リソースの生成
-	D3D12_HEAP_PROPERTIES uploadHeapProps {};
-	uploadHeapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-	D3D12_RESOURCE_DESC resourceDesc {};
-	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	resourceDesc.Width = sizeof(ParticleForGPU) * kNumMaxInstance;
-	resourceDesc.Height = 1;
-	resourceDesc.DepthOrArraySize = 1;
-	resourceDesc.MipLevels = 1;
-	resourceDesc.SampleDesc.Count = 1;
-	resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-	[[maybe_unused]] HRESULT hr = dxCommon_->GetDevice()->CreateCommittedResource(
-		&uploadHeapProps,
-		D3D12_HEAP_FLAG_NONE,
-		&resourceDesc,
-		D3D12_RESOURCE_STATE_GENERIC_READ,
-		nullptr,
-		IID_PPV_ARGS(&group.instancingResource)
-	);
-	assert(SUCCEEDED(hr));
+	// インスタンシング用リソースの生成（アップロードヒープ）
+	group.instancingResource = ResourceFactory::GetInstance()->CreateBufferResource(sizeof(ParticleForGPU) * kNumMaxInstance);
 
 	// SRVを作成 (StructuredBufferとして)
 	group.instancingSrvIndex = srvManager_->Allocate();
@@ -276,62 +244,8 @@ void ParticleManager::Emit(const std::string& name, const Vector3& position, uin
 	}
 }
 void ParticleManager::CreateModel(){
-	// -------------------------------------------------
-	// 1. 共通の頂点データ(板ポリゴン)を作成
-	// -------------------------------------------------
-	struct VertexData{
-		Vector4 position;
-		Vector2 texcoord;
-		Vector3 normal;
-	};
-
-	// 6頂点で四角形を作る (2枚の三角形)
-	VertexData vertices[] = {
-		// 三角形1
-		{{-1.0f, -1.0f, 0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}}, // 左下
-		{{-1.0f,  1.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}}, // 左上
-		{{ 1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, -1.0f}}, // 右下
-		// 三角形2
-		{{-1.0f,  1.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}}, // 左上
-		{{ 1.0f,  1.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}}, // 右上
-		{{ 1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, -1.0f}}, // 右下
-	};
-
-	// リソース生成 (アップロードヒープ)
-	// ★ DirectXCommonなどに CreateBufferResource というヘルパー関数があれば
-	//    それを使うともっと短くなりますが、今はそのままでOKです。
-	D3D12_HEAP_PROPERTIES uploadHeapProps {};
-	uploadHeapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
-
-	D3D12_RESOURCE_DESC resourceDesc {};
-	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-	resourceDesc.Width = sizeof(vertices);
-	resourceDesc.Height = 1;
-	resourceDesc.DepthOrArraySize = 1;
-	resourceDesc.MipLevels = 1;
-	resourceDesc.SampleDesc.Count = 1;
-	resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-	[[maybe_unused]] HRESULT hr = dxCommon_->GetDevice()->CreateCommittedResource(
-		&uploadHeapProps,
-		D3D12_HEAP_FLAG_NONE,
-		&resourceDesc,
-		D3D12_RESOURCE_STATE_GENERIC_READ,
-		nullptr,
-		IID_PPV_ARGS(&vertexResource_)
-	);
-	assert(SUCCEEDED(hr));
-
-	// VBV作成
-	vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
-	vertexBufferView_.SizeInBytes = sizeof(vertices);
-	vertexBufferView_.StrideInBytes = sizeof(VertexData);
-
-	// データを転送
-	void* data = nullptr;
-	vertexResource_->Map(0, nullptr, &data);
-	std::memcpy(data, vertices, sizeof(vertices));
-	vertexResource_->Unmap(0, nullptr);
+	// 共通の頂点データ(板ポリゴン)を作成（GPUParticleManager と同じ形式）
+	CreateParticleQuadVertexBuffer(vertexResource_, vertexBufferView_);
 }
 
 
@@ -497,7 +411,7 @@ void ParticleManager::Save(){
 	std::ofstream file("resources/ParticleSettings.json");
 	if ( file.is_open() ) {
 		// インデント（字下げ）を4マスにして見やすく保存
-		file << std::setw(4) << root << std::endl;
+		file << std::setw(kJsonIndent) << root << std::endl;
 	}
 }
 

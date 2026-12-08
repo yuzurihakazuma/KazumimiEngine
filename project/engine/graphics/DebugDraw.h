@@ -33,7 +33,8 @@ public:
     void Line(const Vector3& a, const Vector3& b, const Vector4& color);
     void Box(const AABB& aabb, const Vector4& color);
     void Box(const Vector3& center, const Vector3& size, const Vector4& color);
-    void Sphere(const Vector3& center, float radius, const Vector4& color, int segments = 16);
+    static constexpr int kDefaultSphereSegments = 16; // 球の円を分ける数の既定値
+    void Sphere(const Vector3& center, float radius, const Vector4& color, int segments = kDefaultSphereSegments);
     void Grid(float halfSize, float step, const Vector4& color, float y = 0.0f);
 
     // 積んだ線を camera のVPで一括描画し、キューをクリアする

@@ -18,6 +18,19 @@
 namespace KazumimiEngine {
 
 using json = nlohmann::json;
+namespace {
+constexpr UINT kTexcoordOffset = 8; // 頂点の中の UV の位置(バイト。float2 の位置の後ろ)
+constexpr int kScanIntervalFrames = 60; // フォルダを見に行く間隔(フレーム。約 1 秒)
+constexpr float kProximityFadeRatio = 0.25f; // 近接表示でフェードする幅(表示距離に対する割合)
+constexpr int kJsonIndent = 4; // 配置 JSON の字下げ(文字)
+constexpr float kDefaultTextPos = 100.0f; // テキストの既定の画面位置 x・y(px)
+constexpr float kDefaultFontSize = 48.0f; // テキストの既定の大きさ(px)
+constexpr float kDefaultOutlineWidth = 0.15f; // テキストの既定の縁取りの太さ
+constexpr float kDefaultProximityRadius = 8.0f; // 近接表示の既定の表示距離(m)
+constexpr float kDefaultSpritePos = 200.0f; // 画像の既定の画面位置 x・y(px)
+constexpr float kDefaultSpriteWorldScale = 5.0f; // 3D の画像の既定の大きさ
+} // namespace
+
 
 void SDFManager::Initialize() {
     BuildPipelines();
@@ -38,7 +51,7 @@ void SDFManager::BuildPipelines() {
 
     static D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
         { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, kTexcoordOffset, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
     };
 
     auto& compiler = dxCommon->GetShaderCompiler();
@@ -52,7 +65,7 @@ void SDFManager::BuildPipelines() {
         .SetRootSignature(rootSignature_.Get())
         .SetShaders(vsBlob.Get(), psText.Get())
         .SetInputLayout(inputLayout, _countof(inputLayout))
-        .SetBlendMode(BlendMode::kNormal)
+        .SetBlendMode(BlendMode::Normal)
         .SetCullMode(D3D12_CULL_MODE_NONE)
         .SetDepthStencil(false, false)
         .SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB });
@@ -63,7 +76,7 @@ void SDFManager::BuildPipelines() {
         .SetRootSignature(rootSignature_.Get())
         .SetShaders(vsBlob.Get(), psSprite.Get())
         .SetInputLayout(inputLayout, _countof(inputLayout))
-        .SetBlendMode(BlendMode::kNormal)
+        .SetBlendMode(BlendMode::Normal)
         .SetCullMode(D3D12_CULL_MODE_NONE)
         .SetDepthStencil(false, false)
         .SetRenderTargets({ DXGI_FORMAT_R8G8B8A8_UNORM_SRGB });
@@ -74,7 +87,7 @@ void SDFManager::BuildPipelines() {
 
 void SDFManager::Update() {
     // 約1秒に1回だけフォルダを見る（毎フレームのファイルアクセスを避ける）
-    if ( ++scanCounter_ < 60 ) return;
+    if ( ++scanCounter_ < kScanIntervalFrames ) return;
     scanCounter_ = 0;
     ScanAndLoad();
 }
@@ -254,31 +267,13 @@ void SDFManager::DrawIntoTexture(ID3D12GraphicsCommandList* commandList, RenderT
 
     auto dxCommon = DirectXCommon::GetInstance();
 
-    // 読み取り用 → 描画用 に遷移
-    D3D12_RESOURCE_BARRIER barrier {};
-    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = target->GetResource().Get();
-    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    commandList->ResourceBarrier(1, &barrier);
-
-    // 描画先を設定（クリアはしない＝既存の絵の上に重ねる）
-    D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = target->GetRtvHandle();
-    D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle = dxCommon->GetDsvHandle();
-    commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
-    D3D12_VIEWPORT vp = { 0.0f, 0.0f,
-        ( float ) dxCommon->GetClientWidth(), ( float ) dxCommon->GetClientHeight(), 0.0f, 1.0f };
-    D3D12_RECT sc = { 0, 0, ( LONG ) dxCommon->GetClientWidth(), ( LONG ) dxCommon->GetClientHeight() };
-    commandList->RSSetViewports(1, &vp);
-    commandList->RSSetScissorRects(1, &sc);
+    // 読み取り用 → 描画用 に遷移し、描画先にする（クリアはしない＝既存の絵の上に重ねる）
+    target->BeginDrawOver(commandList, dxCommon);
 
     DrawItems(commandList);
 
     // 描画用 → 読み取り用 に戻す（この後 FinalBlit / Game View がサンプルする）
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    commandList->ResourceBarrier(1, &barrier);
+    target->PostDrawScene(commandList, dxCommon);
 }
 
 void SDFManager::DrawItems(ID3D12GraphicsCommandList* commandList) {
@@ -291,7 +286,7 @@ void SDFManager::DrawItems(ID3D12GraphicsCommandList* commandList) {
         float dy = wp.y - viewerPos_.y;
         float dz = wp.z - viewerPos_.z;
         float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-        float fade = ( std::max )( radius * 0.25f, 0.5f );
+        float fade = ( std::max )( radius * kProximityFadeRatio, 0.5f );
         return std::clamp(( radius - dist ) / fade, 0.0f, 1.0f);
     };
 
@@ -429,7 +424,7 @@ void SDFManager::SaveScene() const {
     }
 
     std::filesystem::create_directories(watchDir_);
-    JsonFile::Save(scenePath_, j, 4);
+    JsonFile::Save(scenePath_, j, kJsonIndent);
 }
 
 void SDFManager::LoadScene() {
@@ -446,12 +441,12 @@ void SDFManager::LoadScene() {
         item.text = std::make_unique<SDFText>();
         item.text->Initialize();
         item.text->SetText(jt.value("text", std::string("SDF Text")));
-        item.text->SetPosition(jt.value("x", 100.0f), jt.value("y", 100.0f));
-        item.text->SetFontSize(jt.value("size", 48.0f));
+        item.text->SetPosition(jt.value("x", kDefaultTextPos), jt.value("y", kDefaultTextPos));
+        item.text->SetFontSize(jt.value("size", kDefaultFontSize));
         if ( jt.contains("color") ) {
             item.text->SetColor({ jt["color"][0], jt["color"][1], jt["color"][2], jt["color"][3] });
         }
-        item.text->SetOutlineWidth(jt.value("outlineWidth", 0.15f));
+        item.text->SetOutlineWidth(jt.value("outlineWidth", kDefaultOutlineWidth));
         if ( jt.contains("outlineColor") ) {
             item.text->SetOutlineColor({ jt["outlineColor"][0], jt["outlineColor"][1], jt["outlineColor"][2], jt["outlineColor"][3] });
         }
@@ -461,7 +456,7 @@ void SDFManager::LoadScene() {
                 { jt["worldPos"][0], jt["worldPos"][1], jt["worldPos"][2] },
                 jt.value("worldScale", 1.0f));
         }
-        item.text->SetProximity(jt.value("proximity", false), jt.value("proximityRadius", 8.0f));
+        item.text->SetProximity(jt.value("proximity", false), jt.value("proximityRadius", kDefaultProximityRadius));
         texts_.push_back(std::move(item));
     }
     for ( auto& js : j.value("sprites", json::array()) ) {
@@ -470,7 +465,7 @@ void SDFManager::LoadScene() {
         item.sprite = std::make_unique<SDFSprite>();
         item.sprite->Initialize();
         item.sprite->SetSpriteName(js.value("sprite", std::string()));
-        item.sprite->SetPosition(js.value("x", 200.0f), js.value("y", 200.0f));
+        item.sprite->SetPosition(js.value("x", kDefaultSpritePos), js.value("y", kDefaultSpritePos));
         item.sprite->SetScale(js.value("scale", 1.0f));
         if ( js.contains("color") ) {
             item.sprite->SetColor({ js["color"][0], js["color"][1], js["color"][2], js["color"][3] });
@@ -486,10 +481,10 @@ void SDFManager::LoadScene() {
         if ( js.value("use3D", false) && js.contains("worldPos") ) {
             item.sprite->SetTransform3D(
                 { js["worldPos"][0], js["worldPos"][1], js["worldPos"][2] },
-                js.value("worldScale", 5.0f));
+                js.value("worldScale", kDefaultSpriteWorldScale));
         }
         item.sprite->SetEdgeBias(js.value("edgeBias", 0.5f));
-        item.sprite->SetProximity(js.value("proximity", false), js.value("proximityRadius", 8.0f));
+        item.sprite->SetProximity(js.value("proximity", false), js.value("proximityRadius", kDefaultProximityRadius));
         sprites_.push_back(std::move(item));
     }
     for ( auto& jv : j.value("volumes", json::array()) ) {

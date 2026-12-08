@@ -14,6 +14,10 @@ namespace KazumimiEngine {
 
 using namespace QuaternionMath;
 
+namespace {
+constexpr double kDefaultTicksPerSecond = 25.0; // ファイルに速さが無い時の 1 秒あたりのティック数(fps)
+}
+
 // ファイル内のアニメーションクリップ名一覧（glTFの複数クリップ対応。Idle/Walk等の切り替えに使う）
 std::vector<std::string> GetAnimationClipNames(const std::string& directoryPath, const std::string& filename){
 	std::vector<std::string> names;
@@ -45,7 +49,7 @@ Animation LoadAnimationFromFile(const std::string& directoryPath, const std::str
 	aiAnimation* animationAssimp = scene->mAnimations[animationIndex];
 
 	// アニメーションの全体の長さを秒単位で計算
-	float ticksPerSecond = static_cast< float >( animationAssimp->mTicksPerSecond != 0.0 ? animationAssimp->mTicksPerSecond : 25.0 ); // デフォルトは25fps
+	float ticksPerSecond = static_cast< float >( animationAssimp->mTicksPerSecond != 0.0 ? animationAssimp->mTicksPerSecond : kDefaultTicksPerSecond ); // デフォルトは25fps
 
 	// 各ノードアニメーションを処理
 	animation.duration = static_cast< float >( animationAssimp->mDuration ) / ticksPerSecond; 
@@ -108,8 +112,10 @@ Animation LoadAnimationFromFile(const std::string& directoryPath, const std::str
 	return animation;
 }
 
-// 指定した時刻（time）の Vector3 の値を計算する関数（移動・スケール用）
-Vector3 CalculateValue(const std::vector<KeyFrameVector3>& keyframes, float time){
+namespace {
+// 指定した時刻のキーフレームの値を、前後 2 つのキーを interpolate(start, end, t) で補間して求める
+template <typename T, typename Interpolate>
+T CalculateKeyframeValue(const std::vector<Keyframe<T>>& keyframes, float time, Interpolate interpolate){
 	// 安全装置1：キーフレームが空ならエラー（プログラムを止める）
 	assert(!keyframes.empty());
 
@@ -128,43 +134,26 @@ Vector3 CalculateValue(const std::vector<KeyFrameVector3>& keyframes, float time
 			// 「2つのフレームの間の、何％（0.0〜1.0）の地点にいるか」を計算する
 			float t = ( time - keyframes[index].time ) / ( keyframes[nextIndex].time - keyframes[index].time );
 
-			// Vector3の線形補間（Lerp）： 開始値 + (終了値 - 開始値) * t
-			Vector3 start = keyframes[index].value;
-			Vector3 end = keyframes[nextIndex].value;
-			return start + ( end - start ) * t;
-			// ※ struct.h で operator+ や operator* が定義されているため、この直感的な式がそのまま動きます！
+			return interpolate(keyframes[index].value, keyframes[nextIndex].value, t);
 		}
 	}
 
 	// もし時間が一番最後のキーフレームを過ぎていたら、最後の値を返す
 	return keyframes.back().value;
 }
+} // namespace
+
+// 指定した時刻（time）の Vector3 の値を計算する関数（移動・スケール用）
+Vector3 CalculateValue(const std::vector<KeyFrameVector3>& keyframes, float time){
+	// Vector3の線形補間（Lerp）： 開始値 + (終了値 - 開始値) * t
+	return CalculateKeyframeValue(keyframes, time,
+		[](const Vector3& start, const Vector3& end, float t){ return start + ( end - start ) * t; });
+}
 
 Quaternion CalculateValue(const std::vector<KeyFrameQuaternion>& keyframes, float time){
-	// 安全装置1：キーフレームが空ならエラー
-	assert(!keyframes.empty());
-
-	// 安全装置2：キーが1つしかない、または現在時刻が最初のキーフレームより前の場合
-	if ( keyframes.size() == 1 || time <= keyframes[0].time ) {
-		return keyframes[0].value;
-	}
-
-	// どのフレームの間にあるかを探す
-	for ( size_t index = 0; index < keyframes.size() - 1; ++index ) {
-		size_t nextIndex = index + 1;
-
-		if ( keyframes[index].time <= time && time <= keyframes[nextIndex].time ) {
-
-			// 何％（t）の地点にいるかを計算
-			float t = ( time - keyframes[index].time ) / ( keyframes[nextIndex].time - keyframes[index].time );
-
-			// 前もって作っておいた魔法の関数「Slerp（球面線形補間）」を使う！
-			return QuaternionMath::Slerp(keyframes[index].value, keyframes[nextIndex].value, t);
-		}
-	}
-
-	// 時間が過ぎていたら最後の値を返す
-	return keyframes.back().value;
+	// 「Slerp（球面線形補間）」で回転を補間する
+	return CalculateKeyframeValue(keyframes, time,
+		[](const Quaternion& start, const Quaternion& end, float t){ return QuaternionMath::Slerp(start, end, t); });
 }
 
 } // namespace KazumimiEngine

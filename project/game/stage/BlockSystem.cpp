@@ -18,6 +18,11 @@ namespace {
     // 当たり判定で見るセルの範囲（±2セル）：斜面26°・横長・台座（半幅1m）は、レール編集後に
     //   距離が半端な値へ引き直されると ±1セルの窓から漏れて「見えているのに当たらない」ことがあった
     const int kQueryCells = 2;
+    constexpr float kSpringFootTolerance = 0.3f;  // ばねの上面に乗っているとみなす高さの差(m)
+    constexpr float kHeadBumpTolerance   = 0.15f; // 頭が当たった面とみなす高さの差(m)
+    constexpr float kCoinPopHeight       = 0.3f;  // ？ブロックのコインを出す、上面からの高さ(m)
+    constexpr float kTouchMargin         = 0.05f; // 下の面にぴったり触れているだけなら重なりにしない幅(m)
+    constexpr float kCeilingMargin       = 0.1f;  // 足元からこれより上の底面だけを天井にする(m)
 
     // プレイヤーは道の中心線上を進むので、横へずらしたブロック（壁の飾り等）は当たらない。
     //   side=0 のみ当たる（1mずらすと 1.0 > 0.8 で判定から外れる）
@@ -110,7 +115,7 @@ void BlockSystem::NotifySpringBounce(int rail, float dist, float footY){
         if ( block.type != kTypeSpring || !OverlapsCenterLine(block.side) ) return;
         if ( std::abs(block.dist - dist) > BlockShape::FootprintHalf(block.type) + kSupportEdge ) return;
         const float top = block.SurfaceHeightAt(dist);
-        if ( std::abs(top - footY) < 0.3f && top > bestTop ) { bestTop = top; best = index; }
+        if ( std::abs(top - footY) < kSpringFootTolerance && top > bestTop ) { bestTop = top; best = index; }
     });
     if ( best >= 0 ) { renderer_.BounceSpring(best); }
 }
@@ -123,13 +128,13 @@ void BlockSystem::NotifyHeadBump(int rail, float dist, float headY){
         if ( !OverlapsCenterLine(block.side) ) return;
         if ( std::abs(block.dist - dist) > kHalf + kWallRadius ) return;
         float bottom = ( float ) block.level * kSize;
-        if ( std::abs(bottom - headY) > 0.15f ) return; // 頭が当たった面のブロックだけ
+        if ( std::abs(bottom - headY) > kHeadBumpTolerance ) return; // 頭が当たった面のブロックだけ
         block.used = true;
         changed = true;
         // コインの飛び出し位置＝ブロックの上面中央
         Vector3 pos {}; float yaw = 0.0f;
         if ( rails_ && BlockShape::PoseOnRail(*rails_, block, pos, yaw) ) {
-            onCoinBumped_.Emit({ pos.x, pos.y + kSize + 0.3f, pos.z });
+            onCoinBumped_.Emit({ pos.x, pos.y + kSize + kCoinPopHeight, pos.z });
         }
     });
     if ( changed ) { RebuildLooks(); } // 使用済みの見た目（灰色）へ差し替え
@@ -188,7 +193,7 @@ bool BlockSystem::BlockedAt(int rail, float dist, float bodyBottom, float bodyTo
             if ( std::abs(block.dist - dist) > half + radius ) return;
             const float surface = block.SurfaceHeightAt(std::clamp(dist, block.dist - half, block.dist + half)); // 一番近い所の坂の高さ
             const float slopeBottom = ( float ) block.level * kSize;
-            if ( bodyBottom < surface - kStepTolerance && bodyTop > slopeBottom + 0.05f ) {
+            if ( bodyBottom < surface - kStepTolerance && bodyTop > slopeBottom + kTouchMargin ) {
                 if ( outMin ) { *outMin = block.dist - half - radius; }
                 if ( outMax ) { *outMax = block.dist + half + radius; }
                 if ( outTop ) { *outTop = surface; }
@@ -204,7 +209,7 @@ bool BlockSystem::BlockedAt(int rail, float dist, float bodyBottom, float bodyTo
         // 面ぴったり（乗っている/頭が触れているだけ）は重なり扱いしない。
         // 上側の許容はステップ許容と同じ幅にする：横長/台座は壁帯が広い（半幅1.3m）ため、
         // 斜面で登り切る直前（残り0.25m以内）に側面へ引っかかって坂の途中で止まるのを防ぐ
-        if ( bodyBottom < top - kStepTolerance && bodyTop > bottom + 0.05f ) {
+        if ( bodyBottom < top - kStepTolerance && bodyTop > bottom + kTouchMargin ) {
             if ( outMin ) { *outMin = block.dist - reach; }
             if ( outMax ) { *outMax = block.dist + reach; }
             if ( outTop ) { *outTop = top; }
@@ -227,7 +232,7 @@ float BlockSystem::CeilingHeightAt(int rail, float dist, float footY) const{
         // 型別の footprint（横長・台座は半幅1.0m）。外縁の下でも頭がぶつかるように
         if ( std::abs(block.dist - dist) > BlockShape::FootprintHalf(block.type) + kWallRadius ) return;
         float bottom = ( float ) block.level * kSize;
-        if ( bottom > footY + 0.1f && bottom < best ) { best = bottom; }
+        if ( bottom > footY + kCeilingMargin && bottom < best ) { best = bottom; }
     });
     return best;
 }

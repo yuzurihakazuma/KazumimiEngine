@@ -40,6 +40,14 @@ public:
         D3D12_SHADER_VISIBILITY visibility = D3D12_SHADER_VISIBILITY_ALL);
 
 private:
+	// 直接のルートパラメータ（CBV / SRV）を 1 つ追加する
+	void AddRootDescriptor(D3D12_ROOT_PARAMETER_TYPE type, UINT shaderRegister, D3D12_SHADER_VISIBILITY visibility);
+	// 1 つだけのディスクリプタレンジ（SRV / UAV）を持つ DescriptorTable を追加する
+	void AddDescriptorTable(D3D12_DESCRIPTOR_RANGE_TYPE rangeType, UINT baseShaderRegister, D3D12_SHADER_VISIBILITY visibility);
+	// フラグを指定して構築し、debugName の名前を付ける（Build / BuildForCompute の中身）
+	void BuildWithFlags(ID3D12Device* device, Microsoft::WRL::ComPtr<ID3D12RootSignature>& outRootSig,
+		D3D12_ROOT_SIGNATURE_FLAGS flags, const wchar_t* debugName, const std::source_location& where);
+
 	// ルートパラメータ、ディスクリプタレンジ、サンプラーの情報を保持
     std::vector<D3D12_ROOT_PARAMETER> parameters_;
     std::vector<std::unique_ptr<D3D12_DESCRIPTOR_RANGE>> ranges_;

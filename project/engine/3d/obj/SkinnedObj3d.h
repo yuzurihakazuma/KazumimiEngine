@@ -14,6 +14,7 @@
 #include "engine/3d/animation/SkinCluster.h"
 #include "engine/3d/animation/Animation.h"
 #include "IAnimatable.h"
+#include "Obj3dShared.h"
 
 namespace KazumimiEngine {
 
@@ -81,10 +82,7 @@ public:  // --- Getter / Setter ---
     // 物ごとのマテリアル：この物だけ色を明るくしたり光らせたりする（モデルのマテリアルは同じモデルの物すべてで共有なので書き換えない）。
     //   brighten＝色に掛ける倍率、emissive＝1 を超えると光る（マスクに書かれて Bloom で光る）。enabled=false でモデルのまま
     void SetMaterialOverride(bool enabled, float brighten = 1.0f, float emissive = 0.0f);
-    bool HasMaterialOverride() const { return materialOverrideOn_; }
-private:
-    D3D12_GPU_VIRTUAL_ADDRESS PrepareMaterialOverride();
-public:
+    bool HasMaterialOverride() const { return materialOverride_.IsEnabled(); }
 
     void SetEnvironmentMap(uint32_t srvIndex){ skyboxTextureIndex_ = srvIndex; }
 
@@ -156,12 +154,8 @@ private:
 
     // ディゾルブ定数バッファ
     Microsoft::WRL::ComPtr<ID3D12Resource> dissolveResource_;
-    // SetMaterialOverride（初めて使う時に作る）
-    Microsoft::WRL::ComPtr<ID3D12Resource> materialOverrideResource_;
-    void* materialOverrideData_ = nullptr;
-    bool  materialOverrideOn_ = false;
-    float materialBrighten_ = 1.0f;
-    float materialEmissive_ = 0.0f;
+    // SetMaterialOverride（初めて使う時に定数バッファを作る）
+    ObjectMaterialOverride materialOverride_;
     DissolveData* dissolveData_ = nullptr;
     uint32_t      noiseTextureIndex_ = 0;
 

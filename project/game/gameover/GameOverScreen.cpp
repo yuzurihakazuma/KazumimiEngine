@@ -24,6 +24,34 @@ namespace {
     // 恐竜と敵は、板の枠（ギザギザの縁）の内側に収める。板の内側＝x 314〜1606・y 194〜866（screen_board.png の縁 54 と影の余白から）
     constexpr float kDinoX = 423.0f, kDinoY = 760.0f, kDinoScale = 0.45f;
     constexpr float kEnemyX = 1500.0f, kEnemyY = 782.0f, kEnemyScale = 0.42f;
+    constexpr float kScreenCenterX = 960.0f; // 画面の横の中心（1920×1080 基準）
+    constexpr float kScreenCenterY = 540.0f; // 画面の縦の中心（1920×1080 基準）
+    constexpr float kMinOpenDuration = 0.1f;   // 開く時間の下限(秒)
+    constexpr float kMinCloseDuration = 0.05f; // しまう時間の下限(秒)
+    constexpr float kHandFollowRate = 18.0f;   // 手袋が選んだボタンへ寄る速さ(1/秒)
+    constexpr float kMinVisible = 0.001f;      // 大きさ・不透明度がこれ以下なら描かない
+    // 出てくる順（開く時間に対する割合）
+    constexpr float kBoardLength = 0.3f;         // 板がふくらむ長さ
+    constexpr float kTitleDropStart = 0.18f;     // GAME OVER が落ち始める所
+    constexpr float kTitleDropLength = 0.35f;    // GAME OVER が落ちて弾む長さ
+    constexpr float kTitleDropHeight = 520.0f;   // GAME OVER が落ちてくる高さ(px)
+    constexpr float kButtonSlideStart = 0.42f;   // ボタンがすべり込み始める所
+    constexpr float kButtonSlideStagger = 0.1f;  // ボタン 1 つごとの遅れ
+    constexpr float kButtonSlideLength = 0.3f;   // ボタンがすべり込む長さ
+    constexpr float kButtonSlideDistance = 260.0f; // ボタンがすべり込む距離(px)
+    constexpr float kButtonPop = 0.08f;          // 選んだボタンのふくらみ（大きさの割合）
+    constexpr float kButtonPopTime = 0.2f;       // 選んだボタンがふくらんで戻る時間(秒)
+    constexpr float kCharsStart = 0.6f;          // 恐竜と敵が出始める所
+    constexpr float kCharsLength = 0.3f;         // 恐竜と敵が出る長さ
+    constexpr float kDinoBreathe = 0.03f;        // 恐竜の息のふくらみ（縦の大きさの割合）
+    constexpr float kDinoBreatheSpeed = 3.0f;    // 恐竜の息の速さ(ラジアン/秒)
+    constexpr float kEnemyHopSpeed = 4.0f;       // 敵のぴょこぴょこの速さ(ラジアン/秒)
+    constexpr float kEnemyHopHeight = 14.0f;     // 敵のぴょこぴょこの高さ(px)
+    constexpr float kEnemySway = 0.12f;          // 敵の左右の傾き(ラジアン)
+    constexpr float kHandStart = 0.8f;           // 手袋が出始める所
+    constexpr float kHandLength = 0.2f;          // 手袋が出る長さ
+    constexpr float kHandPokeDistance = 10.0f;   // 手袋が引いてさす距離(px)
+    constexpr float kHandPokeSpeed = 5.0f;       // 手袋のさす速さ(ラジアン/秒)
 
     std::unique_ptr<Sprite> Make(const char* path, Vector2& outSize){
         auto sprite = Sprite::Create(TextureManager::GetInstance()->Load(path).srvIndex, { 0.0f, 0.0f });
@@ -69,7 +97,7 @@ void GameOverScreen::Open(float duration, bool boardShown){
     boardVisible_ = true;
     state_ = State::Opening;
     time_ = 0.0f;
-    openDuration_ = ( std::max )( duration, 0.1f );
+    openDuration_ = ( std::max )( duration, kMinOpenDuration );
     choice_ = 0;
     choiceTime_ = 1.0f;
     handY_ = kButtonY[0];
@@ -79,7 +107,7 @@ void GameOverScreen::Close(float duration, bool keepBoard){
     keepBoard_ = keepBoard;
     state_ = State::Closed;
     closeTime_ = 0.0f;
-    closeDuration_ = ( std::max )( duration, 0.05f );
+    closeDuration_ = ( std::max )( duration, kMinCloseDuration );
 }
 
 void GameOverScreen::SetChoice(int choice){
@@ -159,11 +187,11 @@ void GameOverScreen::Update(float deltaTime){
     time_ += deltaTime;
     choiceTime_ += deltaTime;
     States::Of(state_).Update(*this, deltaTime); // 出切った・しまう時間、は状態が決める
-    handY_ += ( kButtonY[choice_] - handY_ ) * ( std::min )( deltaTime * 18.0f, 1.0f );
+    handY_ += ( kButtonY[choice_] - handY_ ) * ( std::min )( deltaTime * kHandFollowRate, 1.0f );
 }
 
-void GameOverScreen::DrawAt(Sprite* sprite, const Vector2& size, float x, float y, float scale, float alpha, float rotation){
-    if ( !sprite || scale <= 0.001f || alpha <= 0.001f ) { return; }
+void GameOverScreen::DrawAt(Sprite* sprite, Vector2 size, float x, float y, float scale, float alpha, float rotation){
+    if ( !sprite || scale <= kMinVisible || alpha <= kMinVisible ) { return; }
     const float width = ( float ) WindowProc::GetInstance()->GetClientWidth();
     const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
     const float k = UiScale::Fit(width, height);
@@ -196,30 +224,30 @@ void GameOverScreen::Draw(){
 
     // 板：ポンとふくらんで出る（紙玉が開いて板になった時は、はじめから出ている）
     if ( boardVisible_ ) {
-        const float board = boardShown_ ? 1.0f : Easing::EaseOutBack(Part(t, 0.0f, 0.3f));
-        DrawAt(board_.get(), boardSize_, 960.0f, 540.0f, board * ( keepBoard_ ? 1.0f : close ), 1.0f);
+        const float board = boardShown_ ? 1.0f : Easing::EaseOutBack(Part(t, 0.0f, kBoardLength));
+        DrawAt(board_.get(), boardSize_, kScreenCenterX, kScreenCenterY, board * ( keepBoard_ ? 1.0f : close ), 1.0f);
     }
     if ( close <= 0.0f ) { return; }
     // GAME OVER：上から落ちてきて弾む
-    const float drop = Part(t, 0.18f, 0.35f);
+    const float drop = Part(t, kTitleDropStart, kTitleDropLength);
     const float bounce = drop < 1.0f ? ( 1.0f - Easing::EaseOutBounce(drop) ) : 0.0f;
-    DrawAt(title_.get(), titleSize_, 960.0f, kTitleY - 520.0f * bounce, close, drop > 0.0f ? 1.0f : 0.0f);
+    DrawAt(title_.get(), titleSize_, kScreenCenterX, kTitleY - kTitleDropHeight * bounce, close, drop > 0.0f ? 1.0f : 0.0f);
     // ボタン：下からすべり込む。選んでいる方は明るく、少しふくらむ
     for ( int i = 0; i < 2; ++i ) {
-        const float slide = Easing::EaseOutBack(Part(t, 0.42f + 0.1f * ( float ) i, 0.3f));
+        const float slide = Easing::EaseOutBack(Part(t, kButtonSlideStart + kButtonSlideStagger * ( float ) i, kButtonSlideLength));
         const bool on = i == choice_;
-        const float pop = on ? 1.0f + 0.08f * std::sin(Easing::Clamp01(choiceTime_ / 0.2f) * kPi) : 1.0f;
-        DrawAt(on ? buttonsOn_[i].get() : buttons_[i].get(), buttonSize_, 960.0f, kButtonY[i] + 260.0f * ( 1.0f - slide ),
+        const float pop = on ? 1.0f + kButtonPop * std::sin(Easing::Clamp01(choiceTime_ / kButtonPopTime) * kPi) : 1.0f;
+        DrawAt(on ? buttonsOn_[i].get() : buttons_[i].get(), buttonSize_, kScreenCenterX, kButtonY[i] + kButtonSlideDistance * ( 1.0f - slide ),
                pop * close, slide > 0.0f ? 1.0f : 0.0f);
     }
     // 寝ころぶ恐竜（ゆっくり息をする）と、勝ちほこる敵（ぴょこぴょこ）
-    const float chars = Easing::EaseOutBack(Part(t, 0.6f, 0.3f));
-    const float breathe = 1.0f + 0.03f * std::sin(time_ * 3.0f);
+    const float chars = Easing::EaseOutBack(Part(t, kCharsStart, kCharsLength));
+    const float breathe = 1.0f + kDinoBreathe * std::sin(time_ * kDinoBreatheSpeed);
     DrawAt(dino_.get(), { dinoSize_.x, dinoSize_.y * breathe }, kDinoX, kDinoY, kDinoScale * chars * close, 1.0f);
-    const float hop = std::fabs(std::sin(time_ * 4.0f)) * 14.0f;
-    DrawAt(enemy_.get(), enemySize_, kEnemyX, kEnemyY - hop, kEnemyScale * chars * close, 1.0f, 0.12f * std::sin(time_ * 4.0f));
+    const float hop = std::fabs(std::sin(time_ * kEnemyHopSpeed)) * kEnemyHopHeight;
+    DrawAt(enemy_.get(), enemySize_, kEnemyX, kEnemyY - hop, kEnemyScale * chars * close, 1.0f, kEnemySway * std::sin(time_ * kEnemyHopSpeed));
     // 手袋：選んでいるボタンの左で、ちょんちょんとさす
-    const float hand = Part(t, 0.8f, 0.2f);
-    const float poke = -10.0f * std::fabs(std::sin(time_ * 5.0f)); // 引いてからさす（右へは出ない＝ボタンにめり込まない）
+    const float hand = Part(t, kHandStart, kHandLength);
+    const float poke = -kHandPokeDistance * std::fabs(std::sin(time_ * kHandPokeSpeed)); // 引いてからさす（右へは出ない＝ボタンにめり込まない）
     DrawAt(hand_.get(), handSize_, kHandX + poke, handY_, kHandScale * Easing::EaseOutBack(hand) * close, hand > 0.0f ? 1.0f : 0.0f);
 }

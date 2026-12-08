@@ -9,11 +9,17 @@ namespace KazumimiEngine {
 
 namespace MatrixMath {
 
+    namespace {
+    constexpr int kMatrixSize = 4;                    // 4x4 行列の行・列の数
+    constexpr int kAugmentedWidth = kMatrixSize * 2;  // 逆行列の掃き出し法で使う拡大行列 [A | I] の列の数
+    constexpr float kMinClipW = 0.0001f;              // クリップ座標の w がこれ以下ならカメラの後ろとみなす
+    }
+
     // 行列の加法
     Matrix4x4 Add(const Matrix4x4& m1, const Matrix4x4& m2) {
         Matrix4x4 result = {};
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
+        for (int row = 0; row < kMatrixSize; row++) {
+            for (int col = 0; col < kMatrixSize; col++) {
                 result.m[row][col] = m1.m[row][col] + m2.m[row][col];
             }
         }
@@ -23,8 +29,8 @@ namespace MatrixMath {
     // 行列の減法
     Matrix4x4 Subtract(const Matrix4x4& m1, const Matrix4x4& m2) {
         Matrix4x4 result = {};
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
+        for (int row = 0; row < kMatrixSize; row++) {
+            for (int col = 0; col < kMatrixSize; col++) {
                 result.m[row][col] = m1.m[row][col] - m2.m[row][col];
             }
         }
@@ -34,9 +40,9 @@ namespace MatrixMath {
     // 4x4行列の積
     Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
         Matrix4x4 result = {};
-        for (int row = 0; row < 4; ++row) {
-            for (int col = 0; col < 4; ++col) {
-                for (int k = 0; k < 4; ++k) {
+        for (int row = 0; row < kMatrixSize; ++row) {
+            for (int col = 0; col < kMatrixSize; ++col) {
+                for (int k = 0; k < kMatrixSize; ++k) {
                     result.m[row][col] += m1.m[row][k] * m2.m[k][col];
                 }
             }
@@ -46,19 +52,19 @@ namespace MatrixMath {
 
     // 4x4行列の逆行列
     Matrix4x4 Inverse(const Matrix4x4& m) {
-        float aug[4][8] = {};
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
+        float aug[kMatrixSize][kAugmentedWidth] = {};
+        for (int row = 0; row < kMatrixSize; row++) {
+            for (int col = 0; col < kMatrixSize; col++) {
                 aug[row][col] = m.m[row][col];
             }
         }
-        aug[0][4] = 1.0f; aug[1][5] = 1.0f; aug[2][6] = 1.0f; aug[3][7] = 1.0f;
+        aug[0][kMatrixSize] = 1.0f; aug[1][kMatrixSize + 1] = 1.0f; aug[2][kMatrixSize + 2] = 1.0f; aug[3][kMatrixSize + 3] = 1.0f;
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < kMatrixSize; i++) {
             if (aug[i][i] == 0.0f) {
-                for (int j = i + 1; j < 4; j++) {
+                for (int j = i + 1; j < kMatrixSize; j++) {
                     if (aug[j][i] != 0.0f) {
-                        for (int k = 0; k < 8; k++) {
+                        for (int k = 0; k < kAugmentedWidth; k++) {
                             float copyNum = aug[i][k];
                             aug[i][k] = aug[j][k];
                             aug[j][k] = copyNum;
@@ -68,13 +74,13 @@ namespace MatrixMath {
                 }
             }
             float pivot = aug[i][i];
-            for (int k = 0; k < 8; k++) {
+            for (int k = 0; k < kAugmentedWidth; k++) {
                 aug[i][k] /= pivot;
             }
-            for (int j = 0; j < 4; j++) {
+            for (int j = 0; j < kMatrixSize; j++) {
                 if (j != i) {
                     float factor = aug[j][i];
-                    for (int k = 0; k < 8; k++) {
+                    for (int k = 0; k < kAugmentedWidth; k++) {
                         aug[j][k] -= factor * aug[i][k];
                     }
                 }
@@ -82,9 +88,9 @@ namespace MatrixMath {
         }
 
         Matrix4x4 result = {};
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
-                result.m[row][col] = aug[row][col + 4];
+        for (int row = 0; row < kMatrixSize; row++) {
+            for (int col = 0; col < kMatrixSize; col++) {
+                result.m[row][col] = aug[row][col + kMatrixSize];
             }
         }
         return result;
@@ -93,8 +99,8 @@ namespace MatrixMath {
     // 転置行列
     Matrix4x4 Transpose(const Matrix4x4& m) {
         Matrix4x4 result = {};
-        for (int row = 0; row < 4; ++row) {
-            for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < kMatrixSize; ++row) {
+            for (int col = 0; col < kMatrixSize; ++col) {
                 result.m[row][col] = m.m[col][row];
             }
         }
@@ -104,7 +110,7 @@ namespace MatrixMath {
     // 単位行列の作成
     Matrix4x4 MakeIdentity4x4() {
         Matrix4x4 result = {};
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < kMatrixSize; ++i) {
             result.m[i][i] = 1.0f;
         }
         return result;
@@ -311,7 +317,7 @@ namespace MatrixMath {
     bool WorldToNdc(const Vector3& world, const Matrix4x4& viewProj, Vector2& outNdc) {
         float clipW = world.x * viewProj.m[0][3] + world.y * viewProj.m[1][3]
                     + world.z * viewProj.m[2][3] + viewProj.m[3][3];
-        if (clipW <= 0.0001f) { return false; } // カメラ後方（0除算・反転を防ぐ）
+        if (clipW <= kMinClipW) { return false; } // カメラ後方（0除算・反転を防ぐ）
         float clipX = world.x * viewProj.m[0][0] + world.y * viewProj.m[1][0]
                     + world.z * viewProj.m[2][0] + viewProj.m[3][0];
         float clipY = world.x * viewProj.m[0][1] + world.y * viewProj.m[1][1]

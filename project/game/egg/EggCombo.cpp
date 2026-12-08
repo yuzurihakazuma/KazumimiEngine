@@ -43,7 +43,159 @@ namespace {
     constexpr float kConeDeg       = 60.0f;  // はじける向きから、次の物を探す角度（この外の物へは飛ばない＝そこでコンボが終わる）
     constexpr float kAimSpread     = 0.8f;   // 狙える所：物の真ん中から、大きさのこの割合まで
     constexpr float kPi            = Math::kPi;
+    constexpr float kEpsilon       = 1e-3f;  // 長さが無いとみなす長さ(m)
+    constexpr float kTinyLengthSq  = 1e-10f; // 動いていないとみなす長さの2乗
 
+    // 種類ごとのふるまい
+    constexpr float kDefaultAimRadius = 0.45f; // 当たりの半径（箱の大きい辺に対する割合）
+    constexpr float kTreeAimHeight    = 0.62f; // 木：葉の所の高さ（箱の高さに対する割合）
+    constexpr float kTreeAimRadius    = 0.32f; // 木：当たりの半径（箱の大きい辺に対する割合）
+    constexpr float kTreeSpinY        = 3.0f;  // 木：横に回る速さ(rad/s)
+    constexpr float kTreeSpinZ        = 7.0f;  // 木：倒れるように回る速さ(rad/s)
+    constexpr float kFenceSpinY       = 1.5f;  // 柵：横に回る速さ(rad/s)
+    constexpr float kFenceSpinZ       = 9.0f;  // 柵：横に倒れる速さ(rad/s)
+    constexpr float kRockSpinX        = 12.0f; // 岩：転がる速さ(rad/s)
+    constexpr float kRockLooseSpeed   = 5.0f;  // 岩：次が無い時、はじけた向きへ転がる速さ(m/s)
+    constexpr float kRockLooseUp      = 3.5f;  // 岩：次が無い時、低く跳ねる上向きの速さ(m/s)
+    constexpr float kSignSpinX        = 14.0f; // 看板：たてに回る速さ(rad/s)
+    constexpr float kFlowerSpinY      = 8.0f;  // 花：回る速さ(rad/s)
+    constexpr float kFlowerLooseUp    = 8.0f;  // 花：次が無い時、ぽんと上に跳ねる速さ(m/s)
+    constexpr float kBullseyeSpinY    = 16.0f; // コンボの的：くるくる回る速さ(rad/s)
+    constexpr Vector4 kChipLeafLight  = { 0.35f, 0.75f, 0.30f, 1.0f }; // 粒の色：葉っぱ（明るい）
+    constexpr Vector4 kChipLeafDark   = { 0.22f, 0.58f, 0.22f, 1.0f }; // 粒の色：葉っぱ（暗い）
+    constexpr Vector4 kChipWoodLight  = { 0.78f, 0.56f, 0.32f, 1.0f }; // 粒の色：木くず（明るい）
+    constexpr Vector4 kChipWoodDark   = { 0.58f, 0.40f, 0.22f, 1.0f }; // 粒の色：木くず（暗い）
+    constexpr Vector4 kChipPaperLight = { 0.88f, 0.86f, 0.80f, 1.0f }; // 粒の色：紙のかけら（明るい）
+    constexpr Vector4 kChipPaperDark  = { 0.65f, 0.63f, 0.60f, 1.0f }; // 粒の色：紙のかけら（暗い）
+    constexpr Vector4 kChipPetalPink  = { 1.00f, 0.55f, 0.72f, 1.0f }; // 粒の色：花びら（桃）
+    constexpr Vector4 kChipPetalGold  = { 1.00f, 0.75f, 0.30f, 1.0f }; // 粒の色：花びら（黄）
+
+    // 生え戻り
+    constexpr int   kRegrowChipCount   = 6;     // 生え戻る時に根元から出る粒の数
+    constexpr float kRegrowPeakAt      = 0.7f;  // 一番大きくなる所（生え戻りの進みの割合）
+    constexpr float kRegrowPeakScale   = 1.15f; // 一番大きくなった時の大きさ（元の大きさの倍率）
+    constexpr float kRegrowSettle      = 0.15f; // そこから元の大きさへ縮む量
+    constexpr float kRegrowSettleSpan  = 0.3f;  // 縮む間（生え戻りの進みの割合）
+    constexpr float kMinProxyScale     = 0.01f; // 代役の大きさの下限（0 にしない）
+
+    // かくれ花・コンボ花の場所
+    constexpr float    kSpotScale         = 10.0f;    // 位置を 0.1m 単位の整数にする倍率
+    constexpr int      kSpotHashPrimeX    = 73856093; // 位置を混ぜる素数（x）
+    constexpr int      kSpotHashPrimeZ    = 19349663; // 位置を混ぜる素数（z）
+    constexpr uint32_t kHiddenFlowerEvery = 5u;       // かくれ花：木の何本に1本か
+
+    // 狙う
+    constexpr float kBlockerRadiusPx     = 40.0f;  // ゲームの物の画面での半径（測れない時の値。画素）
+    constexpr float kBlockerAssistPixels = 140.0f; // ゲームの物を狙っているとみなす、はみ出し（画素）
+    constexpr float kTargetRadiusPx      = 30.0f;  // 的の画面での半径（測れない時の値。画素）
+    constexpr float kDepthPerPixel       = 0.01f;  // カーソルからのずれ 1 画素を奥行きに足す量(m)
+    constexpr float kLaunchFlyTime       = 3.0f;   // 奥へ投げた卵が飛んでいられる時間(秒)
+
+    // 次の物を選ぶ
+    constexpr float kMaxBackDepth     = 2.5f; // カメラの方へ戻ってよい奥行き(m)
+    constexpr float kAngleScoreWeight = 0.6f; // 向きのずれの点の重み（ずれが探す角度いっぱいの時）
+    constexpr float kFreshBonus       = 0.1f; // まだ当てていない物の点を下げる量
+
+    // 背景エディタの下見
+    constexpr int   kPreviewVariants      = 3;     // 下見の当て方の数（左のふち・真ん中・右のふち）
+    constexpr float kPreviewLineOffset    = 0.12f; // 線が重ならないように上下にずらす量(m)
+    constexpr float kPreviewContactRadius = 0.18f; // 当たった所の球の半径(m)
+    constexpr float kPreviewTargetRadius  = 0.25f; // 次の物の球の半径(m)
+    constexpr int   kPreviewSphereSlices  = 8;     // 下見の球の分割数
+    constexpr float kPreviewTailLength    = 1.5f;  // 次が無い時の、はじけた向きの線の長さ(m)
+
+    // 粒
+    constexpr uint32_t kChipSeedPrime   = 7919u; // 粒の乱数の種を混ぜる素数
+    constexpr float    kChipSpeedMin    = 1.8f;  // 粒の横の速さの最小(m/s)
+    constexpr float    kChipSpeedRange  = 2.2f;  // 粒の横の速さのばらつき(m/s)
+    constexpr float    kChipUpRange     = 3.0f;  // 粒の上向きの速さのばらつき(m/s)
+    constexpr float    kChipSizeMin     = 0.18f; // 粒の大きさの最小(m)
+    constexpr float    kChipSizeRange   = 0.12f; // 粒の大きさのばらつき(m)
+    constexpr float    kChipLifeMin     = 0.6f;  // 粒の消えるまでの最小(秒)
+    constexpr float    kChipLifeRange   = 0.3f;  // 粒の消えるまでのばらつき(秒)
+    constexpr int      kBurstChipBase   = 10;    // はじけた時の粒の数（これにコンボ数×2 を足す）
+
+    // はじけた時の演出
+    constexpr float   kFlyingBrightness = 1.2f;  // 飛んでいる間の明るさの倍率
+    constexpr int     kCoinSparkBase    = 4;     // 金の粒の数（これにコンボ数×2 を足す）
+    constexpr float   kCoinSparkAngle   = 2.4f;  // 金の粒を 1 つごとに回す角度(rad)
+    constexpr float   kCoinSparkSpread  = 1.4f;  // 金の粒の横の速さ(m/s)
+    constexpr float   kCoinSparkUp      = 3.2f;  // 金の粒の上向きの速さ(m/s)
+    constexpr int     kCoinSparkRows    = 3;     // 金の粒の上向きの速さの段の数
+    constexpr float   kCoinSparkUpStep  = 0.6f;  // 金の粒の段ごとに足す上向きの速さ(m/s)
+    constexpr Vector4 kCoinSparkColor   = { 1.0f, 0.85f, 0.2f, 1.0f }; // 金の粒の色
+    constexpr float   kCoinSparkSize    = 0.2f;  // 金の粒の大きさ(m)
+    constexpr float   kCoinSparkLife    = 0.7f;  // 金の粒の消えるまで(秒)
+    constexpr int     kHiddenFlowerPops = 3;     // かくれ花：飛び出す花の数
+    constexpr float   kHiddenFlowerSide = 1.5f;  // かくれ花：花を左右に散らす速さ(m/s)
+    constexpr float   kHiddenFlowerUp   = 6.0f;  // かくれ花：花が飛び出す上向きの速さ(m/s)
+    constexpr Vector4 kFlowerPink       = { 1.0f, 0.6f, 0.75f, 1.0f }; // 花の桃色
+    constexpr float   kHiddenFlowerSize = 3.2f;  // かくれ花：花の大きさ
+    constexpr float   kHiddenFlowerLife = 1.2f;  // かくれ花：花の消えるまで(秒)
+    constexpr int     kPetalCount       = 14;    // かくれ花：輪に広がる花びらの数
+    constexpr float   kPetalSpread      = 3.0f;  // 花びらの横の速さ(m/s)
+    constexpr float   kPetalUpStep      = 1.5f;  // 花びらの 1 つおきに足す上向きの速さ(m/s)
+    constexpr Vector4 kPetalColor       = { 1.0f, 0.55f, 0.75f, 1.0f }; // 花びらの色
+    constexpr float   kPetalSize        = 0.32f; // 花びらの大きさ(m)
+    constexpr float   kPetalLife        = 0.9f;  // 花びらの消えるまで(秒)
+    constexpr float   kPonVolume        = 0.7f;  // かくれ花の音の大きさ
+    constexpr float   kHitVolumeBase    = 0.35f; // 当たった音の大きさ（1 個目）
+    constexpr float   kHitVolumeStep    = 0.08f; // コンボ 1 つごとに大きくする量
+    constexpr float   kHitVolumeMax     = 0.8f;  // 当たった音の大きさの上限
+    constexpr float   kSnipVolume       = 0.45f; // 紙がはじける音の大きさ
+
+    // 飛ぶ物
+    constexpr uint32_t kFlyerSeedPrime  = 2654435761u; // 飛び方の乱数の種を混ぜる数
+    constexpr float    kFlyerSpeed      = 10.0f; // 次の物へ飛ぶ速さ（勢い 1 の時。m/s）
+    constexpr float    kFlyTimeMin      = 0.35f; // 次の物へ飛ぶ時間の最小(秒)
+    constexpr float    kFlyTimeMax      = 1.1f;  // 次の物へ飛ぶ時間の最大(秒)
+    constexpr float    kLooseSpeed      = 3.5f;  // 次が無い時、はじけた向きへ飛ぶ速さ（勢い 1 の時。m/s）
+    constexpr float    kLooseUp         = 4.5f;  // 次が無い時の上向きの速さ（これに勢い×2 を足す。m/s）
+    constexpr float    kLooseDissolveAt = 0.35f; // 次が無い時、溶け始めるまで(秒)
+    constexpr float    kSpinMin         = 0.45f; // 回る速さの倍率（勢い 0 の時）
+    constexpr float    kSpinByMomentum  = 0.55f; // 勢いで足す回る速さの倍率
+    constexpr float    kFlyerHitMargin  = 0.3f;  // 飛ぶ物が次の物に当たる半径に足す余裕(m)
+    constexpr float    kReboundKeep     = 0.25f; // ぶつかって跳ね返る時に残る横の速さの割合
+    constexpr float    kAimGraceTime    = 0.25f; // 飛ぶ時間を過ぎても当たれる余裕(秒)
+    constexpr float    kDissolveStart   = 0.02f; // 溶け始めのしきい値
+    constexpr float    kDissolveRange   = 0.98f; // 溶け切るまでに足すしきい値
+    constexpr float    kMeltShrink      = 0.25f; // 溶け切るまでに縮む割合
+    constexpr float    kFallLimitY      = -20.0f; // これより下に落ちたら消す高さ(m)
+    constexpr float    kFlyerMaxTime    = 4.0f;  // 飛ぶ物を消すまでの最長(秒)
+
+    // 光る・札
+    constexpr float kLockPopTime        = 0.22f; // ロックした時にぽんと大きくなる時間(秒)
+    constexpr float kPulseSpeed         = 5.0f;  // 脈打つ速さ(rad/s)
+    constexpr float kHighlightBright    = 1.45f; // 光る物の明るさの倍率
+    constexpr float kHighlightBrightAdd = 0.15f; // 脈打って足す明るさ
+    constexpr float kHighlightGlow      = 5.0f;  // 光る物の自分で光る強さ
+    constexpr float kLockPopScale       = 0.12f; // ロックした時に大きくなる割合
+    constexpr float kComboPopTime       = 0.25f; // コンボの札がぽんと大きくなる時間(秒)
+    constexpr float kComboFlowerPopTime = 0.7f;  // コンボ花の札がぽんと大きくなる時間(秒)
+    constexpr float kComboFadeTime      = 0.4f;  // コンボの札が消えていく時間(秒)
+
+    // ×8 の演出
+    constexpr int     kFinaleSparkCount  = 18;    // 輪に広がる金の粒の数
+    constexpr float   kFinaleSparkSpread = 4.0f;  // 金の粒の横の速さ(m/s)
+    constexpr float   kFinaleSparkUp     = 3.0f;  // 金の粒の上向きの速さ(m/s)
+    constexpr int     kFinaleSparkRows   = 3;     // 金の粒の上向きの速さの段の数
+    constexpr float   kFinaleSparkUpStep = 1.2f;  // 金の粒の段ごとに足す上向きの速さ(m/s)
+    constexpr Vector4 kFinaleSparkColor  = { 1.0f, 0.85f, 0.25f, 1.0f }; // 金の粒の色
+    constexpr float   kFinaleSparkSize   = 0.28f; // 金の粒の大きさ(m)
+    constexpr float   kBigFlowerUp       = 7.5f;  // 大きな花が上へ飛ぶ速さ(m/s)
+    constexpr Vector4 kBigFlowerColor    = { 1.0f, 0.8f, 0.2f, 1.0f }; // 大きな花の色
+    constexpr float   kBigFlowerSize     = 4.5f;  // 大きな花の大きさ
+    constexpr float   kBigFlowerLife     = 1.6f;  // 大きな花の消えるまで(秒)
+    constexpr int     kFinalePetalCount  = 24;    // 輪に広がる花びらの数
+    constexpr float   kFinalePetalSpread = 2.5f;  // 花びらの横の速さ(m/s)
+    constexpr float   kFinalePetalUp     = 5.0f;  // 花びらの上向きの速さ(m/s)
+    constexpr int     kFinalePetalRows   = 4;     // 花びらの上向きの速さの段の数
+    constexpr Vector4 kFinalePetalGold   = { 1.0f, 0.9f, 0.3f, 1.0f }; // 花びらの色（金）
+    constexpr float   kFinalePetalSize   = 0.34f; // 花びらの大きさ(m)
+    constexpr float   kFinalePetalLife   = 1.3f;  // 花びらの消えるまで(秒)
+    constexpr float   kFinalePonVolume   = 0.9f;  // コンボ花の音の大きさ
+
+    // 整数を混ぜるハッシュ（lowbias32。ずらす量と掛ける数は決まった値）
     uint32_t Hash(uint32_t x){ x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
     float Rand01(uint32_t& seed){ seed = Hash(seed + 0x9e3779b9u); return ( seed & 0xffffff ) / float(0xffffff); }
     // bursts 個目がはじけた時に残っている勢い（1 個目＝1.0）
@@ -61,14 +213,14 @@ class EggCombo::TargetStyle {
 public:
     virtual ~TargetStyle() = default;
     // はじけた時の粒の色 2 つ（既定＝葉っぱの緑）
-    virtual void ChipColors(Vector4& a, Vector4& b) const { a = { 0.35f, 0.75f, 0.30f, 1.0f }; b = { 0.22f, 0.58f, 0.22f, 1.0f }; }
+    virtual void ChipColors(Vector4& a, Vector4& b) const { a = kChipLeafLight; b = kChipLeafDark; }
     // 飛ぶ時の回り方（side＝飛ぶ向きの左右。±1）
     virtual Vector3 Spin(float side) const = 0;
     // 次の的が無い時の飛び方を変える（既定＝変えない）。outDir＝はじけた向き
     virtual void AdjustLooseVelocity(Vector3& /*velocity*/, const Vector3& /*outDir*/) const {}
     // 当たりの中心の高さ（箱の高さに対する割合）と、当たりの半径（箱の大きい辺に対する割合）
     virtual float AimHeight() const { return 0.5f; }
-    virtual float AimRadius() const { return 0.45f; }
+    virtual float AimRadius() const { return kDefaultAimRadius; }
     // かくれ花が隠れている事があるか（木）
     virtual bool CanHideFlower() const { return false; }
     // コンボの的（連鎖の始まりにすると、コンボ花の記録が付く）か
@@ -83,46 +235,46 @@ struct EggCombo::TargetStyles {
     // 木：葉の所を狙う。くるくる回りながら山なりに飛ぶ
     class Tree final : public TargetStyle {
     public:
-        Vector3 Spin(float side) const override { return { 0.0f, 3.0f * side, 7.0f * side }; }
-        float AimHeight() const override { return 0.62f; }
-        float AimRadius() const override { return 0.32f; }
+        Vector3 Spin(float side) const override { return { 0.0f, kTreeSpinY * side, kTreeSpinZ * side }; }
+        float AimHeight() const override { return kTreeAimHeight; }
+        float AimRadius() const override { return kTreeAimRadius; }
         bool  CanHideFlower() const override { return true; }
     };
 
     // 柵：横に倒れながら弾かれる（粒は木くず）
     class Fence final : public TargetStyle {
     public:
-        void ChipColors(Vector4& a, Vector4& b) const override { a = { 0.78f, 0.56f, 0.32f, 1.0f }; b = { 0.58f, 0.40f, 0.22f, 1.0f }; }
-        Vector3 Spin(float side) const override { return { 0.0f, 1.5f * side, 9.0f * side }; }
+        void ChipColors(Vector4& a, Vector4& b) const override { a = kChipWoodLight; b = kChipWoodDark; }
+        Vector3 Spin(float side) const override { return { 0.0f, kFenceSpinY * side, kFenceSpinZ * side }; }
     };
 
     // 岩：低く跳ねて転がる（粒は紙のかけら）
     class Rock final : public TargetStyle {
     public:
-        void ChipColors(Vector4& a, Vector4& b) const override { a = { 0.88f, 0.86f, 0.80f, 1.0f }; b = { 0.65f, 0.63f, 0.60f, 1.0f }; }
-        Vector3 Spin(float /*side*/) const override { return { 12.0f, 0.0f, 0.0f }; }
-        void AdjustLooseVelocity(Vector3& velocity, const Vector3& outDir) const override { velocity = Add(Multiply(5.0f, outDir), { 0.0f, 3.5f, 0.0f }); }
+        void ChipColors(Vector4& a, Vector4& b) const override { a = kChipPaperLight; b = kChipPaperDark; }
+        Vector3 Spin(float /*side*/) const override { return { kRockSpinX, 0.0f, 0.0f }; }
+        void AdjustLooseVelocity(Vector3& velocity, const Vector3& outDir) const override { velocity = Add(Multiply(kRockLooseSpeed, outDir), { 0.0f, kRockLooseUp, 0.0f }); }
     };
 
     // 看板：たてに回って飛ぶ（粒は木くず）
     class Sign final : public TargetStyle {
     public:
-        void ChipColors(Vector4& a, Vector4& b) const override { a = { 0.78f, 0.56f, 0.32f, 1.0f }; b = { 0.58f, 0.40f, 0.22f, 1.0f }; }
-        Vector3 Spin(float /*side*/) const override { return { 14.0f, 0.0f, 0.0f }; }
+        void ChipColors(Vector4& a, Vector4& b) const override { a = kChipWoodLight; b = kChipWoodDark; }
+        Vector3 Spin(float /*side*/) const override { return { kSignSpinX, 0.0f, 0.0f }; }
     };
 
     // 花：ぽんと上に跳ねる（粒は花びら）
     class Flower final : public TargetStyle {
     public:
-        void ChipColors(Vector4& a, Vector4& b) const override { a = { 1.00f, 0.55f, 0.72f, 1.0f }; b = { 1.00f, 0.75f, 0.30f, 1.0f }; }
-        Vector3 Spin(float /*side*/) const override { return { 0.0f, 8.0f, 0.0f }; }
-        void AdjustLooseVelocity(Vector3& velocity, const Vector3& outDir) const override { velocity = Add(Multiply(1.0f, outDir), { 0.0f, 8.0f, 0.0f }); }
+        void ChipColors(Vector4& a, Vector4& b) const override { a = kChipPetalPink; b = kChipPetalGold; }
+        Vector3 Spin(float /*side*/) const override { return { 0.0f, kFlowerSpinY, 0.0f }; }
+        void AdjustLooseVelocity(Vector3& velocity, const Vector3& outDir) const override { velocity = Add(Multiply(1.0f, outDir), { 0.0f, kFlowerLooseUp, 0.0f }); }
     };
 
     // コンボの的：くるくる回って飛ぶ
     class Bullseye final : public TargetStyle {
     public:
-        Vector3 Spin(float side) const override { return { 0.0f, 16.0f * side, 0.0f }; }
+        Vector3 Spin(float side) const override { return { 0.0f, kBullseyeSpinY * side, 0.0f }; }
         bool IsBullseye() const override { return true; }
     };
 };
@@ -186,7 +338,7 @@ struct EggCombo::TargetStates {
             }
             target.state = State::Regrowing;
             target.timer = 0.0f;
-            combo.SpawnChips(target, { target.mid.x, target.mid.y - target.halfHeight, target.mid.z }, 6);
+            combo.SpawnChips(target, { target.mid.x, target.mid.y - target.halfHeight, target.mid.z }, kRegrowChipCount);
         }
     };
 
@@ -203,11 +355,11 @@ struct EggCombo::TargetStates {
                 return;
             }
             // 根元から伸びるように、回る中心を下げる
-            const float grow = t < 0.7f ? 1.15f * std::sin(t / 0.7f * kPi * 0.5f) : 1.15f - 0.15f * ( t - 0.7f ) / 0.3f;
+            const float grow = t < kRegrowPeakAt ? kRegrowPeakScale * std::sin(t / kRegrowPeakAt * kPi * 0.5f) : kRegrowPeakScale - kRegrowSettle * ( t - kRegrowPeakAt ) / kRegrowSettleSpan;
             const BackdropItem& item = combo.backdrop_->Items()[target.item];
             const Vector3 base { target.mid.x, target.mid.y - target.halfHeight, target.mid.z };
             combo.PlaceProxy(target.proxy, target, { base.x, base.y + target.halfHeight * grow, base.z },
-                             Math::ToRadians(item.rot), ( std::max )( grow, 0.01f ));
+                             Math::ToRadians(item.rot), ( std::max )( grow, kMinProxyScale ));
         }
     };
 };
@@ -244,8 +396,8 @@ void EggCombo::BuildTargets(){
         target.halfHeight = size.y * 0.5f;
         target.radius = std::clamp(( std::max )( size.x, size.y ) * style->AimRadius(), 0.5f, 2.0f);
         // かくれ花：木の5本に1本くらい（置いた位置から決まる＝毎回同じ木。tools/hud/find_hidden_flowers.py でも同じ計算）
-        const uint32_t h = Hash(( uint32_t ) ( std::lround(items[i].pos.x * 10.0f) * 73856093 ) ^ ( uint32_t ) ( std::lround(items[i].pos.z * 10.0f) * 19349663 ));
-        target.flower = style->CanHideFlower() && ( h % 5u ) == 0u;
+        const uint32_t h = Hash(( uint32_t ) ( std::lround(items[i].pos.x * kSpotScale) * kSpotHashPrimeX ) ^ ( uint32_t ) ( std::lround(items[i].pos.z * kSpotScale) * kSpotHashPrimeZ ));
+        target.flower = style->CanHideFlower() && ( h % kHiddenFlowerEvery ) == 0u;
         if ( target.flower ) { ++flowersTotal_; }
         if ( style->IsBullseye() ) { ++comboFlowerTotal_; }
         targets_.push_back(target);
@@ -350,10 +502,10 @@ bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, fl
         float sx, sy, ex, ey;
         if ( !project(blocker.center, sx, sy) ) { continue; }
         const Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, Subtract(blocker.center, eye)));
-        float screenRadius = 40.0f;
+        float screenRadius = kBlockerRadiusPx;
         if ( project(Add(blocker.center, Multiply(blocker.radius, right)), ex, ey) ) { screenRadius = std::abs(ex - sx); }
         // スイッチは小さく、カーソルが少し外れていても「スイッチを狙っている」とみなす（後ろの木を拾わない）
-        if ( std::sqrt(( sx - cursorX ) * ( sx - cursorX ) + ( sy - cursorY ) * ( sy - cursorY )) < screenRadius * 2.0f + 140.0f ) { return false; }
+        if ( std::sqrt(( sx - cursorX ) * ( sx - cursorX ) + ( sy - cursorY ) * ( sy - cursorY )) < screenRadius * 2.0f + kBlockerAssistPixels ) { return false; }
     }
     // 画面の上で、カーソルが的の円の中（＋少し）にある物のうち、カメラに一番近い物
     int best = -1;
@@ -371,11 +523,11 @@ bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, fl
         // 画面での半径：中心と、カメラの横へ radius ずらした点の差
         const Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, Subtract(target.center, eye)));
         float ex, ey;
-        float screenRadius = 30.0f;
+        float screenRadius = kTargetRadiusPx;
         if ( project(Add(target.center, Multiply(target.radius, right)), ex, ey) ) { screenRadius = std::abs(ex - sx); }
         const float d = std::sqrt(( sx - cursorX ) * ( sx - cursorX ) + ( sy - cursorY ) * ( sy - cursorY ));
         if ( d > screenRadius + kAssistPixels ) { continue; }
-        const float depth = Length(Subtract(target.center, eye)) + d * 0.01f;
+        const float depth = Length(Subtract(target.center, eye)) + d * kDepthPerPixel;
         if ( depth < bestDepth ) {
             bestDepth = depth;
             best = k;
@@ -408,8 +560,8 @@ bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, fl
 
 Vector3 EggCombo::BounceDir(const Vector3& center, const Vector3& contact, const Vector3& fallback){
     Vector3 dir { center.x - contact.x, 0.0f, center.z - contact.z };
-    if ( Length(dir) < 1e-3f ) { dir = { fallback.x, 0.0f, fallback.z }; }
-    if ( Length(dir) < 1e-3f ) { return { 0.0f, 0.0f, 1.0f }; }
+    if ( Length(dir) < kEpsilon ) { dir = { fallback.x, 0.0f, fallback.z }; }
+    if ( Length(dir) < kEpsilon ) { return { 0.0f, 0.0f, 1.0f }; }
     return Normalize(dir);
 }
 
@@ -418,7 +570,7 @@ bool EggCombo::EntryPoint(const Vector3& from, const Vector3& to, const Vector3&
     const Vector3 m = Subtract(from, center);
     const float a = Dot(d, d), b = 2.0f * Dot(m, d), c = Dot(m, m) - radius * radius;
     if ( c <= 0.0f ) { out = from; return true; } // もう中にいる
-    if ( a < 1e-10f ) { return false; }
+    if ( a < kTinyLengthSq ) { return false; }
     const float disc = b * b - 4.0f * a * c;
     if ( disc < 0.0f ) { return false; }
     const float t = ( -b - std::sqrt(disc) ) / ( 2.0f * a );
@@ -433,7 +585,7 @@ void EggCombo::Launch(Egg* egg, int target, const Vector3& aimPoint){
     chain.start = target; // どの的から始めたか（コンボの的なら、×8 でその的のコンボ花）
     chains_.push_back(chain);
     shots_.push_back({ egg, target, ( int ) chains_.size() - 1 });
-    egg->Redirect(Normalize(Subtract(aimPoint, egg->GetPosition())), kEggSpeed, 3.0f);
+    egg->Redirect(Normalize(Subtract(aimPoint, egg->GetPosition())), kEggSpeed, kLaunchFlyTime);
 }
 
 // ===== はじける =====
@@ -462,13 +614,13 @@ int EggCombo::PickNext(int from, const Vector3& outDir, const std::vector<int>& 
         const Vector3 to = Subtract(target.center, fromPos);
         const float d = Length(to);
         if ( d < 1.0f || d > reach ) { continue; } // すぐとなり（同じ物の別の部品など）は飛ばない
-        if ( DepthOf(target.center) < fromDepth - 2.5f ) { continue; }
+        if ( DepthOf(target.center) < fromDepth - kMaxBackDepth ) { continue; }
         Vector3 flat { to.x, 0.0f, to.z };
-        if ( Length(flat) < 1e-3f ) { continue; }
+        if ( Length(flat) < kEpsilon ) { continue; }
         const float angle = std::acos(std::clamp(Dot(Normalize(flat), outDir), -1.0f, 1.0f));
         if ( angle > cone ) { continue; }
-        float score = angle / cone * 0.6f + d / reach;
-        if ( live && !target.rewarded ) { score -= 0.1f; } // まだ当てていない物を少しだけ優先
+        float score = angle / cone * kAngleScoreWeight + d / reach;
+        if ( live && !target.rewarded ) { score -= kFreshBonus; } // まだ当てていない物を少しだけ優先
         if ( score < bestScore ) { bestScore = score; best = k; }
     }
     return best;
@@ -482,11 +634,11 @@ void EggCombo::DrawPreview(const std::vector<int>& items, const Camera& camera){
     const Matrix4x4 rotation = MakeAffine({ 1.0f, 1.0f, 1.0f }, camera.GetRotation(), { 0.0f, 0.0f, 0.0f });
     Vector3 forward = Transforms({ 0.0f, 0.0f, 1.0f }, rotation);
     forward.y = 0.0f;
-    forward_ = Length(forward) > 1e-3f ? Normalize(forward) : Vector3 { 0.0f, 0.0f, 1.0f };
+    forward_ = Length(forward) > kEpsilon ? Normalize(forward) : Vector3 { 0.0f, 0.0f, 1.0f };
     const Vector3 right { forward_.z, 0.0f, -forward_.x };
     DebugDraw* draw = DebugDraw::GetInstance();
-    const Vector4 colors[3] = { { 0.3f, 0.7f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 0.55f, 0.2f, 1.0f } };
-    const char* names[3] = { "左のふち", "真ん中", "右のふち" };
+    constexpr Vector4 kVariantColors[kPreviewVariants] = { { 0.3f, 0.7f, 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, { 1.0f, 0.55f, 0.2f, 1.0f } };
+    const char* names[kPreviewVariants] = { "左のふち", "真ん中", "右のふち" };
     std::string summary;
     for ( int item : items ) {
         int start = -1;
@@ -494,7 +646,7 @@ void EggCombo::DrawPreview(const std::vector<int>& items, const Camera& camera){
         if ( start < 0 ) { continue; }
         const Target& first = targets_[start];
         summary.clear();
-        for ( int variant = 0; variant < 3; ++variant ) {
+        for ( int variant = 0; variant < kPreviewVariants; ++variant ) {
             // 卵は手前（カメラの向き）から来る。左のふちに当てると右へ、右のふちに当てると左へはじける
             const float side = ( variant - 1 ) * first.radius * kAimSpread;
             const float along = std::sqrt(( std::max )( first.radius * first.radius - side * side, 0.0f ));
@@ -502,19 +654,19 @@ void EggCombo::DrawPreview(const std::vector<int>& items, const Camera& camera){
             Vector3 outDir = BounceDir(first.center, contact, forward_);
             std::vector<int> visited { start };
             int current = start;
-            const Vector3 lift { 0.0f, 0.12f * ( variant - 1 ), 0.0f }; // 3つの線が重ならないように少し上下にずらす
-            draw->Sphere(Add(contact, lift), 0.18f, colors[variant], 8);
+            const Vector3 lift { 0.0f, kPreviewLineOffset * ( variant - 1 ), 0.0f }; // 3つの線が重ならないように少し上下にずらす
+            draw->Sphere(Add(contact, lift), kPreviewContactRadius, kVariantColors[variant], kPreviewSphereSlices);
             while ( ( int ) visited.size() < kMaxCombo ) {
                 const int next = PickNext(current, outDir, visited, false);
                 if ( next < 0 ) { break; }
-                draw->Line(Add(targets_[current].center, lift), Add(targets_[next].center, lift), colors[variant]);
-                draw->Sphere(Add(targets_[next].center, lift), 0.25f, colors[variant], 8);
+                draw->Line(Add(targets_[current].center, lift), Add(targets_[next].center, lift), kVariantColors[variant]);
+                draw->Sphere(Add(targets_[next].center, lift), kPreviewTargetRadius, kVariantColors[variant], kPreviewSphereSlices);
                 outDir = BounceDir(targets_[next].center, targets_[current].center, outDir); // 飛んできた向きのまま
                 visited.push_back(next);
                 current = next;
             }
             // 次が無い時は、はじけた向きに短い線
-            draw->Line(Add(targets_[current].center, lift), Add(Add(targets_[current].center, lift), Multiply(1.5f, outDir)), colors[variant]);
+            draw->Line(Add(targets_[current].center, lift), Add(Add(targets_[current].center, lift), Multiply(kPreviewTailLength, outDir)), kVariantColors[variant]);
             summary += std::string(names[variant]) + " x" + std::to_string(visited.size()) + "  ";
         }
     }
@@ -537,12 +689,12 @@ void EggCombo::DrawPreview(const std::vector<int>& items, const Camera& camera){
 void EggCombo::SpawnChips(const Target& target, const Vector3& at, int count){
     Vector4 a {}, b {};
     target.style->ChipColors(a, b); // 粒の色は TargetStyle の派生が決める
-    uint32_t seed = ( uint32_t ) target.item * 7919u + ( uint32_t ) count;
+    uint32_t seed = ( uint32_t ) target.item * kChipSeedPrime + ( uint32_t ) count;
     for ( int i = 0; i < count; ++i ) {
         const float angle = ( float ) i / count * 2.0f * kPi + Rand01(seed) * 0.5f;
-        const float speed = 1.8f + Rand01(seed) * 2.2f;
-        eggs_->SpawnPuff(at, { std::cos(angle) * speed, 2.0f + Rand01(seed) * 3.0f, std::sin(angle) * speed },
-                         ( i % 2 ) ? a : b, 0.18f + Rand01(seed) * 0.12f, 0.6f + Rand01(seed) * 0.3f);
+        const float speed = kChipSpeedMin + Rand01(seed) * kChipSpeedRange;
+        eggs_->SpawnPuff(at, { std::cos(angle) * speed, 2.0f + Rand01(seed) * kChipUpRange, std::sin(angle) * speed },
+                         ( i % 2 ) ? a : b, kChipSizeMin + Rand01(seed) * kChipSizeRange, kChipLifeMin + Rand01(seed) * kChipLifeRange);
     }
 }
 
@@ -567,38 +719,38 @@ void EggCombo::Burst(int targetIndex, int chainIndex, const Vector3& at, const V
     } else {
         proxy = AcquireProxy(targetIndex);
     }
-    if ( proxy >= 0 ) { proxies_[proxy].obj->SetMaterialOverride(true, 1.2f, 0.0f); } // 飛んでいる間は少し明るく（奥の丘の上でも見える）
+    if ( proxy >= 0 ) { proxies_[proxy].obj->SetMaterialOverride(true, kFlyingBrightness, 0.0f); } // 飛んでいる間は少し明るく（奥の丘の上でも見える）
     backdrop_->SetComboHidden(target.item, true);
     target.state = State::Flying;
 
-    SpawnChips(target, at, 10 + chain.count * 2);
+    SpawnChips(target, at, kBurstChipBase + chain.count * 2);
     // 初めて当てた物からはコイン（コンボの数だけ）。金の粒が飛び出す
     if ( !target.rewarded ) {
         target.rewarded = true;
         if ( coins_ ) { coins_->AddBonus(chain.count); }
-        for ( int i = 0; i < 4 + chain.count * 2; ++i ) {
-            const float a = ( float ) i * 2.4f;
-            eggs_->SpawnPuff(at, { std::cos(a) * 1.4f, 3.2f + ( i % 3 ) * 0.6f, std::sin(a) * 1.4f },
-                             { 1.0f, 0.85f, 0.2f, 1.0f }, 0.2f, 0.7f);
+        for ( int i = 0; i < kCoinSparkBase + chain.count * 2; ++i ) {
+            const float a = ( float ) i * kCoinSparkAngle;
+            eggs_->SpawnPuff(at, { std::cos(a) * kCoinSparkSpread, kCoinSparkUp + ( i % kCoinSparkRows ) * kCoinSparkUpStep, std::sin(a) * kCoinSparkSpread },
+                             kCoinSparkColor, kCoinSparkSize, kCoinSparkLife);
         }
         // かくれ花：はじけた瞬間に花が飛び出す
         if ( target.flower ) {
             flowersFound_++;
             flowerPop_ = 1.0f;
-            for ( int i = 0; i < 3; ++i ) {
-                eggs_->SpawnPuff(target.center, { ( i - 1 ) * 1.5f, 6.0f, 0.0f }, { 1.0f, 0.6f, 0.75f, 1.0f }, 3.2f, 1.2f, "flower_red");
+            for ( int i = 0; i < kHiddenFlowerPops; ++i ) {
+                eggs_->SpawnPuff(target.center, { ( i - 1 ) * kHiddenFlowerSide, kHiddenFlowerUp, 0.0f }, kFlowerPink, kHiddenFlowerSize, kHiddenFlowerLife, "flower_red");
             }
-            for ( int i = 0; i < 14; ++i ) {
-                const float a = ( float ) i / 14.0f * 2.0f * kPi;
-                eggs_->SpawnPuff(target.center, { std::cos(a) * 3.0f, 2.0f + ( i % 2 ) * 1.5f, std::sin(a) * 3.0f },
-                                 { 1.0f, 0.55f, 0.75f, 1.0f }, 0.32f, 0.9f);
+            for ( int i = 0; i < kPetalCount; ++i ) {
+                const float a = ( float ) i / static_cast<float>( kPetalCount ) * 2.0f * kPi;
+                eggs_->SpawnPuff(target.center, { std::cos(a) * kPetalSpread, 2.0f + ( i % 2 ) * kPetalUpStep, std::sin(a) * kPetalSpread },
+                                 kPetalColor, kPetalSize, kPetalLife);
             }
-            AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_pon.wav", false, 0.7f);
+            AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_pon.wav", false, kPonVolume);
         }
     }
     if ( chain.count >= kMaxCombo && !chain.finished ) { chain.finished = true; Finale(chain, at); }
-    AudioManager::GetInstance()->PlayWave("resources/se/eggHit.wav", false, ( std::min )( 0.35f + chain.count * 0.08f, 0.8f));
-    AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_snip.wav", false, 0.45f); // 紙がはじける音
+    AudioManager::GetInstance()->PlayWave("resources/se/eggHit.wav", false, ( std::min )( kHitVolumeBase + chain.count * kHitVolumeStep, kHitVolumeMax));
+    AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_snip.wav", false, kSnipVolume); // 紙がはじける音
 
     // 飛ぶ物
     Flyer flyer;
@@ -608,27 +760,27 @@ void EggCombo::Burst(int targetIndex, int chainIndex, const Vector3& at, const V
     flyer.pos = flyer.prev = target.mid;
     const BackdropItem& item = backdrop_->Items()[target.item];
     flyer.rot = Math::ToRadians(item.rot);
-    uint32_t seed = ( uint32_t ) targetIndex * 2654435761u + ( uint32_t ) chain.count;
+    uint32_t seed = ( uint32_t ) targetIndex * kFlyerSeedPrime + ( uint32_t ) chain.count;
     const float side = Rand01(seed) < 0.5f ? -1.0f : 1.0f;
     const int next = chain.count < kMaxCombo ? PickNext(targetIndex, outDir, chain.visited, true) : -1;
     const float momentum = Momentum(chain.count); // 勢い：後の物ほど、ゆっくり飛んでゆっくり回る
     if ( next >= 0 ) {
         // 次の物の真ん中を通る山なり（飛ぶ時間は距離と勢いから。重力のぶん上へ）
         const Vector3 d = Subtract(targets_[next].center, flyer.pos);
-        const float time = std::clamp(Length(d) / ( 10.0f * momentum ), 0.35f, 1.1f);
+        const float time = std::clamp(Length(d) / ( kFlyerSpeed * momentum ), kFlyTimeMin, kFlyTimeMax);
         flyer.vel = { d.x / time, d.y / time + 0.5f * kGravity * time, d.z / time };
         flyer.flightTime = time;
         flyer.aim = next;
     } else {
         // 向かう先が無い：はじけた向きと上へ飛びながら溶ける（勢いが無いほど、その場に落ちる）
-        flyer.vel = Add(Multiply(3.5f * momentum, outDir), { 0.0f, 4.5f + 2.0f * momentum, 0.0f });
+        flyer.vel = Add(Multiply(kLooseSpeed * momentum, outDir), { 0.0f, kLooseUp + 2.0f * momentum, 0.0f });
         flyer.aim = -1;
-        flyer.dissolveAt = 0.35f;
+        flyer.dissolveAt = kLooseDissolveAt;
     }
     // 種類ごとの飛び方（回り方。次の的が無い時の飛び方を変える種類もある）
     flyer.spin = target.style->Spin(side);
     if ( next < 0 ) { target.style->AdjustLooseVelocity(flyer.vel, outDir); }
-    flyer.spin = Multiply(0.45f + 0.55f * momentum, flyer.spin);
+    flyer.spin = Multiply(kSpinMin + kSpinByMomentum * momentum, flyer.spin);
     flyers_.push_back(flyer);
 }
 
@@ -639,7 +791,7 @@ void EggCombo::Update(const Vector3& playerPos, const Camera* camera, float dt){
         eye_ = camera->GetWorldPosition();
         Vector3 forward = Subtract(playerPos, eye_);
         forward.y = 0.0f;
-        if ( Length(forward) > 1e-3f ) { forward_ = Normalize(forward); }
+        if ( Length(forward) > kEpsilon ) { forward_ = Normalize(forward); }
     }
 
     // 投げた卵：的に当たったら、卵はそこで割れて、的がはじける
@@ -671,15 +823,15 @@ void EggCombo::Update(const Vector3& playerPos, const Camera* camera, float dt){
         if ( flyer.aim >= 0 ) {
             Vector3 at;
             const Target& aim = targets_[flyer.aim];
-            if ( TargetStates::Of(aim.state).CanBeHit() && EntryPoint(flyer.prev, flyer.pos, aim.center, aim.radius + 0.3f, at) ) {
+            if ( TargetStates::Of(aim.state).CanBeHit() && EntryPoint(flyer.prev, flyer.pos, aim.center, aim.radius + kFlyerHitMargin, at) ) {
                 const int aimIndex = flyer.aim;
                 const int chainIndex = flyer.chain;
                 const Vector3 outDir = BounceDir(aim.center, targets_[flyer.target].center, flyer.vel); // 前の物の真ん中 → この物の真ん中
                 flyer.aim = -1;
                 flyer.dissolveAt = flyer.t;
-                flyer.vel = { -flyer.vel.x * 0.25f, 2.0f, -flyer.vel.z * 0.25f }; // ぶつかって少し跳ね返り、落ちながら溶ける
+                flyer.vel = { -flyer.vel.x * kReboundKeep, 2.0f, -flyer.vel.z * kReboundKeep }; // ぶつかって少し跳ね返り、落ちながら溶ける
                 Burst(aimIndex, chainIndex, at, outDir); // flyers_ に足すので、この後は flyers_[i] で触る
-            } else if ( flyer.t > flyer.flightTime + 0.25f || !TargetStates::Of(aim.state).CanBeHit() ) {
+            } else if ( flyer.t > flyer.flightTime + kAimGraceTime || !TargetStates::Of(aim.state).CanBeHit() ) {
                 flyer.aim = -1;
                 flyer.dissolveAt = flyer.t;
             }
@@ -688,10 +840,10 @@ void EggCombo::Update(const Vector3& playerPos, const Camera* camera, float dt){
         const float melt = current.dissolveAt >= 0.0f ? ( current.t - current.dissolveAt ) / kDissolveTime : 0.0f;
         if ( current.proxy >= 0 ) {
             Obj3d* obj = proxies_[current.proxy].obj.get();
-            obj->SetDissolveThreshold(melt > 0.0f ? 0.02f + 0.98f * ( std::min )( melt, 1.0f ) : 0.0f);
-            PlaceProxy(current.proxy, targets_[current.target], current.pos, current.rot, 1.0f - 0.25f * std::clamp(melt, 0.0f, 1.0f));
+            obj->SetDissolveThreshold(melt > 0.0f ? kDissolveStart + kDissolveRange * ( std::min )( melt, 1.0f ) : 0.0f);
+            PlaceProxy(current.proxy, targets_[current.target], current.pos, current.rot, 1.0f - kMeltShrink * std::clamp(melt, 0.0f, 1.0f));
         }
-        if ( melt >= 1.0f || current.pos.y < -20.0f || current.t > 4.0f ) {
+        if ( melt >= 1.0f || current.pos.y < kFallLimitY || current.t > kFlyerMaxTime ) {
             // 溶け切った：元の場所は隠したまま、しばらくしたら生え戻る
             ReleaseProxy(current.proxy, false);
             Target& target = targets_[current.target];
@@ -712,12 +864,12 @@ void EggCombo::Update(const Vector3& playerPos, const Camera* camera, float dt){
     // 光っている物：明るく、ゆっくり脈打って光る。ロックした瞬間は一度だけぽんと大きく
     if ( highlightProxy_ >= 0 && highlightTarget_ >= 0 ) {
         highlightT_ += dt;
-        lockPop_ = ( std::max )( 0.0f, lockPop_ - dt / 0.22f );
-        const float pulse = 0.5f + 0.5f * std::sin(highlightT_ * 5.0f);
-        proxies_[highlightProxy_].obj->SetMaterialOverride(true, 1.45f + 0.15f * pulse, 5.0f + 2.0f * pulse);
+        lockPop_ = ( std::max )( 0.0f, lockPop_ - dt / kLockPopTime );
+        const float pulse = 0.5f + 0.5f * std::sin(highlightT_ * kPulseSpeed);
+        proxies_[highlightProxy_].obj->SetMaterialOverride(true, kHighlightBright + kHighlightBrightAdd * pulse, kHighlightGlow + 2.0f * pulse);
         const Target& target = targets_[highlightTarget_];
         const BackdropItem& item = backdrop_->Items()[target.item];
-        const float pop = 1.0f + 0.12f * std::sin(( 1.0f - lockPop_ ) * kPi) * ( lockPop_ > 0.0f ? 1.0f : 0.0f );
+        const float pop = 1.0f + kLockPopScale * std::sin(( 1.0f - lockPop_ ) * kPi) * ( lockPop_ > 0.0f ? 1.0f : 0.0f );
         PlaceProxy(highlightProxy_, target, target.mid, Math::ToRadians(item.rot), pop);
     }
 
@@ -725,8 +877,8 @@ void EggCombo::Update(const Vector3& playerPos, const Camera* camera, float dt){
         comboTimer_ += dt;
         if ( comboTimer_ > kComboShowTime && flyers_.empty() && shots_.empty() ) { shownCombo_ = 0; }
     }
-    comboPop_ = ( std::max )( 0.0f, comboPop_ - dt / 0.25f );
-    comboFlowerPop_ = ( std::max )( 0.0f, comboFlowerPop_ - dt / 0.7f );
+    comboPop_ = ( std::max )( 0.0f, comboPop_ - dt / kComboPopTime );
+    comboFlowerPop_ = ( std::max )( 0.0f, comboFlowerPop_ - dt / kComboFlowerPopTime );
     flowerPop_ = ( std::max )( 0.0f, flowerPop_ - dt / 0.5f );
 }
 
@@ -749,28 +901,28 @@ int EggCombo::ComboFlowersFound() const{
 // ×8：♡が 1 つ戻る。コンボの的から始めたなら、その的のコンボ花（初めての時だけ。金の粒と大きな花が上へ飛ぶ）
 void EggCombo::Finale(const Chain& chain, const Vector3& at){
     if ( onMaxCombo_ ) { onMaxCombo_(); }
-    for ( int i = 0; i < 18; ++i ) { // ×8 の合図：金の粒が輪に広がる
-        const float a = ( float ) i / 18.0f * 2.0f * kPi;
-        eggs_->SpawnPuff(at, { std::cos(a) * 4.0f, 3.0f + ( i % 3 ) * 1.2f, std::sin(a) * 4.0f }, { 1.0f, 0.85f, 0.25f, 1.0f }, 0.28f, 1.0f);
+    for ( int i = 0; i < kFinaleSparkCount; ++i ) { // ×8 の合図：金の粒が輪に広がる
+        const float a = ( float ) i / static_cast<float>( kFinaleSparkCount ) * 2.0f * kPi;
+        eggs_->SpawnPuff(at, { std::cos(a) * kFinaleSparkSpread, kFinaleSparkUp + ( i % kFinaleSparkRows ) * kFinaleSparkUpStep, std::sin(a) * kFinaleSparkSpread }, kFinaleSparkColor, kFinaleSparkSize, 1.0f);
     }
     if ( chain.start < 0 || chain.start >= ( int ) targets_.size() || !targets_[chain.start].style->IsBullseye() ) { return; }
     const BackdropItem& bullseye = backdrop_->Items()[targets_[chain.start].item];
-    const std::string spot = std::to_string(std::lround(bullseye.pos.x * 10.0f)) + "," + std::to_string(std::lround(bullseye.pos.z * 10.0f));
+    const std::string spot = std::to_string(std::lround(bullseye.pos.x * kSpotScale)) + "," + std::to_string(std::lround(bullseye.pos.z * kSpotScale));
     if ( !StageRecords::GetInstance()->FindComboFlower(stage_, spot) ) { return; } // もう見つけた
     comboFlowerPop_ = 1.0f;
-    eggs_->SpawnPuff(at, { 0.0f, 7.5f, 0.0f }, { 1.0f, 0.8f, 0.2f, 1.0f }, 4.5f, 1.6f, "flower_orange"); // 大きな花がくるくる上へ
-    for ( int i = 0; i < 24; ++i ) {
-        const float a = ( float ) i / 24.0f * 2.0f * kPi;
-        eggs_->SpawnPuff(at, { std::cos(a) * 2.5f, 5.0f + ( i % 4 ) * 1.0f, std::sin(a) * 2.5f },
-                         ( i % 2 ) ? Vector4 { 1.0f, 0.9f, 0.3f, 1.0f } : Vector4 { 1.0f, 0.6f, 0.75f, 1.0f }, 0.34f, 1.3f);
+    eggs_->SpawnPuff(at, { 0.0f, kBigFlowerUp, 0.0f }, kBigFlowerColor, kBigFlowerSize, kBigFlowerLife, "flower_orange"); // 大きな花がくるくる上へ
+    for ( int i = 0; i < kFinalePetalCount; ++i ) {
+        const float a = ( float ) i / static_cast<float>( kFinalePetalCount ) * 2.0f * kPi;
+        eggs_->SpawnPuff(at, { std::cos(a) * kFinalePetalSpread, kFinalePetalUp + ( i % kFinalePetalRows ) * 1.0f, std::sin(a) * kFinalePetalSpread },
+                         ( i % 2 ) ? kFinalePetalGold : kFlowerPink, kFinalePetalSize, kFinalePetalLife);
     }
-    AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_pon.wav", false, 0.9f);
+    AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_pon.wav", false, kFinalePonVolume);
 }
 
 float EggCombo::ComboAlpha() const{
     if ( shownCombo_ <= 0 ) { return 0.0f; }
-    const float fade = kComboShowTime - 0.4f;
-    return comboTimer_ < fade ? 1.0f : ( std::max )( 0.0f, 1.0f - ( comboTimer_ - fade ) / 0.4f );
+    const float fade = kComboShowTime - kComboFadeTime;
+    return comboTimer_ < fade ? 1.0f : ( std::max )( 0.0f, 1.0f - ( comboTimer_ - fade ) / kComboFadeTime );
 }
 
 void EggCombo::Reset(){

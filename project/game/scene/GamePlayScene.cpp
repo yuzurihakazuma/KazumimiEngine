@@ -84,6 +84,74 @@ namespace {
 	//   恐竜の見た目は当たりの筒（半径 0.35m）より大きいので、それより外に取る
 	constexpr float kBodyClear = 0.65f;
 	constexpr float kCoinClear = 0.12f;                       // コインの粒：コインのふちから
+	// 小さい粒の輪（数・横の速さ m/秒・上の速さ m/秒・大きさ m・寿命 秒）
+	constexpr int kPuffCountSmall = 4;          // 粒の数（着地・壁・列車の乗り降り）
+	constexpr int kPuffCountLarge = 6;          // 粒の数（ダメージ・ジャンプ台）
+	constexpr float kPuffSize = 0.15f;          // 粒の大きさ（ふつう）(m)
+	constexpr float kPuffLife = 0.35f;          // 粒の寿命（ふつう）(秒)
+	constexpr float kDamagePuffHeight = 0.6f;   // ダメージの粒を出す高さ（足元から m）
+	constexpr float kDamagePuffSpread = 2.4f;   // ダメージの粒の横の速さ
+	constexpr float kDamagePuffRise = 1.2f;     // ダメージの粒の上の速さ
+	constexpr float kDamagePuffSize = 0.16f;    // ダメージの粒の大きさ(m)
+	constexpr float kTrainPuffSpread = 1.6f;    // 列車の乗り降りの粒の横の速さ
+	constexpr float kWallPuffSpread = 1.4f;     // 壁にぶつかった粒の横の速さ
+	constexpr float kWallPuffRise = 0.7f;       // 壁にぶつかった粒の上の速さ
+	constexpr float kWallPuffSize = 0.13f;      // 壁にぶつかった粒の大きさ(m)
+	constexpr float kWallPuffLife = 0.3f;       // 壁にぶつかった粒の寿命(秒)
+	constexpr float kSpringPuffRise = 0.6f;     // ジャンプ台の粒の上の速さ
+	constexpr float kLandPuffSpread = 1.7f;     // 着地の粒の横の速さ
+	constexpr int kCoinPuffCount = 5;           // コインを取った粒の数
+	constexpr float kCoinPuffSpread = 1.3f;     // コインを取った粒の横の速さ
+	constexpr float kCoinPuffRise = 2.2f;       // コインを取った粒の上の速さ
+	constexpr float kCoinPuffSize = 0.1f;       // コインを取った粒の大きさ(m)
+	constexpr float kPuffRingAngleOffset = 0.3f; // 粒の輪を回しておく角度（左右へ多く出す。ラジアン）
+	constexpr float kPuffRingLift = 0.08f;      // 粒を出す高さ（中心から m）
+	constexpr float kPuffRiseJitter = 0.2f;     // 1 つおきに上の速さを足す量（そろわないように）
+	// ふんばり中の足元の粒
+	constexpr float kFlutterPuffLift = 0.05f;   // 出す高さ（足元から m）
+	constexpr Vector3 kFlutterPuffVelocity = { 0.0f, -0.8f, 0.0f }; // 落ちる速さ(m/秒)
+	constexpr float kFlutterPuffSize = 0.09f;   // 大きさ(m)
+	constexpr float kFlutterPuffLife = 0.25f;   // 寿命(秒)
+	// ？ブロックから飛び出す金の粒
+	constexpr int kCoinBurstCount = 6;          // 粒の数
+	constexpr float kCoinBurstSpread = 1.5f;    // 横の速さ(m/秒)
+	constexpr float kCoinBurstRise = 3.5f;      // 上の速さ(m/秒)
+	constexpr int kCoinBurstRiseSteps = 3;      // 上の速さを変える段の数
+	constexpr float kCoinBurstRiseStep = 0.6f;  // 段ごとに足す上の速さ(m/秒)
+	constexpr float kCoinBurstSize = 0.12f;     // 大きさ(m)
+	// 音・手ごたえ
+	constexpr float kWallBumpSeVolume = 0.45f;  // 壁にぶつかった音の大きさ
+	constexpr float kWallBumpStop = 0.04f;      // 壁にぶつかった時のヒットストップ(秒)
+	constexpr float kWallBumpShake = 0.05f;     // 壁にぶつかった時の画面の揺れ(m)
+	constexpr float kSpringSeVolume = 0.6f;     // ジャンプ台の音の大きさ
+	// 「スタート！」の出し方
+	constexpr float kStartCuePopTime = 0.25f;   // ポンと出る長さ(秒)
+	constexpr float kStartCueFadeTime = 0.3f;   // 浮きながら消える長さ(秒)
+	constexpr float kStartCueScale = 0.75f;     // 大きさ（画面の高さに合わせた倍率に掛ける）
+	constexpr float kStartCueY = 0.4f;          // 置く高さ（画面の高さに対する割合）
+	constexpr float kStartCueRise = 40.0f;      // 消える間に浮く高さ(px・1080 基準)
+	// カメラ・その他
+	constexpr Vector3 kEditCameraPosition = { 0.0f, 7.5f, -10.0f }; // 編集を始めた時のカメラの位置
+	constexpr Vector3 kEditCameraRotation = { 0.25f, 0.0f, 0.0f };  // 編集を始めた時のカメラの向き（少し見下ろす・ラジアン）
+	constexpr float kDefaultFovY = 0.78f;       // 標準の縦の視野角(ラジアン)
+	constexpr int kPrewarmHitEffects = 4;       // 先に作っておく命中エフェクトの数
+	constexpr int kPrewarmFxSpheres = 72;       // 先に作っておく丸い粒の数（コンボの後半＋動きの粒）
+	constexpr int kPrewarmEggShells = 28;       // 先に作っておく白い殻の数
+	constexpr int kPrewarmGreenShells = 12;     // 先に作っておく緑の殻の数
+	constexpr int kPrewarmEggs = 8;             // 先に作っておく卵の数（持てる数＋割れて消えるまで）
+	constexpr int kPrewarmEnemyBalls = 4;       // 先に作っておく吐き出す敵ボールの数
+	constexpr float kRailSyncInterval = 0.1f;   // ドラッグ中にレールを作り直す間(秒。10Hz)
+	constexpr float kHiddenViewerY = -100000.0f; // 看板の文字を出さない時の見る位置の高さ（ずっと下）
+	constexpr float kAimMoveSpeedScale = 0.6f;  // 構えている間の歩く速さの倍率
+	constexpr float kViewCutMinHeight = 0.6f;   // 裏から見る時に隠すブロックの高さの下限（足元から m）
+	constexpr float kIrisCenterHeight = 0.8f;   // アイリスの円の中心の高さ（足元から m・胸元）
+	// 当たり判定の表示の色
+	constexpr Vector4 kEnemyHitShapeColor = { 1.0f, 0.3f, 0.3f, 1.0f };   // 敵（赤）
+	constexpr Vector4 kPlayerHitShapeColor = { 0.3f, 1.0f, 0.4f, 1.0f };  // プレイヤー（緑）
+	constexpr Vector4 kCoinHitShapeColor = { 1.0f, 0.85f, 0.2f, 1.0f };   // コインの球（金）
+	constexpr Vector4 kPickupBodyColor = { 1.0f, 0.85f, 0.2f, 0.6f };     // コインを取る体の筒（半透明の金）
+	constexpr Vector4 kBlockHitShapeColor = { 0.3f, 0.85f, 1.0f, 0.8f };  // ブロック（水色）
+	constexpr Vector4 kEggHitShapeColor = { 1.0f, 0.9f, 0.2f, 1.0f };     // 卵（黄）
 }
 
 void GamePlayScene::OnLoadResources(){
@@ -119,8 +187,8 @@ void GamePlayScene::OnInitialize(){
 	SetupCaptureTakes();             // 撮影のテイク：記録・再生の始めに戻す状態
 	// 編集を始めた時のカメラ：裏の世界の地面（表の道の奥、-z 側）より上から、表のステージを少し見下ろす
 	//   （共通の初期位置 (0, 2, -15) は裏の世界の地面の中に入ってしまう）
-	GetCamera()->SetTranslation({ 0.0f, 7.5f, -10.0f });
-	GetCamera()->SetRotation({ 0.25f, 0.0f, 0.0f });
+	GetCamera()->SetTranslation(kEditCameraPosition);
+	GetCamera()->SetRotation(kEditCameraRotation);
 	eggCombo_.SetContext(&backdrop_, &eggSystem_, &coinSystem_); // 卵の奥投げ・はじけ飛ぶコンボ
 	eggCombo_.Prewarm(textures_["noise0"].srvIndex);              // 代役（光る物・飛ぶ物）を先に作る
 	eggCombo_.SetStage(kStageName);
@@ -178,7 +246,7 @@ void GamePlayScene::SetupClear(){
 	gameOver_.OnDamaged().Connect([this]{
 		if ( !player_ ) { return; }
 		const Vector3& at = player_->GetPosition();
-		SpawnPuffRing({ at.x, at.y + 0.6f, at.z }, 6, kBodyClear, 2.4f, 1.2f, 0.16f, 0.35f, kSmokeColor);
+		SpawnPuffRing({ at.x, at.y + kDamagePuffHeight, at.z }, kPuffCountLarge, kBodyClear, kDamagePuffSpread, kDamagePuffRise, kDamagePuffSize, kPuffLife, kSmokeColor);
 	});
 	enemyMgr_.OnEnemyDefeated().Connect([this]{ clear_.NoteEnemyDefeated(); });
 }
@@ -275,11 +343,11 @@ void GamePlayScene::DrawStartCue(){
 	const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
 	const float t = startCueTime_;
 	// ポンと出て（少し行き過ぎて戻る）、少し止まってから、上へ浮きながら消える
-	const float pop = Easing::EaseOutBack(Easing::Clamp01(t / 0.25f));
-	const float fade = Easing::Clamp01(( t - ( kStartCueDuration - 0.3f ) ) / 0.3f);
-	const float scale = UiScale::FromHeight(height) * 0.75f * pop;
+	const float pop = Easing::EaseOutBack(Easing::Clamp01(t / kStartCuePopTime));
+	const float fade = Easing::Clamp01(( t - ( kStartCueDuration - kStartCueFadeTime ) ) / kStartCueFadeTime);
+	const float scale = UiScale::FromHeight(height) * kStartCueScale * pop;
 	const Vector2 size = startPopSize_;
-	startPop_->SetPosition({ width * 0.5f, height * 0.4f - fade * 40.0f * height / UiScale::kBaseHeight });
+	startPop_->SetPosition({ width * 0.5f, height * kStartCueY - fade * kStartCueRise * height / UiScale::kBaseHeight });
 	startPop_->SetSize({ size.x * scale, size.y * scale });
 	startPop_->SetColor({ 1.0f, 1.0f, 1.0f, 1.0f - fade });
 	startPop_->Update();
@@ -291,10 +359,10 @@ void GamePlayScene::DrawStartCue(){
 void GamePlayScene::SpawnPuffRing(const Vector3& at, int count, float radius, float spread, float rise, float size, float life, const Vector4& color){
 	for ( int i = 0; i < count; ++i ) {
 		// 画面の左右（X）へ多く出るよう、輪を少し回しておく（奥と手前だけに出ると、体と重なって見えない）
-		const float angle = ( float ) i / ( float ) count * Math::kTwoPi + 0.3f;
+		const float angle = ( float ) i / ( float ) count * Math::kTwoPi + kPuffRingAngleOffset;
 		const float dirX = std::cos(angle), dirZ = std::sin(angle);
-		const Vector3 from { at.x + dirX * radius, at.y + 0.08f, at.z + dirZ * radius };
-		const Vector3 velocity { dirX * spread, rise + 0.2f * ( float ) ( i % 2 ), dirZ * spread };
+		const Vector3 from { at.x + dirX * radius, at.y + kPuffRingLift, at.z + dirZ * radius };
+		const Vector3 velocity { dirX * spread, rise + kPuffRiseJitter * ( float ) ( i % 2 ), dirZ * spread };
 		eggSystem_.SpawnPuff(from, velocity, color, size, life, "fxSphere");
 	}
 }
@@ -307,7 +375,7 @@ void GamePlayScene::UpdateMoveFx(float deltaTime){
 		flutterPuffTimer_ -= deltaTime;
 		if ( flutterPuffTimer_ <= 0.0f ) {
 			flutterPuffTimer_ = kFlutterPuffInterval;
-			eggSystem_.SpawnPuff({ feet.x, feet.y + 0.05f, feet.z }, { 0.0f, -0.8f, 0.0f }, kSmokeColor, 0.09f, 0.25f, "fxSphere");
+			eggSystem_.SpawnPuff({ feet.x, feet.y + kFlutterPuffLift, feet.z }, kFlutterPuffVelocity, kSmokeColor, kFlutterPuffSize, kFlutterPuffLife, "fxSphere");
 		}
 	} else {
 		flutterPuffTimer_ = 0.0f;
@@ -317,7 +385,7 @@ void GamePlayScene::UpdateMoveFx(float deltaTime){
 	const int rail = player_->GetCurrentRail();
 	const bool onTrain = rail >= 0 && rail < ( int ) rails.size() && rails[rail].IsTrain();
 	if ( onTrain != wasOnTrain_ ) {
-		SpawnPuffRing(feet, 4, kBodyClear, 1.6f, 0.5f, 0.15f, 0.35f, kDustColor);
+		SpawnPuffRing(feet, kPuffCountSmall, kBodyClear, kTrainPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
 		wasOnTrain_ = onTrain;
 	}
 }
@@ -330,32 +398,32 @@ void GamePlayScene::SetupGameplay(){
 	//   歩いて壁にぶつかった：顔がつぶれる動き・ぺたんの音・小さな手ごたえ
 	player_->OnWallBumped().Connect([this]{
 		avatar_.PlayWallBump();
-		AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_patan.wav", false, 0.45f);
-		hitFeel_.Trigger(0.04f, 0.05f);
+		AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_patan.wav", false, kWallBumpSeVolume);
+		hitFeel_.Trigger(kWallBumpStop, kWallBumpShake);
 		const Vector3& at = player_->GetPosition(); // 胸の高さに、小さい土ぼこり
-		SpawnPuffRing({ at.x, at.y + 0.5f, at.z }, 4, kBodyClear, 1.4f, 0.7f, 0.13f, 0.3f, kDustColor);
+		SpawnPuffRing({ at.x, at.y + 0.5f, at.z }, kPuffCountSmall, kBodyClear, kWallPuffSpread, kWallPuffRise, kWallPuffSize, kWallPuffLife, kDustColor);
 	});
 	//   ジャンプ台で跳ねた：足元のばねを縮めてびよんと戻し、音を鳴らす
 	player_->OnSpringBounced().Connect([this](int rail, float distance, float footY){
 		blockSystem_.NotifySpringBounce(rail, distance, footY);
-		AudioManager::GetInstance()->PlayWave("resources/se/se_spring.wav", false, 0.6f);
-		SpawnPuffRing(player_->GetPosition(), 6, kBodyClear, 2.0f, 0.6f, 0.15f, 0.35f, kSmokeColor); // 足元に白いけむりの輪
+		AudioManager::GetInstance()->PlayWave("resources/se/se_spring.wav", false, kSpringSeVolume);
+		SpawnPuffRing(player_->GetPosition(), kPuffCountLarge, kBodyClear, 2.0f, kSpringPuffRise, kPuffSize, kPuffLife, kSmokeColor); // 足元に白いけむりの輪
 	});
 	//   跳んだ・落ちた後に地面へ着いた：足元に小さい土ぼこり
 	player_->OnLanded().Connect([this]{
-		SpawnPuffRing(player_->GetPosition(), 4, kBodyClear, 1.7f, 0.5f, 0.15f, 0.35f, kDustColor);
+		SpawnPuffRing(player_->GetPosition(), kPuffCountSmall, kBodyClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
 	});
 	//   コインを取った：金の粒がぽんと上がる
 	coinSystem_.OnCoinCollected().Connect([this](const Vector3& coinPos){
-		SpawnPuffRing(coinPos, 5, kCoinClear, 1.3f, 2.2f, 0.1f, 0.35f, kGoldColor);
+		SpawnPuffRing(coinPos, kCoinPuffCount, kCoinClear, kCoinPuffSpread, kCoinPuffRise, kCoinPuffSize, kPuffLife, kGoldColor);
 	});
 	//   ？ブロックからコインが出た：カウント加算＋金色の粒が飛び出す演出
 	blockSystem_.OnCoinBumped().Connect([this](const Vector3& coinPos){
 		coinSystem_.AddBonus(1);
-		for ( int i = 0; i < 6; ++i ) {
-			float angle = ( float ) i / 6.0f * Math::kTwoPi;
-			Vector3 vel = { std::cos(angle) * 1.5f, 3.5f + ( float ) ( i % 3 ) * 0.6f, std::sin(angle) * 1.5f };
-			eggSystem_.SpawnPuff(coinPos, vel, { 1.0f, 0.85f, 0.2f, 1.0f }, 0.12f, 0.5f, "fxSphere");
+		for ( int i = 0; i < kCoinBurstCount; ++i ) {
+			float angle = ( float ) i / ( float ) kCoinBurstCount * Math::kTwoPi;
+			Vector3 vel = { std::cos(angle) * kCoinBurstSpread, kCoinBurstRise + ( float ) ( i % kCoinBurstRiseSteps ) * kCoinBurstRiseStep, std::sin(angle) * kCoinBurstSpread };
+			eggSystem_.SpawnPuff(coinPos, vel, kGoldColor, kCoinBurstSize, 0.5f, "fxSphere");
 		}
 	});
 	enemyEditor_ = std::make_unique<EnemyEditor>();
@@ -391,12 +459,12 @@ void GamePlayScene::SetupGameplay(){
 	// エフェクトの事前生成：初撃破の瞬間に Obj3d を数十個作るとゲームが固まるので、
 	// ロード中のいま全部作ってプールに積んでおく。パフの数は最悪フレーム
 	// （卵トレイル約13個借用中＋命中バースト8＋割れ演出6＋投げ煙6）を賄う量＝返却上限に合わせる
-	combat_.Prewarm(GetCamera(), 4);
-	eggSystem_.PrewarmVisualPool("fxSphere", 72); // 丸い粒：コンボの後半（60 個以上）と、動きの小さい粒の分
-	eggSystem_.PrewarmVisualPool("eggShell", 28);
-	eggSystem_.PrewarmVisualPool("eggShellGreen", 12);
-	eggSystem_.PrewarmVisualPool("egg", 8);    // 卵（持てる数＋割れて消えるまでの分）
-	eggSystem_.PrewarmVisualPool("sphere", 4); // 吐き出す敵ボール
+	combat_.Prewarm(GetCamera(), kPrewarmHitEffects);
+	eggSystem_.PrewarmVisualPool("fxSphere", kPrewarmFxSpheres); // 丸い粒：コンボの後半（60 個以上）と、動きの小さい粒の分
+	eggSystem_.PrewarmVisualPool("eggShell", kPrewarmEggShells);
+	eggSystem_.PrewarmVisualPool("eggShellGreen", kPrewarmGreenShells);
+	eggSystem_.PrewarmVisualPool("egg", kPrewarmEggs);    // 卵（持てる数＋割れて消えるまでの分）
+	eggSystem_.PrewarmVisualPool("sphere", kPrewarmEnemyBalls); // 吐き出す敵ボール
 
 	// ノードエディタの「→ ゲーム値」に調整値を登録する（ノードからプレイ中の挙動をリアルタイムに動かせる）。
 	//   ※ポインタ登録なので、シーン終了時（Finalize）に必ず解除する
@@ -458,7 +526,7 @@ void GamePlayScene::SyncRailsLive(){
 	railSyncTimer_ += Time::kFixedDeltaTime;
 	if ( changed && dragging ) {
 		railFullSyncPending_ = true; // ドラッグが終わったら本生成する
-		if ( railSyncTimer_ >= 0.1f ) { // 10Hz
+		if ( railSyncTimer_ >= kRailSyncInterval ) { // 10Hz
 			railSyncTimer_ = 0.0f;
 			SyncRailsFromEditor(true);
 		}
@@ -628,7 +696,7 @@ void GamePlayScene::UpdateCamera(){
 bool GamePlayScene::GetSdfViewerPosition(Vector3& outPos) const{
 	if ( EditorManager::GetInstance()->GetMode() != EngineMode::Play || !player_ ) return false;
 	outPos = player_->GetPosition();
-	if ( gameOver_.HidesScene() ) { outPos = { 0.0f, -100000.0f, 0.0f }; } // 紙に貼り替えている間は、看板の文字を出さない
+	if ( gameOver_.HidesScene() ) { outPos = { 0.0f, kHiddenViewerY, 0.0f }; } // 紙に貼り替えている間は、看板の文字を出さない
 	return true;
 }
 
@@ -689,7 +757,7 @@ void GamePlayScene::OnEditStart(){
 	//   ・回転フリーズ中に Stop しても時間が止まったままにならないよう Reset（内部で TimeScale を戻す）
 	//   ・ゾーンで視野角を変えたまま戻るとエディタ画面が広角/望遠のままになるので標準に戻す
 	camCtrl_.Reset();
-	GetCamera()->SetFovY(0.78f);
+	GetCamera()->SetFovY(kDefaultFovY);
 }
 
 // プレイ中（時間が動いている時）のゲーム進行
@@ -748,7 +816,7 @@ void GamePlayScene::UpdatePlayMode(){
 	// 卵の構え中は狙い（カーソル）方向を向く（後ろ狙いなら振り向く）
 	player_->SetFaceOverride(aimThrow_.IsAiming(), aimThrow_.GetAimYaw());
 	// 構えている間は、狙いながらそろそろ歩く（見た目は体が構えのまま、足だけ歩く。PlayerAvatar）
-	player_->SetMoveSpeedScale(aimThrow_.IsAiming() ? 0.6f : 1.0f);
+	player_->SetMoveSpeedScale(aimThrow_.IsAiming() ? kAimMoveSpeedScale : 1.0f);
 	// 構え中は後ろの列の先頭の卵を非表示（手に持っている扱い。キャンセルで列に戻る）
 	eggSystem_.SetAimHolding(aimThrow_.IsAiming());
 	// 卵の奥投げ：反転スイッチを狙っている時は、その後ろの背景をロックしない
@@ -854,7 +922,7 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	{
 		Vector3 cutPivot {}; float cutGap = 0.0f;
 		const bool backCut = flip_.GetBackCut(playing, cutPivot, cutGap);
-		blockSystem_.SetViewCut(backCut, cutPivot.z + cutGap, cutPivot.y + 0.6f);
+		blockSystem_.SetViewCut(backCut, cutPivot.z + cutGap, cutPivot.y + kViewCutMinHeight);
 		enemyMgr_.SetViewCut(backCut, cutPivot.z + cutGap);
 	}
 	blockSystem_.Update();
@@ -868,7 +936,7 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 			//   渡し板「ころころ」は一度広げたらそのまま）
 			railField_.ResetMotion(true);
 		}
-		screenFx_.UpdateIris({ playerPos.x, playerPos.y + 0.8f, playerPos.z }, *GetCamera()); // 円の中心＝胸元
+		screenFx_.UpdateIris({ playerPos.x, playerPos.y + kIrisCenterHeight, playerPos.z }, *GetCamera()); // 円の中心＝胸元
 	}
 
 	// プレイヤーの見た目（Play中は追従、Edit中はスタート地点のプレビュー）
@@ -1064,12 +1132,12 @@ SceneEditContext GamePlayScene::MakeEditContext(){
 // 当たり判定の形をワイヤーで表示（パネルを閉じていても、チェックが入っていれば出す）
 void GamePlayScene::DrawHitShapes(){
 	if ( !showHitShapes_ ) return;
-	for ( auto& enemy : enemyMgr_.GetEnemies() ) { enemy->DrawHitShape({ 1.0f, 0.3f, 0.3f, 1.0f }); }
-	combat_.DrawPlayerHitShape(*player_, { 0.3f, 1.0f, 0.4f, 1.0f });
-	coinSystem_.DrawHitShapes({ 1.0f, 0.85f, 0.2f, 1.0f });                              // コインの球
-	CoinSystem::DrawPickupBody(player_->GetPosition(), { 1.0f, 0.85f, 0.2f, 0.6f });    // コインを取る体の筒
-	blockSystem_.DrawHitShapes({ 0.3f, 0.85f, 1.0f, 0.8f });
-	eggSystem_.DrawHitShapes({ 1.0f, 0.9f, 0.2f, 1.0f });
+	for ( auto& enemy : enemyMgr_.GetEnemies() ) { enemy->DrawHitShape(kEnemyHitShapeColor); }
+	combat_.DrawPlayerHitShape(*player_, kPlayerHitShapeColor);
+	coinSystem_.DrawHitShapes(kCoinHitShapeColor);                              // コインの球
+	CoinSystem::DrawPickupBody(player_->GetPosition(), kPickupBodyColor);    // コインを取る体の筒
+	blockSystem_.DrawHitShapes(kBlockHitShapeColor);
+	eggSystem_.DrawHitShapes(kEggHitShapeColor);
 }
 
 // 共有の「インスペクター (詳細設定)」へ足す項目（レール表示・道・視点プリセット・当たり判定）

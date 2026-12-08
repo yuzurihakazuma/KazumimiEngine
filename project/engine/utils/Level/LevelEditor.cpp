@@ -73,20 +73,52 @@ void LevelEditor::QuickSave(){
 void LevelEditor::RebuildObjects(){
 	object3ds_.clear();
 	for ( auto& objData : levelData_.objects ) {
-		Model* model = ModelManager::GetInstance()->FindModel(objData.type);
 		// 見つからなくても Update() の遅延解決に任せる（nullptrのまま作ってOK）
-		std::unique_ptr<Obj3d> newObj = std::make_unique<Obj3d>();
-		newObj->Initialize(model);
-		newObj->SetCamera(camera_);
-		newObj->SetTranslation(objData.translation);
-		newObj->SetRotation(objData.rotation);
-		newObj->SetScale(objData.scale);
-		newObj->Update();
-		object3ds_.push_back(std::move(newObj));
+		AppendObjectView(objData, ModelManager::GetInstance()->FindModel(objData.type));
 	}
 	if ( selectedObjectIndex_ >= ( int ) levelData_.objects.size() ) {
 		selectedObjectIndex_ = -1;
 	}
+}
+
+void LevelEditor::AppendObjectView(const LevelObjectData& objData, Model* model){
+	std::unique_ptr<Obj3d> newObj = std::make_unique<Obj3d>();
+	newObj->Initialize(model);
+	newObj->SetCamera(camera_);
+	newObj->SetTranslation(objData.translation);
+	newObj->SetRotation(objData.rotation);
+	newObj->SetScale(objData.scale);
+	newObj->Update();
+	object3ds_.push_back(std::move(newObj));
+}
+
+void LevelEditor::AddObjectByModel(const std::string& modelName){
+	LevelObjectData newObj;
+	newObj.type = modelName;
+	newObj.translation = { 0.0f, 0.0f, 0.0f };
+	newObj.rotation = { 0.0f, 0.0f, 0.0f };
+	newObj.scale = { 1.0f, 1.0f, 1.0f };
+
+	EnsureAssetLoaded(newObj.type); // 未ロードならこのタイミングで自動ロード
+	Model* model = ModelManager::GetInstance()->FindModel(newObj.type);
+	if ( model == nullptr ) { return; }
+	PushUndo(); // 追加前を履歴へ
+	// データと表示オブジェクトは必ずペアで追加する（インデックスのズレ防止）
+	levelData_.objects.push_back(newObj);
+	std::unique_ptr<Obj3d> obj = std::make_unique<Obj3d>();
+	obj->Initialize(model);
+	obj->SetCamera(camera_);
+	object3ds_.push_back(std::move(obj));
+	selectedObjectIndex_ = ( int ) levelData_.objects.size() - 1;
+	dirty_ = true;
+}
+
+void LevelEditor::RemoveSelectedObject(){
+	PushUndo(); // 削除前を履歴へ
+	levelData_.objects.erase(levelData_.objects.begin() + selectedObjectIndex_);
+	object3ds_.erase(object3ds_.begin() + selectedObjectIndex_);
+	selectedObjectIndex_ = -1;
+	dirty_ = true;
 }
 
 // 変更「前」に呼んで履歴に積む（オブジェクト配置のみ）
@@ -168,15 +200,7 @@ void LevelEditor::LoadAndCreateMap(const std::string& fileName){
 	levelData_ = LevelManager::GetInstance()->Load(fileName);
 
 	for ( auto& objData : levelData_.objects ) {
-		Model* model = ModelManager::GetInstance()->FindModel(objData.type);
-		std::unique_ptr<Obj3d> newObj = std::make_unique<Obj3d>();
-		newObj->Initialize(model);
-		newObj->SetCamera(camera_);
-		newObj->SetTranslation(objData.translation);
-		newObj->SetRotation(objData.rotation);
-		newObj->SetScale(objData.scale);
-		newObj->Update();
-		object3ds_.push_back(std::move(newObj));
+		AppendObjectView(objData, ModelManager::GetInstance()->FindModel(objData.type));
 	}
 	selectedObjectIndex_ = -1;
 
@@ -224,14 +248,7 @@ void LevelEditor::ApplyImportedData(const LevelData& data, bool additive){
 		// モデルが見つからない場合は球で代替表示（データは objData.type のまま保持）
 		if ( !model ) { model = ModelManager::GetInstance()->FindModel("sphere"); }
 
-		std::unique_ptr<Obj3d> newObj = std::make_unique<Obj3d>();
-		newObj->Initialize(model);
-		newObj->SetCamera(camera_);
-		newObj->SetTranslation(objData.translation);
-		newObj->SetRotation(objData.rotation);
-		newObj->SetScale(objData.scale);
-		newObj->Update();
-		object3ds_.push_back(std::move(newObj));
+		AppendObjectView(objData, model);
 	}
 }
 
@@ -366,35 +383,13 @@ void LevelEditor::DrawDebugUI([[maybe_unused]] bool showHierarchy, [[maybe_unuse
 	}
 
 	if ( ImGui::Button("選択したモデルを追加") && !assetList_.empty() ) {
-		LevelObjectData newObj;
-		newObj.type = assetList_[currentModelIndex].name;
-		newObj.translation = { 0.0f, 0.0f, 0.0f };
-		newObj.rotation = { 0.0f, 0.0f, 0.0f };
-		newObj.scale = { 1.0f, 1.0f, 1.0f };
-
-		EnsureAssetLoaded(newObj.type); // 未ロードならこのタイミングで自動ロード
-		Model* model = ModelManager::GetInstance()->FindModel(newObj.type);
-		if ( model != nullptr ) {
-			PushUndo(); // 追加前を履歴へ
-			// データと表示オブジェクトは必ずペアで追加する（インデックスのズレ防止）
-			levelData_.objects.push_back(newObj);
-			std::unique_ptr<Obj3d> obj = std::make_unique<Obj3d>();
-			obj->Initialize(model);
-			obj->SetCamera(camera_);
-			object3ds_.push_back(std::move(obj));
-			selectedObjectIndex_ = ( int ) levelData_.objects.size() - 1;
-			dirty_ = true;
-		}
+		AddObjectByModel(assetList_[currentModelIndex].name);
 	}
 	ImGui::SameLine();
 	// 一覧で選択中のオブジェクトをその場で削除（インスペクターまで行かなくてよい）
 	ImGui::BeginDisabled(selectedObjectIndex_ < 0 || selectedObjectIndex_ >= ( int ) levelData_.objects.size());
 	if ( ImGui::Button("選択したオブジェクトを削除") ) {
-		PushUndo(); // 削除前を履歴へ
-		levelData_.objects.erase(levelData_.objects.begin() + selectedObjectIndex_);
-		object3ds_.erase(object3ds_.begin() + selectedObjectIndex_);
-		selectedObjectIndex_ = -1;
-		dirty_ = true;
+		RemoveSelectedObject();
 	}
 	ImGui::EndDisabled();
 	} // CollapsingHeader: マップファイル・モデル追加
@@ -413,26 +408,7 @@ void LevelEditor::DrawDebugUI([[maybe_unused]] bool showHierarchy, [[maybe_unuse
 	ImGui::Dummy(ImGui::GetContentRegionAvail());
 	if ( ImGui::BeginDragDropTarget() ) {
 		if ( const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("DND_MODEL") ) {
-			const char* droppedModelName = ( const char* ) payload->Data;
-			LevelObjectData newObj;
-			newObj.type = droppedModelName;
-			newObj.translation = { 0.0f, 0.0f, 0.0f };
-			newObj.rotation = { 0.0f, 0.0f, 0.0f };
-			newObj.scale = { 1.0f, 1.0f, 1.0f };
-
-			EnsureAssetLoaded(newObj.type); // 未ロードならこのタイミングで自動ロード
-			Model* model = ModelManager::GetInstance()->FindModel(newObj.type);
-			if ( model != nullptr ) {
-				PushUndo(); // 追加前を履歴へ
-				// データと表示オブジェクトは必ずペアで追加する（インデックスのズレ防止）
-				levelData_.objects.push_back(newObj);
-				std::unique_ptr<Obj3d> obj = std::make_unique<Obj3d>();
-				obj->Initialize(model);
-				obj->SetCamera(camera_);
-				object3ds_.push_back(std::move(obj));
-				selectedObjectIndex_ = ( int ) levelData_.objects.size() - 1;
-				dirty_ = true;
-			}
+			AddObjectByModel(( const char* ) payload->Data);
 		}
 		ImGui::EndDragDropTarget();
 	}
@@ -449,11 +425,7 @@ void LevelEditor::DrawDebugUI([[maybe_unused]] bool showHierarchy, [[maybe_unuse
 		ImGui::Text("選択中: [%d] %s", selectedObjectIndex_, objData.type.c_str());
 		ImGui::Separator();
 		if ( ImGui::Button("オブジェクトを削除") ) {
-			PushUndo(); // 削除前を履歴へ
-			levelData_.objects.erase(levelData_.objects.begin() + selectedObjectIndex_);
-			object3ds_.erase(object3ds_.begin() + selectedObjectIndex_);
-			selectedObjectIndex_ = -1;
-			dirty_ = true;
+			RemoveSelectedObject();
 		}
 
 		if ( selectedObjectIndex_ != -1 ) {

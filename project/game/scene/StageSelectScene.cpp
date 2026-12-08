@@ -75,6 +75,64 @@ namespace {
 	const char* kGuideMessage = "T : タイトルへ";
 	const char* kFontAtlas = "jpdot";
 	constexpr float kGuideFontSize = 30.0f;
+	constexpr float kGuideTextAlpha = 0.9f;                                    // 案内の文字の不透明度
+	constexpr Vector4 kGuideTextColor = { 1.0f, 0.97f, 0.88f, kGuideTextAlpha };   // 案内の文字の色（生成り）
+	constexpr Vector4 kGuideOutlineColor = { 0.27f, 0.17f, 0.08f, kGuideTextAlpha }; // 案内の文字のふちの色（こげ茶）
+	constexpr float kGuideOutlineWidth = 0.2f;  // 案内の文字のふちの太さ
+	constexpr float kGuideThickness = 0.1f;     // 案内の文字の太さ
+	constexpr float kGuideRightChars = 8.5f;    // 案内の文字を右端から何文字分あけて置くか
+
+	constexpr float kRoadEndEpsilon = 0.01f;    // 道の終わりまで敷いたとみなす残り(m)
+	constexpr float kArriveEpsilon = 0.01f;     // マスに着いたとみなす距離(m)
+	constexpr float kMinRollRadius = 0.05f;     // ロールの回る角度を求める時の半径の下限(m)
+	constexpr float kRollModelLength = 1.8f;    // ロールのモデルの筒の長さ(m)
+	// 道が伸び切った時の綿のけむりと紙吹雪
+	constexpr float kRoadEndPuffLift = 0.1f;    // けむりを出す高さ(m)
+	constexpr int kRoadEndPuffCount = 8;        // けむりの数
+	constexpr float kRoadEndPuffSpeed = 1.2f;   // けむりの広がる速さ(m/秒)
+	constexpr float kRoadEndPuffSize = 0.4f;    // けむりの大きさ(m)
+	constexpr float kRoadEndConfettiLift = 0.3f; // 紙吹雪を出す高さ(m)
+	constexpr int kRoadEndConfettiCount = 24;   // 紙吹雪の数
+	constexpr float kRoadEndConfettiSpeed = 2.8f; // 紙吹雪の飛ぶ速さ(m/秒)
+	constexpr float kRoadEndConfettiSize = 0.08f; // 紙吹雪の大きさ(m)
+	constexpr float kSplashSeVolume = 0.7f;     // 道が伸び切った音の大きさ
+	constexpr float kRoadSeVolume = 0.8f;       // 道が伸びる音の大きさ
+	constexpr float kJumpSeVolume = 0.8f;       // 飛び込みで跳んだ音の大きさ
+	// 台座・番号の紙・蓋
+	constexpr float kNodeCenterLift = 0.3f;     // マスの中心を台座の上面から上げる高さ(m)
+	constexpr float kLabelGap = 0.02f;          // 番号の紙を台座の前の面から浮かせる距離(m)
+	constexpr float kLidInset = 0.96f;          // 蓋の大きさ（台座に対する割合）
+	constexpr float kLidHeight = 0.45f;         // 蓋の高さ(m)
+	constexpr float kLidLabelLift = 0.225f;     // 「？」の紙の高さ（蓋の高さの半分 m）
+	constexpr float kLidFrontShare = 0.48f;     // 「？」の紙を置く前の面の位置（台座の奥行きに対する割合）
+	constexpr Vector3 kLidLabelScale = { 0.8f, 0.8f, 0.8f }; // 「？」の紙の大きさ
+	// 見た目（ポストエフェクト・光）
+	constexpr float kHiddenViewerY = -100000.0f; // SDF 看板を出さない時の見る位置の高さ（ずっと下）
+	// 選んだ時・飛び込み
+	constexpr float kSelectConfettiLift = 0.2f; // マスに立った時の紙吹雪の高さ(m)
+	constexpr int kSelectConfettiCount = 14;    // マスに立った時の紙吹雪の数
+	constexpr float kSelectConfettiSpeed = 2.4f; // マスに立った時の紙吹雪の速さ(m/秒)
+	constexpr float kSelectConfettiSize = 0.07f; // マスに立った時の紙吹雪の大きさ(m)
+	constexpr float kPreviewLeaveScale = 1.5f;  // プレビューからマップへ戻す時の切り替えの速さの倍率
+	constexpr float kSmokeRiseSpeed = 2.2f;     // 汽車のけむりの上がる速さ（箱庭の縮尺に掛ける m/秒）
+	constexpr float kSmokeSize = 1.5f;          // 汽車のけむりの大きさ（箱庭の縮尺に掛ける m）
+	constexpr float kSmokeLife = 1.2f;          // 汽車のけむりの寿命(秒)
+	constexpr float kPanelShowBlend = 0.25f;    // カメラの切り替えがこれを超えたらパネルを出す
+	constexpr float kDinoChestHeight = 0.6f;    // 円の中心にする恐竜の胸元の高さ(m)
+	constexpr float kOpenIrisRadius = 1.4f;     // 始まりに開き切った時の円の半径
+	constexpr int kJumpPuffCount = 6;           // 跳んだ時のけむりの数
+	constexpr float kJumpPuffSpeed = 1.1f;      // 跳んだ時のけむりの速さ(m/秒)
+	constexpr float kJumpPuffSize = 0.32f;      // 跳んだ時のけむりの大きさ(m)
+	constexpr float kLandConfettiLift = 0.05f;  // 着いた時の紙吹雪の高さ(m)
+	constexpr int kLandConfettiCount = 36;      // 着いた時の紙吹雪の数
+	constexpr float kLandConfettiSpeed = 2.6f;  // 着いた時の紙吹雪の速さ(m/秒)
+	constexpr float kLandConfettiSize = 0.06f;  // 着いた時の紙吹雪の大きさ(m)
+	constexpr int kLandPuffCount = 8;           // 着いた時のけむりの数
+	constexpr float kLandPuffSpeed = 0.45f;     // 着いた時のけむりの速さ(m/秒)
+	constexpr float kLandPuffSize = 0.075f;     // 着いた時のけむりの大きさ（小さな恐竜を隠さない m）
+	constexpr float kIrisFullyOpen = 1.99f;     // 円の半径がこれ未満なら閉じかけ（2＝全開）
+	constexpr float kNoDioramaLift = 0.1f;      // 箱庭が無い時の円の中心の高さ(m)
+	constexpr float kWalkAnimSpeed = 5.0f;      // 歩きのアニメを 1 倍で流す時の歩く速さ(m/秒)
 
 	// 文字入力中（ImGui の入力欄）はキー操作を受け付けない
 	bool IsTypingInEditor(){
@@ -135,10 +193,10 @@ void StageSelectScene::OnInitialize(){
 	guideText_->Initialize();
 	guideText_->SetText(kGuideMessage);
 	guideText_->SetFontSize(kGuideFontSize);
-	guideText_->SetOutlineWidth(0.2f);
-	guideText_->SetThickness(0.1f);
-	guideText_->SetColor({ 1.0f, 0.97f, 0.88f, 0.9f });
-	guideText_->SetOutlineColor({ 0.27f, 0.17f, 0.08f, 0.9f });
+	guideText_->SetOutlineWidth(kGuideOutlineWidth);
+	guideText_->SetThickness(kGuideThickness);
+	guideText_->SetColor(kGuideTextColor);
+	guideText_->SetOutlineColor(kGuideOutlineColor);
 
 	// 恐竜：前に立っていたマスから（初めては1番）
 	dino_ = SkinnedObj3d::Create("player", "resources/player", "player.gltf");
@@ -209,7 +267,7 @@ void StageSelectScene::SetupProgress(){
 void StageSelectScene::UpdateRoadCloth(){
 	if ( road_.empty() ) { return; }
 	// 道の始めから roadFront_ までだけ敷く（全部敷く時は、切らない）
-	const bool whole = roadFront_ >= road_[0].GetLength() - 0.01f;
+	const bool whole = roadFront_ >= road_[0].GetLength() - kRoadEndEpsilon;
 	roadMesh_.SetUnroll(0, 0.0f, whole ? -1.0f : roadFront_);
 	roadMesh_.UpdateCloth(road_);
 }
@@ -225,10 +283,10 @@ bool StageSelectScene::UpdateRoadOpen(float deltaTime){
 		const float radius = kRollRadius * ( 1.0f - kRollShrink * t );
 		const Vector3 at = road_[0].GetPositionByDistance(roadFront_);
 		const Vector3 tangent = road_[0].GetTangentByDistance(roadFront_);
-		roadRollAngle_ = ( roadFront_ - roadOpenFrom_ ) / ( std::max )( radius, 0.05f );
+		roadRollAngle_ = ( roadFront_ - roadOpenFrom_ ) / ( std::max )( radius, kMinRollRadius );
 		roadRoll_->SetTranslation({ at.x, at.y + radius, at.z });
 		roadRoll_->SetRotation({ roadRollAngle_, std::atan2(tangent.x, tangent.z), 0.0f });
-		roadRoll_->SetScale({ data_.roadWidth / 1.8f, radius, radius });
+		roadRoll_->SetScale({ data_.roadWidth / kRollModelLength, radius, radius });
 		roadRoll_->Update();
 	}
 	if ( t < 1.0f ) { return false; }
@@ -236,10 +294,10 @@ bool StageSelectScene::UpdateRoadOpen(float deltaTime){
 	reachable_ = roadOpenTo_;
 	if ( !road_.empty() ) {
 		const Vector3 end = road_[0].GetPositionByDistance(roadFront_);
-		fx_.PuffRing({ end.x, end.y + 0.1f, end.z }, 8, 1.2f, 0.4f, PaperFx::PuffColor::White);
-		fx_.Confetti({ end.x, end.y + 0.3f, end.z }, 24, 2.8f, 0.08f);
+		fx_.PuffRing({ end.x, end.y + kRoadEndPuffLift, end.z }, kRoadEndPuffCount, kRoadEndPuffSpeed, kRoadEndPuffSize, PaperFx::PuffColor::White);
+		fx_.Confetti({ end.x, end.y + kRoadEndConfettiLift, end.z }, kRoadEndConfettiCount, kRoadEndConfettiSpeed, kRoadEndConfettiSize);
 	}
-	AudioManager::GetInstance()->PlayWave(kSplashSe, false, 0.7f);
+	AudioManager::GetInstance()->PlayWave(kSplashSe, false, kSplashSeVolume);
 	return true;
 }
 
@@ -274,7 +332,7 @@ void StageSelectScene::BuildMap(){
 		node.roadDistance = road_[0].GetClosestDistance(stage.node);
 		const Vector3 top = data_.PedestalTop(stage);
 		const Vector3 size = data_.pedestalSize;
-		node.center = { top.x, top.y + 0.3f, top.z };
+		node.center = { top.x, top.y + kNodeCenterLift, top.z };
 		if ( stage.unlocked ) {
 			// ステージの一部を四角いタイルに切り抜いて載せる
 			StageDiorama::Window window;
@@ -299,11 +357,11 @@ void StageSelectScene::BuildMap(){
 		// 番号の紙：台座の前の面
 		const std::string labelModel = "wm_label_" + stage.label;
 		CreateCardModel(labelModel, "resources/worldmap/label_" + stage.label + ".png", kLabelSize);
-		node.label = Obj3d::Create(labelModel, { top.x, top.y - size.y * 0.5f, top.z - size.z * 0.5f - 0.02f });
+		node.label = Obj3d::Create(labelModel, { top.x, top.y - size.y * 0.5f, top.z - size.z * 0.5f - kLabelGap });
 		if ( !stage.unlocked ) {
 			// 蓋：段ボールの板をかぶせて「？」
-			node.lid = Obj3d::Create("craftLayer", top, { 0, 0, 0 }, { size.x * 0.96f, 0.45f, size.z * 0.96f });
-			node.lidLabel = Obj3d::Create("wm_label_lock", { top.x, top.y + 0.225f, top.z - size.z * 0.48f - 0.02f }, { 0, 0, 0 }, { 0.8f, 0.8f, 0.8f });
+			node.lid = Obj3d::Create("craftLayer", top, { 0, 0, 0 }, { size.x * kLidInset, kLidHeight, size.z * kLidInset });
+			node.lidLabel = Obj3d::Create("wm_label_lock", { top.x, top.y + kLidLabelLift, top.z - size.z * kLidFrontShare - kLabelGap }, { 0, 0, 0 }, kLidLabelScale);
 		}
 		nodes_.push_back(std::move(node));
 	}
@@ -325,51 +383,17 @@ void StageSelectScene::OnFinalize(){
 
 // 見た目：タイトルと同じジオラマ風のぼかし＋紙の質感＋絵本風。光は手前上から
 void StageSelectScene::ApplyLook(){
-	PostEffect* postEffect = PostEffect::GetInstance();
-	postEffect->SetEffectActive(PostEffectType::TiltShift, true);
-	postEffect->SetEffectActive(PostEffectType::PaperGrain, true);
-	postEffect->SetEffectActive(PostEffectType::PictureBook, true);
-	postEffect->SetTiltShiftParams(tiltStrength_, tiltCenterY_, tiltHalfWidth_);
-	postEffect->SetPaperGrainStrength(0.17f);
-	postEffect->SetPictureBookParams(14.0f, 0.8f);
-
-	Obj3dCommon* obj3dCommon = Obj3dCommon::GetInstance();
-	if ( Obj3dCommon::DirectionalLightData* light = obj3dCommon->GetLightData() ) {
-		if ( !lightSaved_ ) {
-			savedLight_ = *light;
-			savedPointIntensity_ = obj3dCommon->GetPointLightData()->intensity;
-			savedSpotIntensity_ = obj3dCommon->GetSpotLightData()->intensity;
-			lightSaved_ = true;
-		}
-		light->activeCount = 1;
-		light->lights[0].color = { 1.0f, 0.97f, 0.9f, 1.0f };
-		light->lights[0].direction = VectorMath::Normalize({ 0.35f, -0.7f, 0.6f });
-		light->lights[0].intensity = 1.25f;
-		obj3dCommon->GetPointLightData()->intensity = 0.0f;
-		obj3dCommon->GetSpotLightData()->intensity = 0.0f;
-	}
+	look_.Apply(tiltStrength_, tiltCenterY_, tiltHalfWidth_);
 }
 
 // 次のシーンへ見た目を持ち越さない
 void StageSelectScene::RestoreLook(){
-	PostEffect* postEffect = PostEffect::GetInstance();
-	postEffect->SetEffectActive(PostEffectType::TiltShift, false);
-	postEffect->SetEffectActive(PostEffectType::PaperGrain, false);
-	postEffect->SetEffectActive(PostEffectType::PictureBook, false);
-	postEffect->SetEffectActive(PostEffectType::IrisWipe, false);
-	postEffect->SetIrisParams(2.0f, 0.5f, 0.5f);
-	if ( lightSaved_ ) {
-		Obj3dCommon* obj3dCommon = Obj3dCommon::GetInstance();
-		*obj3dCommon->GetLightData() = savedLight_;
-		obj3dCommon->GetPointLightData()->intensity = savedPointIntensity_;
-		obj3dCommon->GetSpotLightData()->intensity = savedSpotIntensity_;
-		lightSaved_ = false;
-	}
+	look_.Restore();
 }
 
 // SDF看板（ステージの中に立てた物）はここには出さない
 bool StageSelectScene::GetSdfViewerPosition(Vector3& outPos) const{
-	outPos = { 0.0f, -100000.0f, 0.0f };
+	outPos = { 0.0f, kHiddenViewerY, 0.0f };
 	return true;
 }
 
@@ -378,7 +402,7 @@ bool StageSelectScene::GetSdfViewerPosition(Vector3& outPos) const{
 // =====================================================================
 int StageSelectScene::StandingNode() const{
 	if ( targetNode_ < 0 || targetNode_ >= ( int ) nodes_.size() ) { return -1; }
-	return std::abs(dinoDistance_ - nodes_[targetNode_].roadDistance) < 0.01f ? targetNode_ : -1;
+	return std::abs(dinoDistance_ - nodes_[targetNode_].roadDistance) < kArriveEpsilon ? targetNode_ : -1;
 }
 
 // =====================================================================
@@ -424,7 +448,7 @@ struct StageSelectScene::Phases {
 					scene.roadOpenTime_ = 0.0f;
 					scene.roadOpenFrom_ = scene.roadFront_;
 					scene.roadOpenTarget_ = scene.RoadFrontFor(scene.roadOpenTo_);
-					AudioManager::GetInstance()->PlayWave(kRoadSe, false, 0.8f);
+					AudioManager::GetInstance()->PlayWave(kRoadSe, false, kRoadSeVolume);
 				}
 			}
 			Phases::Of(scene.phase_).Walk(scene, deltaTime); // 移った先の段階の歩き方で（マップなら、このフレームからキーを受け付ける）
@@ -536,14 +560,14 @@ void StageSelectScene::OnUpdate(){
 			counts.starTotal = records->IsCleared(stage.stage) ? StageRecords::kStarsPerStage : 0;
 			panel_.SetContent(stage.stage, stage.unlocked && diorama, counts);
 			orbitAngle_ = 0.0f;
-			if ( diorama ) { fx_.Confetti({ nodes_[standing].center.x, nodes_[standing].center.y + 0.2f, nodes_[standing].center.z }, 14, 2.4f, 0.07f); }
+			if ( diorama ) { fx_.Confetti({ nodes_[standing].center.x, nodes_[standing].center.y + kSelectConfettiLift, nodes_[standing].center.z }, kSelectConfettiCount, kSelectConfettiSpeed, kSelectConfettiSize); }
 			AudioManager::GetInstance()->PlayWave(kSplashSe, false, 0.5f);
 		}
 	}
 	const bool previewing = previewNode_ >= 0;
 	const float wanted = previewing ? 1.0f : 0.0f;
 	const float step = dt / kPreviewBlendTime;
-	previewBlend_ = previewBlend_ < wanted ? ( std::min )( previewBlend_ + step, wanted ) : ( std::max )( previewBlend_ - step * 1.5f, wanted );
+	previewBlend_ = previewBlend_ < wanted ? ( std::min )( previewBlend_ + step, wanted ) : ( std::max )( previewBlend_ - step * kPreviewLeaveScale, wanted );
 	if ( previewing && state.IsPlayable() ) {
 		orbitAngle_ += dt * 2.0f * kPi / ( std::max )( data_.stages[previewNode_].orbitSeconds, 1.0f );
 	}
@@ -555,7 +579,7 @@ void StageSelectScene::OnUpdate(){
 			node.diorama->Update(dt, i == previewNode_, GetCamera());
 			// 台座と番号の紙も、箱庭と一緒に回す
 			const float yaw = node.diorama->Yaw();
-			const Vector3 front = MatrixMath::Transforms({ 0.0f, -node.size.y * 0.5f, -node.size.z * 0.5f - 0.02f }, MatrixMath::MakeRotateY(yaw));
+			const Vector3 front = MatrixMath::Transforms({ 0.0f, -node.size.y * 0.5f, -node.size.z * 0.5f - kLabelGap }, MatrixMath::MakeRotateY(yaw));
 			node.pedestal->SetRotation({ 0.0f, yaw, 0.0f });
 			node.label->SetTranslation({ node.top.x + front.x, node.top.y + front.y, node.top.z + front.z });
 			node.label->SetRotation({ 0.0f, yaw, 0.0f });
@@ -565,7 +589,7 @@ void StageSelectScene::OnUpdate(){
 			if ( node.smokeTimer <= 0.0f && node.diorama->TrainChimney(chimney) ) {
 				node.smokeTimer = kSmokeInterval;
 				const float s = node.diorama->Scale();
-				fx_.Puff(chimney, { 0.0f, 2.2f * s, 0.0f }, 1.5f * s, 1.2f, PaperFx::PuffColor::White);
+				fx_.Puff(chimney, { 0.0f, kSmokeRiseSpeed * s, 0.0f }, kSmokeSize * s, kSmokeLife, PaperFx::PuffColor::White);
 			}
 		}
 		for ( Obj3d* obj : { node.pedestal.get(), node.label.get(), node.lid.get(), node.lidLabel.get() } ) {
@@ -578,7 +602,7 @@ void StageSelectScene::OnUpdate(){
 	roadMesh_.Update(road_);
 	backdrop_.Update(GetCamera());
 	fx_.Update(dt, GetCamera());
-	panel_.Update(dt, previewing && state.IsPlayable() && previewBlend_ > 0.25f);
+	panel_.Update(dt, previewing && state.IsPlayable() && previewBlend_ > kPanelShowBlend);
 	UpdateTexts();
 
 	// 始まりの円：恐竜を中心に開く
@@ -587,11 +611,11 @@ void StageSelectScene::OnUpdate(){
 		float u = 0.5f, v = 0.5f;
 		Vector2 ndc;
 		const Vector3 dino = road_.empty() ? Vector3 {} : road_[0].GetPositionByDistance(dinoDistance_);
-		if ( MatrixMath::WorldToNdc({ dino.x, dino.y + 0.6f, dino.z }, GetCamera()->GetViewProjectionMatrix(), ndc) ) {
+		if ( MatrixMath::WorldToNdc({ dino.x, dino.y + kDinoChestHeight, dino.z }, GetCamera()->GetViewProjectionMatrix(), ndc) ) {
 			u = ndc.x * 0.5f + 0.5f;
 			v = 1.0f - ( ndc.y * 0.5f + 0.5f );
 		}
-		PostEffect::GetInstance()->SetIrisParams(1.4f * t * t, u, v);
+		PostEffect::GetInstance()->SetIrisParams(kOpenIrisRadius * t * t, u, v);
 	}
 }
 
@@ -625,9 +649,9 @@ StageDiorama* StageSelectScene::PreviewDiorama(){
 
 // 飛び込み：跳んだ瞬間（足元に綿のけむり）
 void StageSelectScene::OnDiveJumped(){
-	AudioManager::GetInstance()->PlayWave(kJumpSe, false, 0.8f);
+	AudioManager::GetInstance()->PlayWave(kJumpSe, false, kJumpSeVolume);
 	const Vector3 feet = road_[0].GetPositionByDistance(dinoDistance_);
-	fx_.PuffRing(feet, 6, 1.1f, 0.32f, PaperFx::PuffColor::Kraft);
+	fx_.PuffRing(feet, kJumpPuffCount, kJumpPuffSpeed, kJumpPuffSize, PaperFx::PuffColor::Kraft);
 }
 
 // 飛び込み：箱庭に着いた瞬間（箱庭が弾む・紙吹雪・円を閉じ始める）
@@ -635,8 +659,8 @@ void StageSelectScene::OnDiveLanded(){
 	AudioManager::GetInstance()->PlayWave(kSplashSe);
 	if ( StageDiorama* diorama = PreviewDiorama() ) { diorama->Splash(); }
 	const Vector3 target = dive_.Target();
-	fx_.Confetti({ target.x, target.y + 0.05f, target.z }, 36, 2.6f, 0.06f);
-	fx_.PuffRing(target, 8, 0.45f, 0.075f, PaperFx::PuffColor::White); // 小さな恐竜を隠さない大きさ
+	fx_.Confetti({ target.x, target.y + kLandConfettiLift, target.z }, kLandConfettiCount, kLandConfettiSpeed, kLandConfettiSize);
+	fx_.PuffRing(target, kLandPuffCount, kLandPuffSpeed, kLandPuffSize, PaperFx::PuffColor::White); // 小さな恐竜を隠さない大きさ
 	PostEffect::GetInstance()->SetEffectActive(PostEffectType::IrisWipe, true);
 }
 
@@ -647,11 +671,11 @@ void StageSelectScene::UpdateDive(float deltaTime){
 	if ( diorama ) { dive_.SetTarget(diorama->StartPoint(), diorama->Scale()); } // 箱庭と一緒に動く
 	dive_.Update(deltaTime); // 跳んだ・着いた瞬間は、知らせ（OnDiveJumped / OnDiveLanded）で受け取る
 	// 円は、箱庭の中に立った小さな恐竜へ閉じる
-	if ( dive_.IrisRadius() < 1.99f ) {
+	if ( dive_.IrisRadius() < kIrisFullyOpen ) {
 		float u = 0.5f, v = 0.5f;
 		Vector2 ndc;
 		const Vector3 target = dive_.Target();
-		const float lift = diorama ? diorama->Scale() * 0.6f : 0.1f;
+		const float lift = diorama ? diorama->Scale() * kDinoChestHeight : kNoDioramaLift;
 		if ( MatrixMath::WorldToNdc({ target.x, target.y + lift, target.z }, GetCamera()->GetViewProjectionMatrix(), ndc) ) {
 			u = ndc.x * 0.5f + 0.5f;
 			v = 1.0f - ( ndc.y * 0.5f + 0.5f );
@@ -673,7 +697,7 @@ void StageSelectScene::UpdateDino(float deltaTime){
 	}
 	const Vector3 position = road_[0].GetPositionByDistance(dinoDistance_);
 	const float diff = nodes_.empty() ? 0.0f : nodes_[targetNode_].roadDistance - dinoDistance_;
-	const bool walking = std::abs(diff) > 0.01f;
+	const bool walking = std::abs(diff) > kArriveEpsilon;
 	float wantedYaw = dinoYaw_;
 	if ( walking ) {
 		const Vector3 tangent = road_[0].GetTangentByDistance(dinoDistance_);
@@ -689,7 +713,7 @@ void StageSelectScene::UpdateDino(float deltaTime){
 		dino_->SetClip(clip, true);
 		dinoClip_ = clip;
 	}
-	dino_->SetPlaybackSpeed(walking ? kWalkSpeed / 5.0f : 1.0f);
+	dino_->SetPlaybackSpeed(walking ? kWalkSpeed / kWalkAnimSpeed : 1.0f);
 	dino_->SetTranslation(position);
 	dino_->SetRotation({ 0.0f, dinoYaw_, 0.0f });
 	dino_->SetScale({ 1.0f, 1.0f, 1.0f });
@@ -700,10 +724,10 @@ void StageSelectScene::UpdateTexts(){
 	if ( !guideText_ ) { return; }
 	const float width = ( float ) WindowProc::GetInstance()->GetClientWidth();
 	const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
-	const float alpha = Phases::Of(phase_).IsPlayable() ? 0.9f : 0.0f;
-	guideText_->SetColor({ 1.0f, 0.97f, 0.88f, alpha });
-	guideText_->SetOutlineColor({ 0.27f, 0.17f, 0.08f, alpha });
-	guideText_->SetPosition(width - kGuideFontSize * 8.5f, height - kGuideFontSize * 2.0f);
+	const float alpha = Phases::Of(phase_).IsPlayable() ? kGuideTextAlpha : 0.0f;
+	guideText_->SetColor({ kGuideTextColor.x, kGuideTextColor.y, kGuideTextColor.z, alpha });
+	guideText_->SetOutlineColor({ kGuideOutlineColor.x, kGuideOutlineColor.y, kGuideOutlineColor.z, alpha });
+	guideText_->SetPosition(width - kGuideFontSize * kGuideRightChars, height - kGuideFontSize * 2.0f);
 }
 
 // =====================================================================

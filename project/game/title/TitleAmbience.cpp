@@ -42,6 +42,16 @@ namespace {
 
     constexpr float kCloudGravity = 30.0f; // 倒す時、糸が切れた雲が落ちる重さ(m/s^2)
 
+    constexpr float kWaveUvPerMeter = 0.25f; // 紙の波の柄の u(1m あたり)
+    constexpr float kCloudDriftSpeed = 0.22f; // 雲が左右に流れる速さ(ラジアン/秒)
+    constexpr float kCloudSwingLag = 1.2f;    // 雲が流れより遅れて傾く量(ラジアン)
+    constexpr float kGustBase = 0.55f;        // 風の強さの最小(割合)
+    constexpr float kGustRange = 0.45f;       // 風の強さのむらの幅(割合)
+    constexpr float kGustSpeed = 0.35f;       // 風のむらが変わる速さ(ラジアン/秒)
+    constexpr float kGustTravel = 0.4f;       // 風のむらが横へ伝わる細かさ
+    constexpr float kWaveBob = 0.06f;         // 紙の波が上下にゆれる幅(m)
+    constexpr float kMinHangHeight = 0.01f;   // 雲の傾きを計る時の高さの最小(m)
+
     bool StartsWith(const std::string& text, const char* prefix){
         return text.rfind(prefix, 0) == 0;
     }
@@ -57,7 +67,7 @@ namespace {
             const float top = bodyHeight + kWaveCrest * std::abs(std::sin(x * kPi / kWaveLength));
             Model::VertexData bottomVertex {};
             bottomVertex.position = { x, 0.0f, 0.0f, 1.0f };
-            bottomVertex.texcoord = { x * 0.25f, 1.0f };
+            bottomVertex.texcoord = { x * kWaveUvPerMeter, 1.0f };
             bottomVertex.normal = { 0.0f, 0.0f, -1.0f };
             bottomVertex.influence.weights[0] = 1.0f;
             Model::VertexData topVertex = bottomVertex;
@@ -163,20 +173,20 @@ struct TitleAmbience::SwayStyles {
     class Cloud final : public SwayStyle {
     public:
         float Sway(float time, float /*travel*/, float /*gust*/, const Vector3& placed, Vector3& position) const override {
-            position.x += kCloudDrift * std::sin(time * 0.22f + placed.z);
-            return kCloudSwing * std::sin(time * 0.22f + placed.z + 1.2f);
+            position.x += kCloudDrift * std::sin(time * kCloudDriftSpeed + placed.z);
+            return kCloudSwing * std::sin(time * kCloudDriftSpeed + placed.z + kCloudSwingLag);
         }
     };
 };
 
 const TitleAmbience::SwayStyle* TitleAmbience::SwayStyles::For(const std::string& type){
-    static const Plant grass  { kGrassSway,  2.3f, true,  true };
-    static const Plant flower { kFlowerSway, 1.7f, true,  true };
-    static const Plant tree   { kTreeSway,   0.9f, false, false }; // 木は重いので少しだけ。押されない
-    static const Cloud cloud {};
+    static const Plant kGrass  { kGrassSway,  2.3f, true,  true };
+    static const Plant kFlower { kFlowerSway, 1.7f, true,  true };
+    static const Plant kTree   { kTreeSway,   0.9f, false, false }; // 木は重いので少しだけ。押されない
+    static const Cloud kCloud {};
     // type 名の頭と、ゆれ方の対応
     static const struct { const char* prefix; const SwayStyle* style; } kTable[] = {
-        { "grass_tuft", &grass }, { "flower_", &flower }, { "tree_", &tree }, { "cloud_", &cloud },
+        { "grass_tuft", &kGrass }, { "flower_", &kFlower }, { "tree_", &kTree }, { "cloud_", &kCloud },
     };
     for ( const auto& row : kTable ) {
         if ( StartsWith(type, row.prefix) ) { return row.style; }
@@ -230,7 +240,7 @@ void TitleAmbience::UpdateMapObjects(float deltaTime, const Vector3& dinoPositio
 
         // 風：左から右へ伝わる波。強くなったり弱くなったりする（そよ風の「むら」）
         const float travel = placed.translation.x * kWindTravel;
-        const float gust = 0.55f + 0.45f * std::sin(time_ * 0.35f - travel * 0.4f);
+        const float gust = kGustBase + kGustRange * std::sin(time_ * kGustSpeed - travel * kGustTravel);
         float sway = mover.style->Sway(time_, travel, gust, placed.translation, position); // ゆれ方は SwayStyle の派生が決める
         sway *= windStrength_;
 
@@ -274,7 +284,7 @@ void TitleAmbience::Update(float deltaTime, const Vector3& dinoPosition){
         const float direction = ( i % 2 == 0 ) ? 1.0f : -1.0f;
         Vector3 position = row.basePosition;
         position.x += direction * row.slide * std::sin(time_ * row.speed + row.phase);
-        position.y += 0.06f * std::sin(time_ * row.speed * 2.0f + row.phase);
+        position.y += kWaveBob * std::sin(time_ * row.speed * 2.0f + row.phase);
         row.object->SetTranslation(position);
         row.object->Update();
     }
@@ -343,7 +353,7 @@ void TitleAmbience::UpdateTopple(float deltaTime){
                 const float fall = ( elapsed > 0.0f ) ? 0.5f * kCloudGravity * elapsed * elapsed : 0.0f;
                 const float drop = ( std::min )( fall, ( std::max )( placed.translation.y, 0.0f ) );
                 position.y -= drop;
-                rotation.z += 0.5f * ( drop / ( std::max )( placed.translation.y, 0.01f ) );
+                rotation.z += 0.5f * ( drop / ( std::max )( placed.translation.y, kMinHangHeight ) );
                 const float previousElapsed = previous - faller.delay;
                 const float previousFall = ( previousElapsed > 0.0f ) ? 0.5f * kCloudGravity * previousElapsed * previousElapsed : 0.0f;
                 if ( previousFall < placed.translation.y && fall >= placed.translation.y ) { ++landings_; }

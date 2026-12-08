@@ -26,7 +26,7 @@ class Sprite {
 public:
 
 
-	static std::unique_ptr<Sprite> Create(const std::string& textureName, Vector2 position, const Vector4& color = Colors::WHITE, Vector2 anchorpoint = { 0.5f, 0.5f });
+	static std::unique_ptr<Sprite> Create(const std::string& textureName, Vector2 position, const Vector4& color = Colors::kWhite, Vector2 anchorpoint = { 0.5f, 0.5f });
 
 	/// <summary>
 	/// スプライト生成・初期化短縮関数
@@ -36,7 +36,7 @@ public:
 	/// <param name="color">色（省略可：デフォルトは白）</param>
 	/// <param name="anchorpoint">アンカーポイント（省略可：デフォルトは中心 0.5, 0.5）</param>
 	/// <returns>生成されたスプライトのポインタ</returns>
-	static std::unique_ptr<Sprite> Create(uint32_t textureIndex, Vector2 position, const Vector4& color = Colors::WHITE, Vector2 anchorpoint = { 0.5f, 0.5f });
+	static std::unique_ptr<Sprite> Create(uint32_t textureIndex, Vector2 position, const Vector4& color = Colors::kWhite, Vector2 anchorpoint = { 0.5f, 0.5f });
 
 
 
@@ -58,7 +58,7 @@ public:
 
 	// スプライトの位置を設定・取得する関数を追加
 	const Vector2 GetPosition() const { return position_; }
-	void SetPosition(const Vector2& position) { position_ = position; }
+	void SetPosition(Vector2 position) { position_ = position; }
 
 	// スプライトの回転角度を設定・取得する関数を追加
 	float GetRotation() const { return rotation_; }
@@ -72,7 +72,7 @@ public:
 
 	// スプライトのアンカーポイントを設定・取得する関数を追加
 	const Vector2 GetAnchorPoint() const { return anchorPoint_; }
-	void SetAnchorPoint(const Vector2& anchorPoint);
+	void SetAnchorPoint(Vector2 anchorPoint);
 
 	// スプライトの左右クリップ設定・取得する関数を追加
 	bool GetIsFlipX() const { return isFlipX_; }
@@ -89,8 +89,8 @@ public:
 
 
 	//（画像の大きさ）をセットする
-	const Vector2& GetSize() const { return size_; }
-	void SetSize(const Vector2& size) {
+	Vector2 GetSize() const { return size_; }
+	void SetSize(Vector2 size) {
 		size_ = size;
 		UpdateVertexData();
 
@@ -114,7 +114,7 @@ public:
 
 	// 四すみの位置を直接指定して描く（台形など、長方形でない形。位置は SetPosition からのずれ）。
 	//   指定している間は大きさ・アンカー・反転は使わない。ClearCorners で元の長方形に戻る
-	void SetCorners(const Vector2& topLeft, const Vector2& topRight, const Vector2& bottomLeft, const Vector2& bottomRight);
+	void SetCorners(Vector2 topLeft, Vector2 topRight, Vector2 bottomLeft, Vector2 bottomRight);
 	void ClearCorners();
 private:
 
@@ -198,9 +198,12 @@ private:
 	// 上下クリップ
 	bool isFlipY_ = false;
 
+	static constexpr int kVertexCount = 4; // 四角形の頂点の数
+	static constexpr int kIndexCount  = 6; // 四角形（三角形 2 つ）の index の数
+
 	Vector2 textureLeftTop_ = { 0.0f, 0.0f }; // 切り抜き開始位置（ピクセル）
 	bool    useCorners_ = false;                // SetCorners で四すみを直接指定しているか
-	Vector2 corners_[4] {};                     // 左上・右上・左下・右下
+	Vector2 corners_[kVertexCount] {};                     // 左上・右上・左下・右下
 	Vector2 textureSize_ = { 100.0f, 100.0f }; // 切り抜きサイズ（ピクセル）
 
 	bool isDirty_ = true; // 頂点データ更新フラグ

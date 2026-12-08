@@ -95,16 +95,16 @@ inline constexpr Vector3 operator/(const Vector3& v, float s) noexcept {
 }
 
 // --- Vector2 の演算子オーバーロード ---
-inline constexpr Vector2& operator+=(Vector2& lhs, const Vector2& rhs) noexcept {
+inline constexpr Vector2& operator+=(Vector2& lhs, Vector2 rhs) noexcept {
 	lhs.x += rhs.x; lhs.y += rhs.y; return lhs;
 }
-inline constexpr Vector2 operator+(Vector2 lhs, const Vector2& rhs) noexcept {
+inline constexpr Vector2 operator+(Vector2 lhs, Vector2 rhs) noexcept {
 	return lhs += rhs;
 }
-inline constexpr Vector2 operator-(const Vector2& v1, const Vector2& v2) noexcept {
+inline constexpr Vector2 operator-(Vector2 v1, Vector2 v2) noexcept {
 	return { v1.x - v2.x, v1.y - v2.y };
 }
-inline constexpr Vector2 operator*(const Vector2& v, float s) noexcept {
+inline constexpr Vector2 operator*(Vector2 v, float s) noexcept {
 	return { v.x * s, v.y * s };
 }
 

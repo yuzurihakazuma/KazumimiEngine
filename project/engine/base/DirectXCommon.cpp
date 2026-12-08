@@ -13,6 +13,16 @@ namespace KazumimiEngine {
 
 using namespace logs;
 
+namespace {
+constexpr float kClearColor[4] = { 0.1f, 0.25f, 0.5f, 1.0f }; // 画面クリアの色(RGBA)
+constexpr int kSrvDescriptorCount = 128; // SRV ヒープの大きさ(個)
+constexpr float kMicrosecondsPerSecond = 1000000.0f; // 1 秒のマイクロ秒数
+constexpr float kTargetFps = 60.0f; // 固定するフレームレート(fps)
+constexpr float kCheckFps = 65.0f; // 待ちを判定するフレームレート(fps。60 よりわずかに速い)
+constexpr int kResyncMicroseconds = 100000; // これ以上ズレたら基準時刻を取り直す(マイクロ秒)
+constexpr int kMessageIdLiveShaderCacheSession = 1281; // LIVE_SHADERCACHESESSION の警告 ID
+} // namespace
+
 void DirectXCommon::Finalize(){
 #ifdef _DEBUG
 	logManager_.Log("DirectXCommon::Finalize() start");
@@ -194,8 +204,7 @@ void DirectXCommon::PreDraw(){
 	commandList_->OMSetRenderTargets(1, &rtvHandle, FALSE, &dsvHandle);
 
 	// 画面クリア & 深度クリア
-	const float clearColor[4] = { 0.1f, 0.25f, 0.5f, 1.0f };
-	commandList_->ClearRenderTargetView(rtvHandle, clearColor, 0, nullptr);
+	commandList_->ClearRenderTargetView(rtvHandle, kClearColor, 0, nullptr);
 	commandList_->ClearDepthStencilView(
 		dsvHandle,
 		D3D12_CLEAR_FLAG_DEPTH,
@@ -421,7 +430,7 @@ void DirectXCommon::CreateDepthBuffer(){
 void DirectXCommon::CreateDescriptorHeaps(){
 
 	rtvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kRtvCount, false);
-	srvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 128, true);
+	srvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSrvDescriptorCount, true);
 	dsvDescriptorHeap_ = CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
 	// DescriptorSizeを取得しておく
 	desriptorSizeSRV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -543,16 +552,16 @@ void DirectXCommon::InitializeFixFPS(){
 // FPS固定の更新
 void DirectXCommon::UpdateFixFPS(){
 	// 1/60秒数ぴったりの時間
-	const std::chrono::microseconds kMinTime(uint64_t(1000000.0f / 60.0f));
+	const std::chrono::microseconds kMinTime(uint64_t(kMicrosecondsPerSecond / kTargetFps));
 	// 1/60秒よりわずかに短い時間
-	const std::chrono::microseconds kMinCheckTime(uint64_t(1000000.0f / 65.0f));
+	const std::chrono::microseconds kMinCheckTime(uint64_t(kMicrosecondsPerSecond / kCheckFps));
 	// 現在時間を取得
 	std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 	// 前回記録からの経過時間を取得する
 	std::chrono::microseconds elapsed = std::chrono::duration_cast< std::chrono::microseconds >( now - reference_ );
 
 	// 無理に取り戻そうとせず、基準時間を現在時刻にリセットして諦める
-	if ( elapsed > std::chrono::microseconds(100000) ) { // 0.1秒以上ズレたら
+	if ( elapsed > std::chrono::microseconds(kResyncMicroseconds) ) { // 0.1秒以上ズレたら
 		reference_ = now;
 		elapsed = std::chrono::microseconds(0); // 経過時間もリセット
 	}
@@ -670,7 +679,7 @@ void DirectXCommon::InitializeInfoQueue(){
 			// 終了時の ReportLiveObjects が挙げる「シェーダーキャッシュセッションが生きている」警告(#1281)。
 			// D3D12ランタイム内部のキャッシュで、アプリ側では解放できない（Refcount:0, IntRef:1）。
 			// WARNINGでブレークする設定なので、抑制しないと終了のたびに例外0x87Aで落ちる
-			( D3D12_MESSAGE_ID ) 1281 /* LIVE_SHADERCACHESESSION */, };
+			( D3D12_MESSAGE_ID ) kMessageIdLiveShaderCacheSession /* LIVE_SHADERCACHESESSION */, };
 		// 抑制するレベル
 		D3D12_MESSAGE_SEVERITY severities[] = { D3D12_MESSAGE_SEVERITY_INFO };
 		D3D12_INFO_QUEUE_FILTER filter {};

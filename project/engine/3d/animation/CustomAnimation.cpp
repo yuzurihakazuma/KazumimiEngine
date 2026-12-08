@@ -7,6 +7,10 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr int kJsonIndent = 4; // JSON を保存する時の字下げ(文字数)
+}
+
 // --------------------------------------------------
 // キーフレームを追加（または更新）して、時間で並び替える
 // --------------------------------------------------
@@ -160,7 +164,7 @@ void CustomAnimationTrack::SaveToJson(const std::string& filepath) const {
     }
     j["keyframes"] = keyframesJson;
 
-    JsonFile::Save(filepath, j, 4);
+    JsonFile::Save(filepath, j, kJsonIndent);
 }
 
 // --------------------------------------------------

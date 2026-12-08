@@ -21,6 +21,10 @@ namespace KazumimiEngine {
 
 using json = nlohmann::json;
 
+namespace {
+constexpr int kJsonIndent = 4; // JSON 保存時の字下げ幅(文字)
+}
+
 // --- UTF-8 から wstring(ワイド文字列) への変換ヘルパー関数 ---
 // （日本語などのマルチバイト文字をDirectXTKで使える形式に変換します）
 std::wstring ConvertString(const std::string& utf8){
@@ -219,7 +223,7 @@ void TextManager::Save(const std::string& filePath){
 
 	std::ofstream file(filePath);
 	if ( file.is_open() ) {
-		file << std::setw(4) << j << std::endl;
+		file << std::setw(kJsonIndent) << j << std::endl;
 	}
 }
 

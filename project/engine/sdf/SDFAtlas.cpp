@@ -9,6 +9,14 @@ namespace KazumimiEngine {
 using json = nlohmann::json;
 
 namespace {
+    constexpr int kUtf8ShiftCont1 = 6; // UTF-8：続きバイト 1 つ分のビット数(シフト量)
+    constexpr int kUtf8ShiftCont2 = 12; // UTF-8：続きバイト 2 つ分のビット数(シフト量)
+    constexpr int kUtf8ShiftCont3 = 18; // UTF-8：続きバイト 3 つ分のビット数(シフト量)
+    constexpr size_t kUtf8Length3 = 3; // UTF-8：3 バイト文字の長さ(バイト)
+    constexpr size_t kUtf8Length4 = 4; // UTF-8：4 バイト文字の長さ(バイト)
+    constexpr size_t kSdfSuffixLength = 4; // 表示名から落とす末尾 "_sdf" の文字数
+    constexpr float kDefaultAtlasSize = 1024.0f; // テクスチャの大きさが取れない時のアトラスの幅・高さ(px)
+
     // UTF-8 文字列の先頭コードポイントを返す
     uint32_t DecodeUTF8First(const std::string& str) {
         if ( str.empty() ) return 0;
@@ -16,15 +24,15 @@ namespace {
         if ( c < 0x80 ) {
             return c;
         } else if ( ( c & 0xE0 ) == 0xC0 && str.size() >= 2 ) {
-            return ( ( c & 0x1F ) << 6 ) | ( static_cast<unsigned char>( str[1] ) & 0x3F );
-        } else if ( ( c & 0xF0 ) == 0xE0 && str.size() >= 3 ) {
-            return ( ( c & 0x0F ) << 12 )
-                | ( ( static_cast<unsigned char>( str[1] ) & 0x3F ) << 6 )
+            return ( ( c & 0x1F ) << kUtf8ShiftCont1 ) | ( static_cast<unsigned char>( str[1] ) & 0x3F );
+        } else if ( ( c & 0xF0 ) == 0xE0 && str.size() >= kUtf8Length3 ) {
+            return ( ( c & 0x0F ) << kUtf8ShiftCont2 )
+                | ( ( static_cast<unsigned char>( str[1] ) & 0x3F ) << kUtf8ShiftCont1 )
                 | ( static_cast<unsigned char>( str[2] ) & 0x3F );
-        } else if ( ( c & 0xF8 ) == 0xF0 && str.size() >= 4 ) {
-            return ( ( c & 0x07 ) << 18 )
-                | ( ( static_cast<unsigned char>( str[1] ) & 0x3F ) << 12 )
-                | ( ( static_cast<unsigned char>( str[2] ) & 0x3F ) << 6 )
+        } else if ( ( c & 0xF8 ) == 0xF0 && str.size() >= kUtf8Length4 ) {
+            return ( ( c & 0x07 ) << kUtf8ShiftCont3 )
+                | ( ( static_cast<unsigned char>( str[1] ) & 0x3F ) << kUtf8ShiftCont2 )
+                | ( ( static_cast<unsigned char>( str[2] ) & 0x3F ) << kUtf8ShiftCont1 )
                 | ( static_cast<unsigned char>( str[3] ) & 0x3F );
         }
         return 0xFFFD;
@@ -42,15 +50,15 @@ bool SDFAtlas::Load(const std::string& jsonPath, const std::string& pngPath,
     pngPath_ = pngPath;
     name_ = std::filesystem::path(jsonPath).stem().string();
     // "arial_sdf" → "arial" のように末尾の _sdf を落として表示名にする
-    if ( name_.size() > 4 && name_.substr(name_.size() - 4) == "_sdf" ) {
-        name_ = name_.substr(0, name_.size() - 4);
+    if ( name_.size() > kSdfSuffixLength && name_.substr(name_.size() - kSdfSuffixLength) == "_sdf" ) {
+        name_ = name_.substr(0, name_.size() - kSdfSuffixLength);
     }
 
     // --- PNG をアトラステクスチャとしてロード ---
     TextureData td = TextureManager::GetInstance()->LoadTextureAndCreateSRV(pngPath, commandList);
     srvIndex_ = td.srvIndex;
-    atlasWidth_ = td.width > 0.0f ? td.width : 1024.0f;
-    atlasHeight_ = td.height > 0.0f ? td.height : 1024.0f;
+    atlasWidth_ = td.width > 0.0f ? td.width : kDefaultAtlasSize;
+    atlasHeight_ = td.height > 0.0f ? td.height : kDefaultAtlasSize;
 
     if ( !ParseJson(jsonPath) ) return false;
 

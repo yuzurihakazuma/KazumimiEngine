@@ -13,6 +13,10 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+	constexpr int kSceneNameBufferSize = 32; // 環境変数から読むシーン名の大きさ(文字)
+}
+
 void Game::Initialize(){
 	// 基盤システムの初期化 (Window, DirectX, Input, Common類, EditorManager)
 	Framework::Initialize();
@@ -33,7 +37,7 @@ void Game::Initialize(){
 	//    提出用にステージ選択から始める（タイトルから始める時は kDefaultStartScene を "TITLE" にする）
 	//    確認用：環境変数 CG2_START_SCENE にシーン名（TITLE / STAGESELECT / GAMEPLAY）を入れて起動すると、そのシーンから始まる
 	constexpr const char* kDefaultStartScene = "GAMEPLAY";
-	char startSceneName[32] = {};
+	char startSceneName[kSceneNameBufferSize] = {};
 	std::unique_ptr<IScene> startScene;
 	if ( GetEnvironmentVariableA("CG2_START_SCENE", startSceneName, sizeof(startSceneName)) > 0 ) {
 		startScene = sceneFactory_->CreateScene(startSceneName);

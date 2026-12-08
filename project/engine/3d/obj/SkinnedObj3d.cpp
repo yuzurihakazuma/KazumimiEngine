@@ -24,6 +24,22 @@ namespace KazumimiEngine {
 
 using namespace MatrixMath;
 
+namespace {
+// ルートシグネチャ（PipelineManager の SkinningObject3D）の番号
+constexpr UINT kRootLight = 3;           // 平行光源の定数バッファ
+constexpr UINT kRootCamera = 4;          // カメラの定数バッファ
+constexpr UINT kRootPointLight = 5;      // 点光源の定数バッファ
+constexpr UINT kRootSpotLight = 6;       // スポットライトの定数バッファ
+constexpr UINT kRootNoiseTexture = 7;    // ディゾルブ用ノイズ画像
+constexpr UINT kRootDissolve = 8;        // ディゾルブの定数バッファ
+constexpr UINT kRootMatrixPalette = 9;   // スキニング用の骨行列（MatrixPalette）
+constexpr UINT kRootEnvironmentMap = 10; // 環境マップ（スカイボックス）
+
+constexpr float kAimMinLength = 1e-5f;      // 向ける方向として扱う最小の長さ（これより短いと向きが決まらない）
+constexpr float kAxisLengthSqMin = 1e-10f;  // 親の軸の長さ²がこれ以下なら 0 とみなす
+constexpr float kAimFacingDot = 0.999f;     // +Y が目標を向いたとみなす内積（これ未満なら回す向きを逆にする）
+}
+
 // --------------------------------------------------
 // 静的生成関数
 // --------------------------------------------------
@@ -64,17 +80,9 @@ void SkinnedObj3d::Initialize(
 
 	auto dxCommon = obj3dCommon_->GetDxCommon();
 
-	// WVP 定数バッファの作成（Obj3d と同じ）
-	wvpResource_ = dxCommon->GetResourceFactory()->CreateBufferResource(sizeof(TransformationMatrix));
-	assert(wvpResource_ != nullptr);
-	wvpResource_->Map(0, nullptr, reinterpret_cast< void** >( &transformationMatrixData_ ));
-	transformationMatrixData_->WVP = MakeIdentity4x4();
-	transformationMatrixData_->World = MakeIdentity4x4();
-
-	// ディゾルブ定数バッファの作成（Obj3d と同じ）
-	dissolveResource_ = dxCommon->GetResourceFactory()->CreateBufferResource(sizeof(DissolveData));
-	dissolveResource_->Map(0, nullptr, reinterpret_cast< void** >( &dissolveData_ ));
-	dissolveData_->threshold = 0.0f;
+	// WVP・ディゾルブ定数バッファの作成（Obj3d と同じ）
+	CreateObjectConstantBuffers(dxCommon->GetResourceFactory(),
+		wvpResource_, transformationMatrixData_, dissolveResource_, dissolveData_);
 
 	// スケルトンの作成
 	skeleton_ = CreateSkeleton(model_->GetRootNode());
@@ -240,25 +248,25 @@ void SkinnedObj3d::ApplyBoneAim(){
 	//   親の行列の 3 本の軸（行）へ映して、軸の長さ（スケール）で割る（逆行列を使わない。向きだけなので平行移動は要らない）
 	const Vector3 jointWorld = Transforms(joint->transform.translate, parentWorld);
 	const Vector3 toTarget = VectorMath::Subtract(aimTarget_, jointWorld);
-	if ( VectorMath::Length(toTarget) < 1e-5f ) { return; }
+	if ( VectorMath::Length(toTarget) < kAimMinLength ) { return; }
 	Vector3 dir {};
 	float* components[3] = { &dir.x, &dir.y, &dir.z };
 	for ( int row = 0; row < 3; ++row ) {
 		const Vector3 axis { parentWorld.m[row][0], parentWorld.m[row][1], parentWorld.m[row][2] };
 		const float lengthSq = VectorMath::Dot(axis, axis);
-		*components[row] = lengthSq > 1e-10f ? VectorMath::Dot(toTarget, axis) / lengthSq : 0.0f;
+		*components[row] = lengthSq > kAxisLengthSqMin ? VectorMath::Dot(toTarget, axis) / lengthSq : 0.0f;
 	}
-	if ( VectorMath::Length(dir) < 1e-5f ) { return; }
+	if ( VectorMath::Length(dir) < kAimMinLength ) { return; }
 	dir = VectorMath::Normalize(dir);
 	const Vector3 yAxis { 0.0f, 1.0f, 0.0f };
 	Vector3 axis = VectorMath::Cross(yAxis, dir);
 	const float dot = std::clamp(VectorMath::Dot(yAxis, dir), -1.0f, 1.0f);
-	if ( VectorMath::Length(axis) < 1e-5f ) { axis = { 1.0f, 0.0f, 0.0f }; } // 真上・真下
+	if ( VectorMath::Length(axis) < kAimMinLength ) { axis = { 1.0f, 0.0f, 0.0f }; } // 真上・真下
 	Quaternion rotate = QuaternionMath::MakeRotateAxisAngleQuaternion(VectorMath::Normalize(axis), std::acos(dot));
 	// 回す向きの約束（行ベクトル×行列）がどちらでも合うように、+Y が本当に dir へ向く方を選ぶ
 	const Matrix4x4 check = QuaternionMath::MakeRotateMatrix(rotate);
 	const Vector3 rotatedY { check.m[1][0], check.m[1][1], check.m[1][2] };
-	if ( VectorMath::Dot(rotatedY, dir) < 0.999f ) { rotate = QuaternionMath::Conjugate(rotate); }
+	if ( VectorMath::Dot(rotatedY, dir) < kAimFacingDot ) { rotate = QuaternionMath::Conjugate(rotate); }
 	joint->transform.rotate = rotate;
 	for ( auto& each : skeleton_.joints ) { // 親→子の順に行列を作り直す
 		each.localMatrix = MakeAffineMatrix(each.transform.scale, each.transform.rotate, each.transform.translate);
@@ -286,33 +294,33 @@ void SkinnedObj3d::Draw(){
 	commandList->SetGraphicsRootConstantBufferView(1, wvpResource_->GetGPUVirtualAddress());
 
 	// [3] 平行光源
-	commandList->SetGraphicsRootConstantBufferView(3, obj3dCommon_->GetLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootLight, obj3dCommon_->GetLightResource()->GetGPUVirtualAddress());
 
 	// [4] カメラ
 	if ( camera_ ) {
-		commandList->SetGraphicsRootConstantBufferView(4, camera_->GetCameraResource()->GetGPUVirtualAddress());
+		commandList->SetGraphicsRootConstantBufferView(kRootCamera, camera_->GetCameraResource()->GetGPUVirtualAddress());
 	}
 
 	// [5] 点光源
-	commandList->SetGraphicsRootConstantBufferView(5, Obj3dCommon::GetInstance()->GetPointLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootPointLight, Obj3dCommon::GetInstance()->GetPointLightResource()->GetGPUVirtualAddress());
 
 	// [6] スポットライト
-	commandList->SetGraphicsRootConstantBufferView(6, Obj3dCommon::GetInstance()->GetSpotLightResource()->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootSpotLight, Obj3dCommon::GetInstance()->GetSpotLightResource()->GetGPUVirtualAddress());
 
 	// [7] ノイズテクスチャ
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(7, noiseTextureIndex_);
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootNoiseTexture, noiseTextureIndex_);
 
 	// [8] ディゾルブ
-	commandList->SetGraphicsRootConstantBufferView(8, dissolveResource_->GetGPUVirtualAddress());
+	commandList->SetGraphicsRootConstantBufferView(kRootDissolve, dissolveResource_->GetGPUVirtualAddress());
 
 	// [9] MatrixPalette（スキニング用・ここが Obj3d との違い）
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(9, skinCluster_.srvIndex);
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootMatrixPalette, skinCluster_.srvIndex);
 
-	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(10, skyboxTextureIndex_);
+	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(kRootEnvironmentMap, skyboxTextureIndex_);
 
 	// モデル描画（[0] マテリアル・[2] テクスチャ・DrawCall は内部でやってくれる）
 	if ( model_ ) {
-		model_->Draw(1, PrepareMaterialOverride());
+		model_->Draw(1, materialOverride_.Prepare(model_));
 	}
 }
 
@@ -350,25 +358,7 @@ void SkinnedObj3d::SetDissolveThreshold(float threshold){
 }
 
 void SkinnedObj3d::SetMaterialOverride(bool enabled, float brighten, float emissive){
-	materialOverrideOn_ = enabled;
-	materialBrighten_ = brighten;
-	materialEmissive_ = emissive;
-	if ( enabled && !materialOverrideResource_ ) {
-		materialOverrideResource_ = obj3dCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(Model::Material));
-		materialOverrideResource_->Map(0, nullptr, &materialOverrideData_);
-	}
-}
-
-// 描く直前：モデルのマテリアルを写して、この物の分だけ変える（GPU が読むのはこのフレームのコマンドが流れた時）
-D3D12_GPU_VIRTUAL_ADDRESS SkinnedObj3d::PrepareMaterialOverride(){
-	if ( !materialOverrideOn_ || !materialOverrideData_ || !model_ || !model_->GetMaterial() ) { return 0; }
-	Model::Material material = *model_->GetMaterial();
-	material.color.x *= materialBrighten_;
-	material.color.y *= materialBrighten_;
-	material.color.z *= materialBrighten_;
-	material.emissive = materialEmissive_;
-	*static_cast< Model::Material* >( materialOverrideData_ ) = material;
-	return materialOverrideResource_->GetGPUVirtualAddress();
+	materialOverride_.Set(obj3dCommon_->GetDxCommon()->GetResourceFactory(), enabled, brighten, emissive);
 }
 
 } // namespace KazumimiEngine

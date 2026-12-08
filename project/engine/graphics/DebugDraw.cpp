@@ -14,6 +14,14 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr UINT  kColorByteOffset      = 12;     // 頂点の中で色が始まる位置(バイト。位置 float3 の後ろ)
+constexpr size_t kInitialVertexCapacity = 4096; // 線の頂点を最初に確保しておく数
+constexpr int   kMinSphereSegments    = 4;      // 球の円を分ける数の下限
+constexpr int   kSphereCircleCount    = 3;      // 球として描く円の数(XY・YZ・XZ)
+constexpr float kGridEndEpsilon       = 0.001f; // 格子の端の線を誤差で落とさないための余裕
+}
+
 void DebugDraw::Initialize(DirectXCommon* dxCommon){
     dxCommon_ = dxCommon;
     ID3D12Device* device = dxCommon_->GetDevice();
@@ -37,7 +45,7 @@ void DebugDraw::Initialize(DirectXCommon* dxCommon){
     elems[1].SemanticName = "COLOR";
     elems[1].SemanticIndex = 0;
     elems[1].Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-    elems[1].AlignedByteOffset = 12;
+    elems[1].AlignedByteOffset = kColorByteOffset;
     elems[1].InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
 
     // --- PSO（線・αブレンド・カリングなし）---
@@ -47,7 +55,7 @@ void DebugDraw::Initialize(DirectXCommon* dxCommon){
     builder.SetRootSignature(rootSignature_.Get())
         .SetShaders(vs.Get(), ps.Get())
         .SetInputLayout(elems, 2)
-        .SetBlendMode(BlendMode::kNormal)
+        .SetBlendMode(BlendMode::Normal)
         .SetTopologyType(D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE)
         .SetCullMode(D3D12_CULL_MODE_NONE)
         .SetDepthStencil(true, false) // 深度テストあり・書き込みなし
@@ -65,7 +73,7 @@ void DebugDraw::Initialize(DirectXCommon* dxCommon){
     cameraResource_ = ResourceFactory::GetInstance()->CreateBufferResource(sizeof(Matrix4x4));
     cameraResource_->Map(0, nullptr, &cameraMapped_);
 
-    vertices_.reserve(4096);
+    vertices_.reserve(kInitialVertexCapacity);
 }
 
 void DebugDraw::Finalize(){
@@ -109,10 +117,10 @@ void DebugDraw::Box(const Vector3& center, const Vector3& size, const Vector4& c
 }
 
 void DebugDraw::Sphere(const Vector3& c, float radius, const Vector4& color, int segments){
-    if ( segments < 4 ) segments = 4;
+    if ( segments < kMinSphereSegments ) segments = kMinSphereSegments;
     const float kPi2 = Math::kTwoPi;
     // 3つの円（XY, YZ, XZ）を描く
-    for ( int axis = 0; axis < 3; ++axis ) {
+    for ( int axis = 0; axis < kSphereCircleCount; ++axis ) {
         Vector3 prev {};
         for ( int i = 0; i <= segments; ++i ) {
             float a = kPi2 * static_cast< float >( i ) / static_cast< float >( segments );
@@ -129,7 +137,7 @@ void DebugDraw::Sphere(const Vector3& c, float radius, const Vector4& color, int
 
 void DebugDraw::Grid(float halfSize, float step, const Vector4& color, float y){
     if ( step <= 0.0f ) step = 1.0f;
-    for ( float v = -halfSize; v <= halfSize + 0.001f; v += step ) {
+    for ( float v = -halfSize; v <= halfSize + kGridEndEpsilon; v += step ) {
         Line({ v, y, -halfSize }, { v, y, halfSize }, color); // Z方向の線
         Line({ -halfSize, y, v }, { halfSize, y, v }, color); // X方向の線
     }

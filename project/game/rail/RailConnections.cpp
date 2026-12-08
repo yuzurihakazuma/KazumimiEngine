@@ -9,6 +9,14 @@ using namespace KazumimiEngine;
 
 namespace {
     const float kConnThreshold = 0.7f; // エディタの吸着半径と同じ（吸着済みノードは動かない）
+    constexpr size_t kMinLoopNodes        = 3;     // ループとみなせる点の数の下限
+    constexpr size_t kMinPullNodes        = 3;     // つなぎ目の 2 番目の点を引き戻すのに要る点の数
+    constexpr float  kTinyDistance        = 1e-4f; // ほぼ 0 とみなす距離(m)
+    constexpr float  kMinJointSegment     = 1e-3f; // つなぎ目の向きをそろえる区間の長さの下限(m)
+    constexpr float  kTinyThroughLength   = 1e-5f; // 通り抜ける向きを決められる長さの下限
+    constexpr float  kBranchMinRailLength = 1.5f;  // 途中につながれるレールの長さの下限(m)
+    constexpr float  kBranchEndMargin     = 0.6f;  // 端からこれ以内は端点連結の領分(m)
+    constexpr float  kBranchMinCross      = 0.3f;  // 分岐キーを決められる交差方向のずれの下限(m)
 
     Vector3 MidPoint(const Vector3& a, const Vector3& b){
         return { ( a.x + b.x ) * 0.5f, ( a.y + b.y ) * 0.5f, ( a.z + b.z ) * 0.5f };
@@ -18,7 +26,7 @@ namespace {
     void DetectLoops(std::vector<SplineRail>& rails){
         for ( auto& rail : rails ) {
             rail.SetIsLoop(false);
-            if ( rail.Nodes().size() < 3 ) continue;
+            if ( rail.Nodes().size() < kMinLoopNodes ) continue;
             if ( VectorMath::Distance(rail.Nodes().front(), rail.Nodes().back()) >= kConnThreshold ) continue;
             Vector3 mid = MidPoint(rail.Nodes().front(), rail.Nodes().back());
             rail.SetFrontNode(mid);
@@ -72,14 +80,14 @@ namespace {
                 if ( j < 0 || j == i ) continue;
                 const auto& nodes = rails[j].Nodes();
                 const size_t n = nodes.size();
-                if ( n < 3 ) continue;
+                if ( n < kMinPullNodes ) continue;
                 const Vector3& tip = isFront ? rails[i].Nodes().front() : rails[i].Nodes().back();
                 const Vector3& jEnd = toFront ? nodes.front() : nodes.back();
                 const Vector3& second = toFront ? nodes[1] : nodes[n - 2];
                 const Vector3& third = toFront ? nodes[2] : nodes[n - 3];
-                if ( VectorMath::Distance(tip, second) + 1e-4f >= VectorMath::Distance(tip, jEnd) ) continue;
+                if ( VectorMath::Distance(tip, second) + kTinyDistance >= VectorMath::Distance(tip, jEnd) ) continue;
                 const float len = VectorMath::Distance(second, third);
-                if ( len < 1e-4f ) continue;
+                if ( len < kTinyDistance ) continue;
                 const Vector3 dir { ( second.x - third.x ) / len, ( second.y - third.y ) / len, ( second.z - third.z ) / len };
                 const Vector3 pulled { second.x + dir.x * kKeep, second.y + dir.y * kKeep, second.z + dir.z * kKeep };
                 if ( toFront ) { rails[j].SetFrontNode(pulled); } else { rails[j].SetBackNode(pulled); }
@@ -162,7 +170,7 @@ namespace {
                 const Vector3& aNext = aFront ? a.Nodes()[1] : a.Nodes()[a.Nodes().size() - 2]; // つなぎ目の次の点（自分の側）
                 const Vector3& bNext = bFront ? b.Nodes()[1] : b.Nodes()[b.Nodes().size() - 2]; // つなぎ目の次の点（相手の側）
                 const float lenA = VectorMath::Distance(joint, aNext), lenB = VectorMath::Distance(joint, bNext);
-                if ( lenA < 1e-3f || lenB < 1e-3f ) continue;
+                if ( lenA < kMinJointSegment || lenB < kMinJointSegment ) continue;
                 // a からつなぎ目へ入る向きと、つなぎ目から b へ出る向き
                 const float cosTurn = ( ( joint.x - aNext.x ) * ( bNext.x - joint.x ) + ( joint.y - aNext.y ) * ( bNext.y - joint.y )
                                       + ( joint.z - aNext.z ) * ( bNext.z - joint.z ) ) / ( lenA * lenB );
@@ -174,7 +182,7 @@ namespace {
                     ( joint.y - aNext.y ) / lenA * lenB + ( bNext.y - joint.y ) / lenB * lenA,
                     ( joint.z - aNext.z ) / lenA * lenB + ( bNext.z - joint.z ) / lenB * lenA };
                 const float throughLength = std::sqrt(through.x * through.x + through.y * through.y + through.z * through.z);
-                if ( throughLength < 1e-5f ) continue;
+                if ( throughLength < kTinyThroughLength ) continue;
                 through = { through.x / throughLength, through.y / throughLength, through.z / throughLength };
                 // それぞれのレールの「始点→終点」の向きに直して渡す（終点側でつながる a は同じ向き、始点側なら逆。b はその反対）
                 const float signA = aFront ? -1.0f : 1.0f;
@@ -207,12 +215,12 @@ namespace {
                     const SplineRail& ri = rails[i];
                     if ( ri.Nodes().size() < 2 || ri.IsLinkExcluded() ) continue;
                     const float len = ri.GetLength();
-                    if ( len < 1.5f ) continue;
+                    if ( len < kBranchMinRailLength ) continue;
                     const float cd = ri.GetClosestDistance(node);
-                    if ( cd < 0.6f || cd > len - 0.6f ) continue; // 端付近は端点連結の領分（FindBranchPoints と同じ）
+                    if ( cd < kBranchEndMargin || cd > len - kBranchEndMargin ) continue; // 端付近は端点連結の領分（FindBranchPoints と同じ）
                     const Vector3 cp = ri.GetPositionByDistance(cd);
                     const float gap = VectorMath::Distance(cp, node);
-                    if ( gap > kConnThreshold || gap < 1e-4f ) continue;
+                    if ( gap > kConnThreshold || gap < kTinyDistance ) continue;
                     if ( isFront ) { rj.SetFrontNode(cp); } else { rj.SetBackNode(cp); }
                     moved = true;
                     break;
@@ -242,10 +250,10 @@ namespace {
                     SplineRail& ri = rails[i];
                     if ( ri.Nodes().size() < 2 || ri.IsLinkExcluded() ) continue;
                     float len = ri.GetLength();
-                    if ( len < 1.5f ) continue;
+                    if ( len < kBranchMinRailLength ) continue;
 
                     float cd = ri.GetClosestDistance(e.pos);
-                    if ( cd < 0.6f || cd > len - 0.6f ) continue; // 端付近は端点連結の領分
+                    if ( cd < kBranchEndMargin || cd > len - kBranchEndMargin ) continue; // 端付近は端点連結の領分
                     Vector3 cp = ri.GetPositionByDistance(cd);
                     if ( VectorMath::Distance(cp, e.pos) > kConnThreshold ) continue;
 
@@ -255,7 +263,7 @@ namespace {
                     Vector3 into = rj.GetPositionByDistance(e.isFront ? probe : rj.GetLength() - probe);
                     float cross = ( ri.Config().type == SplineRail::RailType::Horizontal ) ? ( into.z - cp.z )
                                                                                   : ( into.x - cp.x );
-                    if ( std::abs(cross) < 0.3f ) continue; // 交差方向が曖昧（ほぼ平行）→キーに割当不能
+                    if ( std::abs(cross) < kBranchMinCross ) continue; // 交差方向が曖昧（ほぼ平行）→キーに割当不能
 
                     SplineRail::BranchPoint bp;
                     bp.distance   = cd;

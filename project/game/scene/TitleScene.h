@@ -1,5 +1,6 @@
 #pragma once
 #include "game/scene/BaseScene.h"
+#include "game/scene/PictureBookLook.h"
 #include "game/player/Player.h"
 #include "game/rail/RailField.h"
 #include "game/rail/RoadMesh.h"
@@ -165,8 +166,5 @@ private:
 	float tiltCenterY_ = 0.5f;
 	float tiltHalfWidth_ = 0.27f;
 	// タイトルの間だけ光の向きを変えるので、元の設定を覚えておいて終了時に戻す
-	KazumimiEngine::Obj3dCommon::DirectionalLightData savedLight_ {};
-	float savedPointIntensity_ = 0.0f;
-	float savedSpotIntensity_ = 0.0f;
-	bool lightSaved_ = false;
+	PictureBookLook look_;
 };

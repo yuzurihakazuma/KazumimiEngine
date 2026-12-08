@@ -25,10 +25,28 @@ namespace {
     // コヨーテタイム：歩いて足場（端・穴・ブロックの縁）を離れた直後は、まだジャンプを受け付ける（押すのが少し遅れても跳べる）
     constexpr float kCoyoteTime = 0.1f;
 
+    constexpr float kMinDirLength = 1e-4f;       // 向きとして使える最小の長さ
+    constexpr float kPressMoveEps = 1e-4f;       // 進んだ・押しているとみなす最小の距離(m)
+    constexpr float kHoleLandCooldown = 0.15f;   // 穴へ落ちた直後、元のレールへ着地しない時間(秒)
+    constexpr float kEdgeLandCooldown = 0.25f;   // 端から飛び出した直後、元のレールへ着地しない時間(秒)
+    constexpr float kAxisMinComponent = 0.05f;   // 接線の軸成分がこれより小さいと向きを決め直さない
+    constexpr float kTypeChangeCooldown = 0.25f; // 型が違うレールへ渡った後の乗り換え禁止(秒)
+    constexpr float kJoinCooldown = 0.15f;       // 合流の後の乗り換え禁止(秒)
+    constexpr float kSwitchMargin = 0.15f;       // 乗り換え先で端から内側へ寄せる距離(m)
+    constexpr float kSwitchMarginRatio = 0.25f;  // 乗り換え先で内側へ寄せる最大(レールの長さに対する割合)
+    constexpr float kSwitchCooldown = 0.25f;     // 乗り換えキーの後の乗り換え禁止(秒)
+    constexpr float kSwitchEndHold = 0.25f;      // 乗り換えキーの後、端で止める時間(秒)
+    constexpr float kStepDownEps = 0.01f;        // 地面が下がったとみなす最小の高さ(m)
+    constexpr float kMaxStepDown = 0.35f;        // 足を吸い付けたまま降りられる段差(m)
+    constexpr float kMaxSmoothWarp = 3.0f;       // これより大きく飛んだ時は見た目を補間しない(m)
+    constexpr float kSmoothRate = 14.0f;         // 見た目のずれが 0 へ減る速さ(1/秒)
+    constexpr float kLandCooldown = 0.1f;        // 着地の後の乗り換え禁止(秒)
+    constexpr float kLandEndHold = 0.1f;         // 着地の後、端で止める時間(秒)
+
     // 水平(x,z)を単位ベクトル化（長さ0なら0ベクトル）
     Vector3 HorizDir(float x, float z){
         float len = std::sqrt(x * x + z * z);
-        if ( len < 1e-4f ) return { 0.0f, 0.0f, 0.0f };
+        if ( len < kMinDirLength ) return { 0.0f, 0.0f, 0.0f };
         return { x / len, 0.0f, z / len };
     }
 }
@@ -117,7 +135,7 @@ void Player::Update(const std::vector<SplineRail>& allRails){
     //   ただしブロックの上に立っている時は落ちない（穴を渡す橋・足場が作れるように）
     const bool onBlock = blockContact_.IsOnBlock(currentRailIndex_, currentDistance_, jump_.Height());
     if ( jump_.IsGrounded() && !onBlock && PlayerRailQuery::IsOverHole(allRails, FootOnRail(allRails)) ) {
-        EnterAir(currentRail.GetPositionByDistance(currentDistance_), currentRail.GetTangentByDistance(currentDistance_), 0.0f, 0.15f);
+        EnterAir(currentRail.GetPositionByDistance(currentDistance_), currentRail.GetTangentByDistance(currentDistance_), 0.0f, kHoleLandCooldown);
         return;
     }
 
@@ -233,7 +251,7 @@ void Player::MoveAlongRail(const SplineRail& rail, bool horizontalRail, float mo
         Vector3 tangent = rail.GetTangentByDistance(currentDistance_);
         float axisComponent = horizontalRail ? tangent.x : tangent.z;
         const float pressed = ( moveInput > 0.0f ) ? 1.0f : -1.0f; // 進行符号は ±1（入力の大きさは下で速さに掛ける）
-        if ( std::abs(axisComponent) > 0.05f ) {
+        if ( std::abs(axisComponent) > kAxisMinComponent ) {
             dsSign_ = pressed * ( ( axisComponent >= 0.0f ) ? 1.0f : -1.0f ); // 接線の軸成分に合わせる
         } else {
             dsSign_ = pressed; // 接線がほぼ直交（円の頂点など）→ 押した向きへ
@@ -262,7 +280,7 @@ void Player::MoveAlongRail(const SplineRail& rail, bool horizontalRail, float mo
     currentDistance_ = blockContact_.ResolveWalk(currentRailIndex_, prevDistance, currentDistance_, jump_.Height(), jump_.IsGrounded());
     // 歩いて壁にぶつかった瞬間（押し続けている間は 1 回だけ）：見た目のぶつかった動きの合図だけ出す（操作は止めない）。
     //   少し走ってきた時だけ（壁の前で歩き出しただけ・壁の中から出る途中ではぶつからない）
-    const bool pressing = std::abs(currentDistance_ - wanted) > 1e-4f && std::abs(wanted - prevDistance) > 1e-4f;
+    const bool pressing = std::abs(currentDistance_ - wanted) > kPressMoveEps && std::abs(wanted - prevDistance) > kPressMoveEps;
     if ( pressing && !wallPressed_ && jump_.IsGrounded() && inputScale > 0.5f
         && runTime_ >= kBumpRunTime && !blockContact_.IsBodyBlocked(currentRailIndex_, prevDistance, jump_.Height()) ) {
         onWallBumped_.Emit();
@@ -348,7 +366,7 @@ bool Player::TryContinueToConnected(const std::vector<SplineRail>& rails, const 
     if ( next.HasMotion() || rail.HasMotion() ) return false;
     if ( next.IsRideBlocked() ) return false; // まだ出現していない道へは渡れない
     // 型が違うレールへ渡った場合は switchCooldown_ で即乗り換えを防ぐ
-    if ( next.Config().type != rail.Config().type ) { switchCooldown_ = 0.25f; }
+    if ( next.Config().type != rail.Config().type ) { switchCooldown_ = kTypeChangeCooldown; }
     const float nextLength = next.GetLength();
     const int   fromRail = currentRailIndex_;
     const float fromDist = ( currentDistance_ > rail.GetLength() ) ? rail.GetLength() : 0.0f;
@@ -396,7 +414,7 @@ bool Player::TryJoinNearbyBody(const std::vector<SplineRail>& rails, const Splin
     const float kCarryDot = 0.3f; // これ未満＝ほぼ直角の合流とみなす
     const Vector3 newTangent = rails[spot.rail].GetTangentByDistance(spot.dist);
     const Vector3 newDir     = HorizDir(newTangent.x, newTangent.z);
-    const float carry = ( Length(forwardDir) > 1e-4f && Length(newDir) > 1e-4f )
+    const float carry = ( Length(forwardDir) > kMinDirLength && Length(newDir) > kMinDirLength )
         ? ( newDir.x * forwardDir.x + newDir.z * forwardDir.z ) : 0.0f;
     float carried = 0.0f;
     if ( std::abs(carry) >= kCarryDot ) {
@@ -415,7 +433,7 @@ bool Player::TryJoinNearbyBody(const std::vector<SplineRail>& rails, const Splin
     // 飛んだ量＝端の点と、合流先の本体の点のずれ（T字の端を本体へ載せてあれば0。動くレールはここが大きい）
     transferWarp_ = Add(transferWarp_, { edgePos.x - spot.pos.x, ( edgePos.y + heightBefore ) - ( spot.pos.y + jump_.Height() ),
                                          edgePos.z - spot.pos.z });
-    switchCooldown_ = 0.15f;
+    switchCooldown_ = kJoinCooldown;
     return true;
 }
 
@@ -435,12 +453,12 @@ bool Player::TrySwitchOrBranch(const std::vector<SplineRail>& rails, bool horizo
     const Vector3 fromPos = FootOnRail(rails);
     const float heightBefore = jump_.Height();
     const float length = rails[spot.rail].GetLength();
-    const float margin = ( std::min )( 0.15f, length * 0.25f ); // 端ちょうどに乗らないよう少し内側へ
+    const float margin = ( std::min )( kSwitchMargin, length * kSwitchMarginRatio ); // 端ちょうどに乗らないよう少し内側へ
     TransferTo(rails, spot.rail, std::clamp(spot.dist, margin, length - margin));
     NoteTransfer(branch ? TransferKind::Branch : TransferKind::Switch, fromRail, fromDist, fromPos, 0.0f, 0.0f, rails);
     AddTransferWarp(fromPos, heightBefore, rails); // 横へ移る分は、見た目では滑らかに寄せる
-    switchCooldown_ = 0.25f;
-    endHoldTimer_   = 0.25f;
+    switchCooldown_ = kSwitchCooldown;
+    endHoldTimer_   = kSwitchEndHold;
     dsSign_         = 0.0f; // 新しいレールでは次の入力で進行方向を決め直す
     return true;
 }
@@ -499,8 +517,8 @@ bool Player::UpdateJumpAndLand(const SplineRail& rail, const std::vector<SplineR
     // 接地中に足場が下がった時：
     //   小さな下り（斜面を歩いて降りる・小段差）は足を地面に吸い付けたまま歩く。
     //   大きく下がった（ブロックの端から歩き出た）時だけ落下を開始する
-    if ( jump_.IsGrounded() && groundHeight < jump_.Height() - 0.01f ) {
-        if ( jump_.Height() - groundHeight <= 0.35f ) {
+    if ( jump_.IsGrounded() && groundHeight < jump_.Height() - kStepDownEps ) {
+        if ( jump_.Height() - groundHeight <= kMaxStepDown ) {
             jump_.SetHeight(groundHeight); // 斜面・小段差はスナップして接地を維持
         } else {
             jump_.SetGrounded(false);
@@ -521,7 +539,7 @@ bool Player::UpdateJumpAndLand(const SplineRail& rail, const std::vector<SplineR
 
     if ( groundHeight <= 0.0f && PlayerRailQuery::IsOverHole(rails, FootOnRail(rails)) ) {
         // 穴の上で降りてきた（ブロックにも乗っていない）→ レールを離れて自由落下
-        EnterAir(rail.GetPositionByDistance(currentDistance_), rail.GetTangentByDistance(currentDistance_), jump_.Velocity(), 0.15f);
+        EnterAir(rail.GetPositionByDistance(currentDistance_), rail.GetTangentByDistance(currentDistance_), jump_.Velocity(), kHoleLandCooldown);
         return true;
     }
     // 地面あり＆降りてきた → 着地（ブロックの上面 or レール面）
@@ -549,10 +567,10 @@ void Player::FinalizePosition(const SplineRail& rail, const Vector3& worldBefore
     // 乗り移りでレール上の点が飛んだら、飛んだ量だけ平滑化に回す（動くレールでもワープしない）。
     //   飛んでいない（つながった所をそのまま進んだ）なら何も足さない＝遅れて追いかけない
     ( void ) worldBefore;
-    if ( transitioned && Length(transferWarp_) < 3.0f ) { // 大ワープ(リスポーン等)は補間しない
+    if ( transitioned && Length(transferWarp_) < kMaxSmoothWarp ) { // 大ワープ(リスポーン等)は補間しない
         posSmooth_ = Add(posSmooth_, transferWarp_);
     }
-    const float smoothingFactor = ( std::min )( 14.0f * dt, 1.0f ); // 約0.15秒で 0 へ減衰
+    const float smoothingFactor = ( std::min )( kSmoothRate * dt, 1.0f ); // 約0.15秒で 0 へ減衰
     posSmooth_.x -= posSmooth_.x * smoothingFactor;
     posSmooth_.y -= posSmooth_.y * smoothingFactor;
     posSmooth_.z -= posSmooth_.z * smoothingFactor;
@@ -578,7 +596,7 @@ void Player::EnterAir(const Vector3& startPos, const Vector3& tangent, float upV
     airSpeed_    = moveSpeed_ * moveSpeedScale_; // レールの上で歩いていた速さのまま（前は 0.9 倍に落ちていた）
     airVelocity_ = { tangent.x * dsSign_ * airSpeed_, upVelocity, tangent.z * dsSign_ * airSpeed_ };
     airDir_      = HorizDir(tangent.x * dsSign_, tangent.z * dsSign_);
-    if ( Length(airDir_) < 1e-4f ) {
+    if ( Length(airDir_) < kMinDirLength ) {
         // 合流直後などで進行符号が0のまま落ちると airDir_ がゼロになり、
         // 空中の前後操作が全て効かなくなる（操作不能で落ちる）。向こうとしている方向で代用する
         airDir_ = { std::sin(facing_.TargetYaw()), 0.0f, std::cos(facing_.TargetYaw()) };
@@ -616,7 +634,7 @@ void Player::DetachToAir(const SplineRail& rail, float edgeDistance, float dt){
     const Vector3 startPos { edgePos.x + out.x * overshoot,
                              edgePos.y + jump_.Height() + upVelocity * dt,
                              edgePos.z + out.z * overshoot };
-    EnterAir(startPos, tangent, upVelocity, 0.25f);
+    EnterAir(startPos, tangent, upVelocity, kEdgeLandCooldown);
     currentDistance_ = edgeDistance;
 }
 
@@ -628,7 +646,7 @@ void Player::UpdateAir(const std::vector<SplineRail>& rails, float dt){
     //   レールの上のジャンプと同じ手ごたえにする：押している向きへレールと同じ速さ・離すと止まる・逆を押すとすぐ戻る
     //   （前は 0.9 倍の速さで、離しても進み続け、逆を押しても止まるまで 0.4 秒かかっていた）。
     //   弾かれている間・構えている間は操作できない（勢いのまま）
-    if ( Length(airDir_) > 1e-4f ) {
+    if ( Length(airDir_) > kMinDirLength ) {
         float forwardSpeed = airVelocity_.x * airDir_.x + airVelocity_.z * airDir_.z;
         if ( !knock_.IsKnocked() && !movementLocked_ ) {
             const float forwardInput = input_.ReadAirForward(airDir_); // 進行方向成分(+前/-後)
@@ -737,7 +755,7 @@ void Player::LandFromAir(const std::vector<SplineRail>& rails, int rail, float d
     const Vector3 landPos = { railPos.x, railPos.y + footHeight, railPos.z };
     // 水平のズレは平滑化に回して見た目を滑らかに
     Vector3 jump = { position_.x - landPos.x, 0.0f, position_.z - landPos.z };
-    if ( Length(jump) < 3.0f ) posSmooth_ = jump;
+    if ( Length(jump) < kMaxSmoothWarp ) posSmooth_ = jump;
     inAir_ = false;
     const Vector3 airPos = position_;
     currentRailIndex_ = rail;
@@ -751,8 +769,8 @@ void Player::LandFromAir(const std::vector<SplineRail>& rails, int rail, float d
     onLanded_.Emit(); // 空中からレールへ着いた
     airVelocity_    = { 0.0f, 0.0f, 0.0f };
     dsSign_         = 0.0f; // 次の入力で進行方向を決め直す
-    switchCooldown_ = 0.1f;
-    endHoldTimer_   = 0.1f;
+    switchCooldown_ = kLandCooldown;
+    endHoldTimer_   = kLandEndHold;
 }
 
 void Player::RespawnAfterFall(){

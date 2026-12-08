@@ -22,6 +22,8 @@ namespace KazumimiEngine {
 // 前方宣言
 class ModelCommon;
 
+constexpr int kMaxBoneInfluence = 4; // 1頂点に影響するボーンの最大数
+
 // =====================================================================
 //  Model：3D モデル 1 個のデータ。
 //   ファイル（obj / gltf）から、頂点・マテリアル・テクスチャ・骨（スキン）・アニメーションを読み、GPU の頂点バッファを持つ。
@@ -34,8 +36,8 @@ public: // サブクラス定義
 
 	// 1頂点に影響するボーン情報（最大4つ）
 	struct VertexInfluence {
-		float    weights[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-		int32_t  jointIndices[4] = { 0, 0, 0, 0 };
+		float    weights[kMaxBoneInfluence] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		int32_t  jointIndices[kMaxBoneInfluence] = { 0, 0, 0, 0 };
 	};
 
 	// 頂点データ構造体
@@ -131,12 +133,12 @@ public: // メンバ関数
 	// <summary>
 	/// リングモデルの初期化
 	/// </summary>
-	void InitializeRing(ModelCommon* modelCommon, int subdivision = 32, float outerRadius = 1.0f, float innerRadius = 0.2f);
+	void InitializeRing(ModelCommon* modelCommon, int subdivision = kDefaultRoundSubdivision, float outerRadius = 1.0f, float innerRadius = kDefaultRingInnerRadius);
 
 	/// <summary>
 	/// 円柱（チューブ型）モデルの初期化
 	/// </summary>
-	void InitializeCylinder(ModelCommon* modelCommon, int subdivision = 32, float radius = 1.0f, float height = 2.0f);
+	void InitializeCylinder(ModelCommon* modelCommon, int subdivision = kDefaultRoundSubdivision, float radius = 1.0f, float height = 2.0f);
 
 	/// <summary>
 	/// 描画
@@ -202,6 +204,9 @@ private: // 内部関数
 
 	
 private: // メンバ変数
+
+	static constexpr int kDefaultRoundSubdivision = 32;     // 輪・円柱の円周の分割数の既定値
+	static constexpr float kDefaultRingInnerRadius = 0.2f;  // 輪の内側の半径の既定値
 
 	ModelCommon* modelCommon_ = nullptr;
 

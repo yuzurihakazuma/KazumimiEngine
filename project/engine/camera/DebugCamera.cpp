@@ -20,6 +20,20 @@ namespace KazumimiEngine {
 using namespace VectorMath;
 using namespace MatrixMath;
 
+namespace {
+	constexpr float kMaxMouseDelta   = 1e4f;    // これより大きいマウスの動きは壊れた値とみなす(画素)
+	constexpr float kWheelDelta      = 120.0f;  // ホイール 1 ノッチの量（WHEEL_DELTA）
+	constexpr float kMaxMouseMove    = 120.0f;  // 1 フレームのマウスの動きの上限(画素)
+	constexpr float kMaxWheelNotches = 3.0f;    // 1 フレームのホイールの量の上限(ノッチ)
+	constexpr float kMinFrameRate    = 20.0f;   // 1 フレームの長さの上限を決める fps
+	constexpr float kRotationSpeed   = 0.003f;  // 回転の感度(rad/画素)
+	constexpr float kPitchLimit      = 1.5f;    // 上下の向きの上限(rad。約85度)
+	constexpr float kMoveSpeed       = 12.0f;   // 移動の速さ(m/秒)
+	constexpr float kFastMoveScale   = 3.0f;    // Shift で速くする倍率
+	constexpr float kZoomPerNotch    = 1.2f;    // ホイール 1 ノッチで進む距離(m)
+	constexpr float kPanSpeed        = 0.01f;   // パンの速さ(m/画素)
+}
+
 void DebugCamera::Initialize() {
 	// DirectInputのおかげで初期化時に記憶するものがなくなりました！
 }
@@ -65,7 +79,7 @@ void DebugCamera::Update(Camera* camera) {
 #ifdef USE_IMGUI
     {
         const ImGuiIO& io = ImGui::GetIO();
-        if ( std::isfinite(io.MouseDelta.x) && std::isfinite(io.MouseDelta.y) && std::abs(io.MouseDelta.x) < 1e4f && std::abs(io.MouseDelta.y) < 1e4f ) {
+        if ( std::isfinite(io.MouseDelta.x) && std::isfinite(io.MouseDelta.y) && std::abs(io.MouseDelta.x) < kMaxMouseDelta && std::abs(io.MouseDelta.y) < kMaxMouseDelta ) {
             mouseDx = io.MouseDelta.x;
             mouseDy = io.MouseDelta.y;
         }
@@ -74,23 +88,23 @@ void DebugCamera::Update(Camera* camera) {
 #else
     mouseDx = input->GetMouseMoveX();
     mouseDy = input->GetMouseMoveY();
-    wheelNotches = input->GetMouseWheel() / 120.0f;
+    wheelNotches = input->GetMouseWheel() / kWheelDelta;
 #endif
     if ( dragStarted ) { mouseDx = mouseDy = 0.0f; }
-    mouseDx = std::clamp(mouseDx, -120.0f, 120.0f);
-    mouseDy = std::clamp(mouseDy, -120.0f, 120.0f);
-    wheelNotches = std::clamp(wheelNotches, -3.0f, 3.0f);
+    mouseDx = std::clamp(mouseDx, -kMaxMouseMove, kMaxMouseMove);
+    mouseDy = std::clamp(mouseDy, -kMaxMouseMove, kMaxMouseMove);
+    wheelNotches = std::clamp(wheelNotches, -kMaxWheelNotches, kMaxWheelNotches);
     // 1フレームの長さ（止めた時間に関係なく、実時間。引っかかったフレームで一気に進まないよう上限付き）
-    const float frameSeconds = std::clamp(Time::GetInstance()->GetUnscaledDeltaTime(), 0.0f, 1.0f / 20.0f);
+    const float frameSeconds = std::clamp(Time::GetInstance()->GetUnscaledDeltaTime(), 0.0f, 1.0f / kMinFrameRate);
 
     // 右ドラッグ中：視点回転（先に回転を確定させてから移動方向を計算する）
     if (rotating) {
         float dx = mouseDx;
         float dy = mouseDy;
-        const float rotationSpeed = 0.003f; // 回転の感度
+        const float rotationSpeed = kRotationSpeed; // 回転の感度
         rotation.y += dx * rotationSpeed;
         rotation.x += dy * rotationSpeed;
-        const float limit = 1.5f; // 約85度で頭打ち
+        const float limit = kPitchLimit; // 約85度で頭打ち
         rotation.x = std::clamp(rotation.x, -limit, limit);
     }
 
@@ -100,8 +114,8 @@ void DebugCamera::Update(Camera* camera) {
     Vector3 right   = Transforms({ 1.0f, 0.0f, 0.0f }, rotateMatrix);
     Vector3 up      = Transforms({ 0.0f, 1.0f, 0.0f }, rotateMatrix);
 
-    float moveSpeed = 12.0f * frameSeconds; // 毎秒 12m（以前の 60fps で 0.2m/フレームと同じ）
-    if (input->PushKey(DIK_LSHIFT)) { moveSpeed *= 3.0f; } // Shiftで高速
+    float moveSpeed = kMoveSpeed * frameSeconds; // 毎秒 12m（以前の 60fps で 0.2m/フレームと同じ）
+    if (input->PushKey(DIK_LSHIFT)) { moveSpeed *= kFastMoveScale; } // Shiftで高速
 
     // WASD / Q,E で移動（右ドラッグ中のみ。視点を回しながら飛び回る用）
     if (rotating) {
@@ -117,7 +131,7 @@ void DebugCamera::Update(Camera* camera) {
     //   ImGuiパネル（レールエディタ等）の上でスクロールしてもカメラは動かさない。
     //   1フレームの適用量は3ノッチ分まで（差分スパイクで一気に吹っ飛ばない保険）
     if (wheelNotches != 0.0f && gameViewHovered_) {
-        const float zoomPerNotch = 1.2f; // 1ノッチで進む距離(m)
+        const float zoomPerNotch = kZoomPerNotch; // 1ノッチで進む距離(m)
         translation = Add(translation, Multiply(wheelNotches * zoomPerNotch, forward));
     }
 
@@ -125,7 +139,7 @@ void DebugCamera::Update(Camera* camera) {
     if (panning) {
         float dx = mouseDx;
         float dy = mouseDy;
-        const float panSpeed = 0.01f;
+        const float panSpeed = kPanSpeed;
         translation = Add(translation, Multiply(-dx * panSpeed, right)); // マウス右→視界左へ流れる
         translation = Add(translation, Multiply( dy * panSpeed, up));    // マウス下→視界上へ流れる
     }

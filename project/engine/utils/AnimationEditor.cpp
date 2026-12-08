@@ -12,6 +12,16 @@ void AnimationEditor::Initialize() {
     // AddTarget() で対象オブジェクトを外から登録してもらう
 }
 
+// 番号のキーフレームを選び、時間と対象の姿をそこへ合わせる（前へ・次へのボタンで共通）
+void AnimationEditor::JumpToKeyframe(const CustomAnimationTrack& track, IAnimatable* target, int index) {
+    selectedKeyframeIndex_ = index;
+    animCurrentTime_ = track.Keyframes()[index].time;
+    currentFrame_ = (int)(animCurrentTime_ * fps_);
+    target->SetTranslation(track.Keyframes()[index].position);
+    target->SetRotation(track.Keyframes()[index].rotation);
+    target->SetScale(track.Keyframes()[index].scale);
+}
+
 void AnimationEditor::AddTarget(IAnimatable* target) {
     targets_.push_back(target);
     // 登録と同時にトラックを初期化
@@ -114,15 +124,7 @@ void AnimationEditor::DrawDebugUI() {
 					best = time; bestIndex = i;
                 }
             }
-            if (bestIndex>=0) {
-				selectedKeyframeIndex_ = bestIndex;
-				animCurrentTime_ = track.Keyframes()[bestIndex].time;
-				currentFrame_ = (int)(animCurrentTime_ * fps_);
-				target->SetTranslation(track.Keyframes()[bestIndex].position);
-				target->SetRotation(track.Keyframes()[bestIndex].rotation);
-				target->SetScale(track.Keyframes()[bestIndex].scale);
-                
-            }
+            if (bestIndex >= 0) { JumpToKeyframe(track, target, bestIndex); }
         }
 		ImGui::SameLine();
         if (ImGui::Button("▶|")) {
@@ -134,14 +136,7 @@ void AnimationEditor::DrawDebugUI() {
                     best = time; bestIndex = i;
                 }
             }
-            if (bestIndex >= 0) {
-                selectedKeyframeIndex_ = bestIndex;
-                animCurrentTime_ = track.Keyframes()[bestIndex].time;
-                currentFrame_ = (int)(animCurrentTime_ * fps_);
-                target->SetTranslation(track.Keyframes()[bestIndex].position);
-                target->SetRotation(track.Keyframes()[bestIndex].rotation);
-                target->SetScale(track.Keyframes()[bestIndex].scale);
-            }
+            if (bestIndex >= 0) { JumpToKeyframe(track, target, bestIndex); }
         }
 
         if (selectedKeyframeIndex_>=0 && selectedKeyframeIndex_<(int)track.Keyframes().size()){

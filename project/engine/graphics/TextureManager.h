@@ -146,6 +146,10 @@ private:
     TextureManager() = default;
     ~TextureManager() = default;
 
+    // 読んだ画像から GPU テクスチャを作って転送し、SRV を作る（isCube＝キューブマップとして作る。reuseSrvIndex＝使い回す SRV の番号、UINT32_MAX なら新しく確保）
+    TextureData CreateTextureDataFromImage(const DirectX::ScratchImage& image, ID3D12GraphicsCommandList* commandList,
+        bool isCube, uint32_t reuseSrvIndex);
+
     // -------------------- 内部リソース --------------------
 
     Microsoft::WRL::ComPtr<ID3D12Device> device_ = nullptr;   // DX12 デバイス

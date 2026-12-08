@@ -23,6 +23,13 @@ namespace {
     //   高さはブロックの当たり（Player の体の帯・頭の高さ1.0m）と同じ値に揃える
     const float kPlayerBodyHeight = 1.0f;
     const float kPlayerBodyRadius = 0.35f;
+
+    const Vector3 kPoolParkPosition { 0.0f, -10000.0f, 0.0f }; // プールに置くエフェクトの仮の位置(見えない所)
+    constexpr float kDescendEps = 1e-4f;      // 落ちてきているとみなす足の高さの誤差(m)
+    constexpr float kAboveHeadMargin = 0.05f; // 頭より上にいたとみなす余白(m)
+    constexpr float kNearTopBand = 0.15f;     // 頭のすぐ近くとみなす帯の幅(m)
+    constexpr size_t kMaxPooledStomps = 8;    // プールに残す踏みつけエフェクトの最大数
+    constexpr int kWireVerticalEvery = 4;     // 縦の線を何分割ごとに引くか
 }
 
 CombatSystem::CombatSystem() = default;
@@ -39,7 +46,7 @@ void CombatSystem::Initialize(uint32_t circleTexSrv, uint32_t envTexSrv){
 void CombatSystem::Prewarm(Camera* camera, int count){
     while ( ( int ) stompPool_.size() < count ) {
         auto stompEffect = std::make_unique<StompEffect>();
-        stompEffect->Initialize({ 0.0f, -10000.0f, 0.0f }, camera, circleTex_, envTex_, StompEffectType::Stomp);
+        stompEffect->Initialize(kPoolParkPosition, camera, circleTex_, envTex_, StompEffectType::Stomp);
         stompPool_.push_back(std::move(stompEffect));
     }
 }
@@ -71,7 +78,7 @@ void CombatSystem::Update(Player& player, EnemyManager& enemies, EggSystem& eggs
     const bool timeFrozen = ( Time::GetInstance()->GetDeltaTime() <= 0.0f );
     // 前のフレームの足元（無い時＝最初のフレーム・モード切替の直後は今の位置で代用）
     const Vector3 prevFoot = hasPrevPlayerFoot_ ? prevPlayerFoot_ : playerFoot;
-    const bool descending = ( playerFoot.y <= prevFoot.y + 1e-4f ); // 落ちてきているか
+    const bool descending = ( playerFoot.y <= prevFoot.y + kDescendEps ); // 落ちてきているか
     if ( !timeFrozen ) {
         prevPlayerFoot_    = playerFoot;
         hasPrevPlayerFoot_ = true;
@@ -94,7 +101,7 @@ void CombatSystem::Update(Player& player, EnemyManager& enemies, EggSystem& eggs
         // 前のフレームの状態：頭より上にいたか／すでに体の中（横も重なり、頭より下）にいたか
         float prevDx = prevFoot.x - enemyFoot.x, prevDz = prevFoot.z - enemyFoot.z;
         const bool wasOverlapXZ = ( prevDx * prevDx + prevDz * prevDz <= reach * reach );
-        const bool wasAboveHead = ( prevFoot.y >= enemyTop - 0.05f );
+        const bool wasAboveHead = ( prevFoot.y >= enemyTop - kAboveHeadMargin );
         // 前のフレームにもう体に重なっていたか（横も重なっていて、頭より下）。
         //   頭の近くの帯の中にいた時も含める（帯を2フレームかけて上っていく時に、2フレーム目で踏みつけにならないように）
         const bool wasInside    = wasOverlapXZ && ( prevFoot.y < enemyTop );
@@ -106,7 +113,7 @@ void CombatSystem::Update(Player& player, EnemyManager& enemies, EggSystem& eggs
         //   ③ 上昇中でも頭のすぐ近くへ横から来た。ただし体の中から突き上げた時は踏みつけにしない
         float enemyMiddle = ( enemyBottom + enemyTop ) * 0.5f;
         bool onUpperHalf = ( playerFoot.y >= enemyMiddle );
-        bool nearTop     = ( playerFoot.y >= enemyTop - 0.15f );
+        bool nearTop     = ( playerFoot.y >= enemyTop - kNearTopBand );
         const bool sweptFromAbove = descending && wasAboveHead;
         const bool stomp = !player.IsGrounded()
             && ( sweptFromAbove || ( onUpperHalf && ( descending || ( nearTop && !wasInside ) ) ) );
@@ -147,7 +154,7 @@ void CombatSystem::UpdateEffects(float dt){
     // 消滅したエフェクトは破棄せずプールへ戻す（次の発生で使い回す）
     for ( auto it = stompEffects_.begin(); it != stompEffects_.end(); ) {
         if ( ( *it )->IsDead() ) {
-            if ( stompPool_.size() < 8 ) { stompPool_.push_back(std::move(*it)); }
+            if ( stompPool_.size() < kMaxPooledStomps ) { stompPool_.push_back(std::move(*it)); }
             it = stompEffects_.erase(it);
         } else {
             ++it;
@@ -175,7 +182,7 @@ void CombatSystem::DrawPlayerHitShape(const Player& player, const Vector4& color
             debugDraw->Line(prevLow, low, color);
             debugDraw->Line(prevHigh, high, color);
         }
-        if ( i % 4 == 0 ) { debugDraw->Line(low, high, color); }
+        if ( i % kWireVerticalEvery == 0 ) { debugDraw->Line(low, high, color); }
         prevLow = low; prevHigh = high;
     }
 }
@@ -185,7 +192,7 @@ void CombatSystem::ClearEffects(){
     hasPrevPlayerFoot_ = false;
     // 表示中のものもプールへ戻してから空にする（破棄→再生成のコストを避ける）
     for ( auto& effect : stompEffects_ ) {
-        if ( stompPool_.size() < 8 ) { stompPool_.push_back(std::move(effect)); }
+        if ( stompPool_.size() < kMaxPooledStomps ) { stompPool_.push_back(std::move(effect)); }
     }
     stompEffects_.clear();
 }

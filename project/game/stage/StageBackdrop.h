@@ -132,8 +132,9 @@ public:
     bool GroundHeightAt(float x, float z, float& outY) const;
     // 世界での大きさ（向きを含めた箱を、軸にそろえた箱で囲む）
     bool WorldBounds(int index, KazumimiEngine::Vector3& outMin, KazumimiEngine::Vector3& outMax) const;
+    static constexpr int kCornerCount = 8; // 箱のすみの数
     // 物の世界での形（向き付きの箱の8すみ）
-    bool WorldCorners(int index, KazumimiEngine::Vector3 outCorners[8]) const;
+    bool WorldCorners(int index, KazumimiEngine::Vector3 outCorners[kCornerCount]) const;
     // モデルの元の大きさ（拡縮1・向きなしの箱。紙の切り絵は少し厚くしてある）
     bool ModelBounds(const std::string& model, KazumimiEngine::Vector3& outMin, KazumimiEngine::Vector3& outMax) const { return LocalBounds(model, outMin, outMax); }
 

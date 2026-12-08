@@ -21,7 +21,7 @@ class Obj3dCommon : public Singleton<Obj3dCommon> {
 public:
 	
 	
-	static const uint32_t MAX_DIRECTIONAL_LIGHTS = 4;
+	static constexpr uint32_t kMaxDirectionalLights = 4;
 	
 	// ライト構造体
 	struct DirectionalLight{
@@ -32,7 +32,7 @@ public:
 
 	// 平行光源の定数バッファ（ライトの配列と有効な数）。GPU へ送る形
 	struct DirectionalLightData{
-		DirectionalLight lights[MAX_DIRECTIONAL_LIGHTS];
+		DirectionalLight lights[kMaxDirectionalLights];
 		int32_t activeCount; // 現在有効なライトの数
 		float padding[3];    // 16バイトアライメント用の空き箱（超重要）
 	};

@@ -6,20 +6,62 @@
 #include "engine/camera/Camera.h"
 #include "engine/postEffect/PostEffect.h"
 #include "engine/math/Matrix4x4.h"
+#include "engine/utils/GlobalVariables.h"
 
 #include <algorithm>
 #include <cmath>
 
 using namespace KazumimiEngine;
 
+namespace {
+    // 調整値の既定（保存ファイルが無い時の値。ImGui の「調整項目」→ HitFeel で直して保存できる）
+    constexpr float kShakeSeconds = 0.22f;     // カメラが揺れる時間(秒)
+    constexpr float kImpactFxSeconds = 0.4f;   // ヒット点のポストエフェクトを出す時間(秒)
+    constexpr float kShakeFreqX = 95.0f;       // 横の揺れの速さ(ラジアン/秒)
+    constexpr float kShakeFreqY = 120.0f;      // 縦の揺れの速さ(ラジアン/秒)
+    constexpr float kDistRadiusStart = 0.06f;  // 衝撃波の始めの半径(画面UV)
+    constexpr float kDistRadiusEnd = 0.55f;    // 衝撃波の終わりの半径(画面UV)
+    constexpr float kGlowRadiusMax = 0.45f;    // 閃光の最大の半径(画面UV)
+    constexpr float kMinDuration = 0.01f;      // 長さを 0 にされても割り算できるようにする下限(秒)
+    const char* const kTuningGroup = "HitFeel"; // GlobalVariables のグループ名（保存ファイル名にもなる）
+    constexpr float kDefaultAspectWidth = 16.0f; // 画面の大きさが分からない時の縦横比(横)
+    constexpr float kDefaultAspectHeight = 9.0f; // 画面の大きさが分からない時の縦横比(縦)
+}
+
+HitFeel::HitFeel(){
+    GlobalVariables* tuning = GlobalVariables::GetInstance();
+    tuning->AddItem(kTuningGroup, "shakeSeconds", kShakeSeconds);
+    tuning->AddItem(kTuningGroup, "impactFxSeconds", kImpactFxSeconds);
+    tuning->AddItem(kTuningGroup, "shakeFreqX", kShakeFreqX);
+    tuning->AddItem(kTuningGroup, "shakeFreqY", kShakeFreqY);
+    tuning->AddItem(kTuningGroup, "distRadiusStart", kDistRadiusStart);
+    tuning->AddItem(kTuningGroup, "distRadiusEnd", kDistRadiusEnd);
+    tuning->AddItem(kTuningGroup, "glowRadiusMax", kGlowRadiusMax);
+}
+
+HitFeel::Tuning HitFeel::ReadTuning(){
+    const GlobalVariables* tuning = GlobalVariables::GetInstance();
+    Tuning out {};
+    out.shakeSeconds    = ( std::max )( tuning->GetFloat(kTuningGroup, "shakeSeconds"), kMinDuration );
+    out.impactFxSeconds = ( std::max )( tuning->GetFloat(kTuningGroup, "impactFxSeconds"), kMinDuration );
+    out.shakeFreqX      = tuning->GetFloat(kTuningGroup, "shakeFreqX");
+    out.shakeFreqY      = tuning->GetFloat(kTuningGroup, "shakeFreqY");
+    out.distRadiusStart = tuning->GetFloat(kTuningGroup, "distRadiusStart");
+    out.distRadiusEnd   = tuning->GetFloat(kTuningGroup, "distRadiusEnd");
+    out.glowRadiusMax   = tuning->GetFloat(kTuningGroup, "glowRadiusMax");
+    return out;
+}
+
 void HitFeel::Trigger(float stopSeconds, float shakeMag){
-    hitStopTimer_  = stopSeconds;
-    camShakeTimer_ = 0.22f;
-    camShakeMag_   = shakeMag;
+    hitStopTimer_     = stopSeconds;
+    camShakeDuration_ = ReadTuning().shakeSeconds;
+    camShakeTimer_    = camShakeDuration_;
+    camShakeMag_      = shakeMag;
 }
 
 void HitFeel::TriggerImpactFx(const Vector3& worldPos){
-    fxTimer_    = 0.4f;
+    fxDuration_ = ReadTuning().impactFxSeconds;
+    fxTimer_    = fxDuration_;
     fxWorldPos_ = worldPos;
 }
 
@@ -37,11 +79,12 @@ void HitFeel::ApplyCameraShake(Camera* camera){
     if ( !camera ) return;
     Vector3 shake { 0.0f, 0.0f, 0.0f };
     if ( camShakeTimer_ > 0.0f ) {
+        const Tuning tuning = ReadTuning();
         camShakeTimer_ -= Time::kFixedDeltaTime;
         if ( camShakeTimer_ < 0.0f ) camShakeTimer_ = 0.0f;
-        float m = camShakeMag_ * ( camShakeTimer_ / 0.22f ); // だんだん弱まる
-        shake.x = std::sin(camShakeTimer_ * 95.0f) * m;
-        shake.y = std::cos(camShakeTimer_ * 120.0f) * m;
+        float m = camShakeMag_ * ( camShakeTimer_ / camShakeDuration_ ); // だんだん弱まる
+        shake.x = std::sin(camShakeTimer_ * tuning.shakeFreqX) * m;
+        shake.y = std::cos(camShakeTimer_ * tuning.shakeFreqY) * m;
     }
     Vector3 pos = camera->GetWorldPosition();
     camera->SetTranslation({ pos.x - camPrevShake_.x + shake.x,
@@ -64,9 +107,8 @@ void HitFeel::UpdateImpactPostEffect(Camera* camera){
 
     if ( fxTimer_ <= 0.0f || !camera ) { disableFx(); return; }
 
-    const float kDuration = 0.4f;
     fxTimer_ -= Time::kFixedDeltaTime; // リアル時間で進める（ヒットストップ中も波は走る）
-    float progress = 1.0f - ( fxTimer_ / kDuration );
+    float progress = 1.0f - ( fxTimer_ / fxDuration_ );
     progress = std::clamp(progress, 0.0f, 1.0f);
 
     // ワールド位置 → スクリーンUV（行ベクトル規約 v*VP）
@@ -78,11 +120,12 @@ void HitFeel::UpdateImpactPostEffect(Camera* camera){
     // 半径アニメ：歪みは外へ広がる衝撃波、グローはパッと出て消えるパルス
     float t = 1.0f - progress;
     float easeOut = 1.0f - t * t;
-    float distRadius = 0.06f + ( 0.55f - 0.06f ) * easeOut;
-    float glowRadius = 0.45f * std::sin(progress * Math::kPi);
+    const Tuning tuning = ReadTuning();
+    float distRadius = tuning.distRadiusStart + ( tuning.distRadiusEnd - tuning.distRadiusStart ) * easeOut;
+    float glowRadius = tuning.glowRadiusMax * std::sin(progress * Math::kPi);
 
     // アスペクト比（正円補正）
-    float aspect = 16.0f / 9.0f;
+    float aspect = kDefaultAspectWidth / kDefaultAspectHeight;
     if ( WindowProc* wp = WindowProc::GetInstance() ) {
         int h = wp->GetClientHeight();
         if ( h > 0 ) aspect = static_cast< float >( wp->GetClientWidth() ) / static_cast< float >( h );

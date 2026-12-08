@@ -15,7 +15,8 @@ namespace RoadProfile {
 // --- 断面プロファイル（設計書 §4 の12頂点。lat=right方向, h=up方向）---
 //   同じ位置でも法線/UVが違う点は別頂点（ハードエッジ）。
 struct ProfileV { float lat, h, v, nr, nu; };
-inline constexpr ProfileV kProfile[12] = {
+inline constexpr int kProfileCount = 12; // 断面の頂点の数
+inline constexpr ProfileV kProfile[kProfileCount] = {
     { -1.00f, 0.00f, 0.5352f, -1.00f, 0.00f }, // 0 左壁 下
     { -1.00f, 0.15f, 0.6992f, -1.00f, 0.00f }, // 1 左壁 上
     { -1.00f, 0.15f, 0.7070f, -0.64f, 0.77f }, // 2 左ベベル 下
@@ -34,7 +35,8 @@ inline constexpr float kSlopeV[2]  = { 0.0234f, 0.2031f }; // 坂帯の上面UV(
 inline constexpr float kDangerV[2] = { 0.2070f, 0.2734f }; // 危険帯（穴の手前後）の上面UV(v)。アトラスv5
 
 // 切り口フタ用：断面の外周をなす6頂点（プロファイル番号。凸六角形）
-inline constexpr int kOutline[6] = { 0, 1, 3, 5, 7, 9 };
+inline constexpr int kOutlineCount = 6; // 断面の外形の点の数
+inline constexpr int kOutline[kOutlineCount] = { 0, 1, 3, 5, 7, 9 };
 
 // --- 断面の寸法（ジャンクションパッチ用。上の表から取り出して掃引側と必ず一致させる）---
 inline constexpr float kHalfWidth  = kProfile[9].lat; // 道の半幅 W
@@ -58,11 +60,12 @@ inline constexpr float kTopOffset  = -0.25f;           // 断面高さへの加�
 inline constexpr float kUvPerMeter = 1.0f / 2.0f;      // u = 距離 / 2m（ピースとテクスチャ周期を共有）
 inline constexpr float kDarkV      = 0.465f;           // アトラスの黒帯の中央（穴の奈落フタ用）
 inline constexpr float kPi         = KazumimiEngine::Math::kPi;
+inline constexpr float kMinHorizontalLength = 0.35f;   // これより水平成分が短いと水平方向が定まらない
 
 // 水平（XZ）へ射影して正規化。ほぼ真上/真下なら false
 inline bool ToHorizontal(const KazumimiEngine::Vector3& v, KazumimiEngine::Vector3& out){
     float l = std::sqrt(v.x * v.x + v.z * v.z);
-    if ( l < 0.35f ) return false; // 急勾配すぎてジャンクションの水平方向が定まらない
+    if ( l < kMinHorizontalLength ) return false; // 急勾配すぎてジャンクションの水平方向が定まらない
     out = { v.x / l, 0.0f, v.z / l };
     return true;
 }

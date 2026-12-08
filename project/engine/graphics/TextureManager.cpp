@@ -15,6 +15,10 @@ namespace KazumimiEngine {
 using Microsoft::WRL::ComPtr;
 using namespace logs;
 
+namespace {
+constexpr UINT16 kCubeFaceCount = 6; // キューブマップの面の数
+}
+
 
 // 初期化
 void TextureManager::Initialize(ComPtr<ID3D12Device> device, DirectXCommon* dxCommon,SrvManager* srvManager){
@@ -113,15 +117,26 @@ TextureData TextureManager::LoadTextureAndCreateSRV(const std::string& filePath,
 		return it->second;
 	}
 
-	TextureData texData {};
-
 	// 1. 画像読み込み
 	DirectX::ScratchImage image = LoadTexture(filePath);
+
+	// 2〜5. GPUリソース生成・転送・SRV作成（キューブマップかどうかで振り分ける）
+	TextureData texData = CreateTextureDataFromImage(image, commandList, image.GetMetadata().IsCubemap(), UINT32_MAX);
+
+	// 6. キャッシュに保存
+	textureDatas_[filePath] = texData;
+
+	return texData;
+}
+
+// 読んだ画像から GPU テクスチャを作って転送し、SRV を作る
+TextureData TextureManager::CreateTextureDataFromImage(const DirectX::ScratchImage& image, ID3D12GraphicsCommandList* commandList,
+	bool isCube, uint32_t reuseSrvIndex){
+	TextureData texData {};
 	const DirectX::TexMetadata& metadata = image.GetMetadata();
 
-
 	// 2. GPUリソース生成
-	if ( metadata.IsCubemap() ) {
+	if ( isCube ) {
 		texData.resource = CreateCubemapResource(metadata);
 	} else {
 		texData.resource = CreateTextureResource(metadata);
@@ -129,15 +144,15 @@ TextureData TextureManager::LoadTextureAndCreateSRV(const std::string& filePath,
 	// 3. GPUへデータ転送
 	UploadTextureData(texData.resource, image, commandList);
 
-	// 4. SRV用インデックスを確保
-	texData.srvIndex = srvManager_->Allocate();
+	// 4. SRV用インデックス（再利用 or 新規確保）
+	texData.srvIndex = ( reuseSrvIndex != UINT32_MAX ) ? reuseSrvIndex : srvManager_->Allocate();
 
-	// 4. テクスチャサイズを保存
+	// テクスチャサイズを保存
 	texData.width = static_cast< float >( metadata.width );
 	texData.height = static_cast< float >( metadata.height );
 
-	// --- SRV作成も振り分ける ---
-	if ( metadata.IsCubemap() ) {
+	// 5. SRV作成も振り分ける（同じスロットなら上書き作成）
+	if ( isCube ) {
 		srvManager_->CreateSRVforTextureCube(
 			texData.srvIndex, texData.resource.Get(), metadata.format, static_cast< UINT >( metadata.mipLevels )
 		);
@@ -146,10 +161,6 @@ TextureData TextureManager::LoadTextureAndCreateSRV(const std::string& filePath,
 			texData.srvIndex, texData.resource.Get(), metadata.format, static_cast< UINT >( metadata.mipLevels )
 		);
 	}
-
-	// 6. キャッシュに保存
-	textureDatas_[filePath] = texData;
-
 	return texData;
 }
 
@@ -164,28 +175,11 @@ TextureData TextureManager::ReloadTextureAndCreateSRV(const std::string& filePat
 		textureDatas_.erase(it);
 	}
 
-	TextureData texData {};
-
 	// 1. 画像読み込み
 	DirectX::ScratchImage image = LoadTexture(filePath);
-	const DirectX::TexMetadata& metadata = image.GetMetadata();
 
-	// 2. GPUリソース生成
-	texData.resource = CreateTextureResource(metadata);
-
-	// 3. GPUへデータ転送
-	UploadTextureData(texData.resource, image, commandList);
-
-	// 4. SRVインデックス（再利用 or 新規確保）
-	texData.srvIndex = ( reuseSrvIndex != UINT32_MAX ) ? reuseSrvIndex : srvManager_->Allocate();
-
-	texData.width = static_cast< float >( metadata.width );
-	texData.height = static_cast< float >( metadata.height );
-
-	// 5. SRVを同じスロットに上書き作成
-	srvManager_->CreateSRVforTexture2D(
-		texData.srvIndex, texData.resource.Get(), metadata.format, static_cast< UINT >( metadata.mipLevels )
-	);
+	// 2〜5. GPUリソース生成・転送・SRVを同じスロットに上書き作成
+	TextureData texData = CreateTextureDataFromImage(image, commandList, false, reuseSrvIndex);
 
 	// 6. キャッシュ更新
 	textureDatas_[filePath] = texData;
@@ -200,30 +194,11 @@ TextureData TextureManager::LoadTextureAndCreateSRVCube(const std::string& fileP
 		return it->second;
 	}
 
-	TextureData texData {};
-
 	// 1. 画像読み込み (DDS対応済みの LoadTexture が呼ばれる)
 	DirectX::ScratchImage image = LoadTexture(filePath);
-	const DirectX::TexMetadata& metadata = image.GetMetadata();
 
-	// 2. GPUテクスチャ作成 (★キューブマップ専用リソース作成を呼ぶ)
-	texData.resource = CreateCubemapResource(metadata);
-
-	// 3. GPUへデータ転送
-	UploadTextureData(texData.resource, image, commandList);
-
-	// 4. SRV用インデックスを確保
-	texData.srvIndex = srvManager_->Allocate();
-	texData.width = static_cast< float >( metadata.width );
-	texData.height = static_cast< float >( metadata.height );
-
-	// 5. SRV作成 (★さきほど作ったキューブマップ専用SRV作成を呼ぶ)
-	srvManager_->CreateSRVforTextureCube(
-		texData.srvIndex,
-		texData.resource.Get(),
-		metadata.format,
-		static_cast< UINT >( metadata.mipLevels )
-	);
+	// 2〜5. キューブマップ専用のリソースと SRV を作る
+	TextureData texData = CreateTextureDataFromImage(image, commandList, true, UINT32_MAX);
 
 	// 6. キャッシュに保存
 	textureDatas_[filePath] = texData;
@@ -311,7 +286,7 @@ Microsoft::WRL::ComPtr<ID3D12Resource> TextureManager::CreateCubemapResource(con
 
 	//  ここが「6枚」の肝！
 	// キューブマップの場合、metadata.arraySize は必ず 6 になっています。
-	resourceDesc.DepthOrArraySize = 6;
+	resourceDesc.DepthOrArraySize = kCubeFaceCount;
 
 	resourceDesc.Format = metadata.format;
 	resourceDesc.SampleDesc.Count = 1;

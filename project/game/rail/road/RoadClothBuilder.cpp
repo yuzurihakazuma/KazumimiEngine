@@ -18,6 +18,21 @@ namespace {
     constexpr float kSkirtOut = 0.012f;   // すそが端より外へ出る量(m)
     constexpr float kGroundDepth = 0.075f; // 布のみ：すそを地面の中へ入れる深さ（背景の地面はレール面の 6cm 下）
     constexpr int   kCapSegments = 14;    // 丸い端の分割数（半円）
+    constexpr int   kSectionCount = 6;    // 布の断面の点の数（すそ・めくれ・ステッチ・ステッチ・めくれ・すそ）
+    constexpr int   kDiscPoints = 4;      // 丸い端・丸広場の断面の点の数（中心・ステッチ・めくれ・すそ）
+    constexpr float kMinFlatLength = 0.2f; // 水平の向きとして使える最小の長さ
+    constexpr float kCornerCos = 0.866f;  // これより向きの差が大きいと曲がり角（cos。30°）
+    constexpr float kTJointSnap = 0.05f;  // 端がほかのレールに載っているとみなす距離(m)
+    constexpr float kMinHalfWidth = 0.2f; // 布の半幅の最小(m)
+    constexpr float kMaxHem = 0.12f;      // めくれの幅の最大(m)
+    constexpr float kHemRatio = 0.3f;     // めくれの幅(半幅に対する割合)
+    constexpr float kMinSpanLength = 0.02f; // これより短い区間は敷かない(m)
+    constexpr float kFullEps = 1e-3f;     // レールの端まで敷いたとみなす誤差(m)
+    constexpr float kHemNormalTilt = 0.6f; // めくれの点の法線を横へ傾ける量
+    constexpr float kMaxRingsPerRail = 600.0f; // 1 本のレールに置く輪の数の上限(目安)
+    constexpr float kPlazaRadiusScale = 1.6f;  // 丸広場の半径(半幅に対する倍率)
+    constexpr float kPlazaMinRadius = 1.3f;    // 丸広場の半径の最小(m)
+    constexpr float kPlazaLift = 0.002f;       // 丸広場を道より浮かせる高さ(m)
 
     // 断面の1点（レールの横方向 lat・レール面からの高さ h・テクスチャの v）
     struct Section { float lat, h, v; };
@@ -51,10 +66,10 @@ RoadClothBuilder::EndInfo RoadClothBuilder::EndOf(const std::vector<SplineRail>&
             // 水平の向きで見る（30°）。坂の折れ目（平ら → 坂、坂 → ゆるい坂）は角ではない
             //   （前は立体の角度で見ていたので、坂の折れ目も角になり、布が水平に突き出して坂の下へ棚のように出ていた）
             const Vector3 inFlat { in.x, 0.0f, in.z }, outFlat { outDir.x, 0.0f, outDir.z };
-            if ( Length(inFlat) > 0.2f && Length(outFlat) > 0.2f ) {
-                info.corner = Dot(Normalize(inFlat), Normalize(outFlat)) < 0.866f;
+            if ( Length(inFlat) > kMinFlatLength && Length(outFlat) > kMinFlatLength ) {
+                info.corner = Dot(Normalize(inFlat), Normalize(outFlat)) < kCornerCos;
             } else {
-                info.corner = Dot(Normalize(in), Normalize(outDir)) < 0.866f;
+                info.corner = Dot(Normalize(in), Normalize(outDir)) < kCornerCos;
             }
             if ( !info.corner ) { info.partner = partner; info.partnerFront = toFront; }
         }
@@ -66,7 +81,7 @@ RoadClothBuilder::EndInfo RoadClothBuilder::EndOf(const std::vector<SplineRail>&
         if ( j == railIndex || rails[j].Nodes().size() < 2 || rails[j].GetLength() <= 0.0f ) continue;
         const float s = rails[j].GetClosestDistance(end);
         const Vector3 p = rails[j].GetFrameAtDistance(s).position;
-        if ( Length({ p.x - end.x, p.y - end.y, p.z - end.z }) < 0.05f ) { info.connected = true; break; }
+        if ( Length({ p.x - end.x, p.y - end.y, p.z - end.z }) < kTJointSnap ) { info.connected = true; break; }
     }
     return info;
 }
@@ -77,11 +92,11 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
     const float length = rail.GetLength();
     if ( length <= 0.0f || rail.Nodes().size() < 2 ) return;
     const RailSkin& skin = rail.Config().skin;
-    const float hw = ( std::max )( skin.width * 0.5f, 0.2f );
-    const float hem = ( std::min )( 0.12f, hw * 0.3f );
+    const float hw = ( std::max )( skin.width * 0.5f, kMinHalfWidth );
+    const float hem = ( std::min )( kMaxHem, hw * kHemRatio );
     const float lift = skin.lift + extraLift;
     const float depth = ( skin.style == RailSkin::ClothOnBase ) ? 0.0f : kGroundDepth;
-    const Section section[6] = {
+    const Section section[kSectionCount] = {
         { -hw - kSkirtOut, -depth,             0.0f },
         { -hw,             lift + skin.curl,   0.035f },
         { -hw + hem,       lift,               0.10f },
@@ -106,21 +121,21 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
             }
             pieces = next;
         }
-        for ( const Range& p : pieces ) { if ( p.s1 - p.s0 > 0.02f ) spans.push_back(p); }
+        for ( const Range& p : pieces ) { if ( p.s1 - p.s0 > kMinSpanLength ) spans.push_back(p); }
     }
     if ( spans.empty() ) return;
 
     const EndInfo frontEnd = EndOf(rails, railIndex, true);
     const EndInfo backEnd = EndOf(rails, railIndex, false);
-    const float fullEps = 1e-3f;
+    const float fullEps = kFullEps;
 
     auto vertexNormal = [&](const Ring& ring, int k) -> Vector3 {
         if ( k == 2 || k == 3 ) return ring.up;
         const float side = ( k < 3 ) ? -1.0f : 1.0f;
-        return Normalize(Add(ring.up, Multiply(ring.right, side * ( ( k == 0 || k == 5 ) ? 2.0f : 0.6f ))));
+        return Normalize(Add(ring.up, Multiply(ring.right, side * ( ( k == 0 || k == 5 ) ? 2.0f : kHemNormalTilt ))));
     };
     auto emitRing = [&](const Ring& ring){
-        for ( int k = 0; k < 6; ++k ) {
+        for ( int k = 0; k < kSectionCount; ++k ) {
             // すそを出さない輪：すその点を、めくれの端の点に重ねる
             const int shape = !ring.noSkirt ? k : ( k == 0 ? 1 : ( k == 5 ? 4 : k ) );
             out.AddVertex(At(ring, section[shape].lat, section[shape].h), vertexNormal(ring, k), ring.u, section[k].v);
@@ -131,17 +146,17 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
     auto emitDisc = [&](const Ring& ring, const Vector3& outDir, float radius, float hemWidth, float arcFrom, float arcTo,
                         float discLift){
         const int segments = ( int ) std::ceil(kCapSegments * ( arcTo - arcFrom ) / kPi);
-        const Section polar[4] = { { 0.0f, discLift, 0.5f }, { radius - hemWidth, discLift, 0.10f },
+        const Section polar[kDiscPoints] = { { 0.0f, discLift, 0.5f }, { radius - hemWidth, discLift, 0.10f },
                                    { radius, discLift + skin.curl, 0.035f }, { radius + kSkirtOut, -depth, 0.0f } };
-        uint32_t prev[4] {};
+        uint32_t prev[kDiscPoints] {};
         for ( int i = 0; i <= segments; ++i ) {
             const float theta = arcFrom + ( arcTo - arcFrom ) * ( float ) i / segments;
             const Vector3 dir = Add(Multiply(outDir, std::cos(theta)), Multiply(ring.right, std::sin(theta)));
             const float u = ring.u + theta * radius * kUvPerMeter;
-            uint32_t now[4];
-            for ( int k = 0; k < 4; ++k ) {
+            uint32_t now[kDiscPoints];
+            for ( int k = 0; k < kDiscPoints; ++k ) {
                 const Vector3 pos = Add(Add(ring.pos, Multiply(dir, polar[k].lat)), Multiply(ring.up, polar[k].h));
-                const Vector3 normal = ( k < 2 ) ? ring.up : Normalize(Add(ring.up, Multiply(dir, k == 3 ? 2.0f : 0.6f)));
+                const Vector3 normal = ( k < 2 ) ? ring.up : Normalize(Add(ring.up, Multiply(dir, k == 3 ? 2.0f : kHemNormalTilt)));
                 now[k] = out.AddVertex(pos, normal, u, polar[k].v);
             }
             if ( i > 0 ) {
@@ -151,7 +166,7 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
                     out.AddTriangle(prev[k], now[k + 1], now[k]);
                 }
             }
-            for ( int k = 0; k < 4; ++k ) prev[k] = now[k];
+            for ( int k = 0; k < kDiscPoints; ++k ) prev[k] = now[k];
         }
     };
 
@@ -168,7 +183,7 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
             Vector3 dir = r.tangent;
             if ( corner ) {
                 const Vector3 flat { r.tangent.x, 0.0f, r.tangent.z };
-                if ( Length(flat) > 0.2f ) {
+                if ( Length(flat) > kMinFlatLength ) {
                     dir = Normalize(flat);
                     const Vector3 worldUp { 0.0f, 1.0f, 0.0f };
                     Vector3 right = Normalize(Cross(worldUp, dir));
@@ -198,8 +213,8 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
             const float spanLength = spanEnd - spanStart;
             float step = kStep;
             int maxSteps = 1;
-            if ( spanLength > 0.02f ) {
-                maxSteps = ( std::max )( 1, ( int ) std::ceil(spanLength / ( std::max )( kStep, otherLength / 600.0f )) );
+            if ( spanLength > kMinSpanLength ) {
+                maxSteps = ( std::max )( 1, ( int ) std::ceil(spanLength / ( std::max )( kStep, otherLength / kMaxRingsPerRail )) );
                 step = spanLength / ( float ) maxSteps;
             }
             const int steps = std::clamp(( int ) std::lround(amount / step), 1, maxSteps);
@@ -225,7 +240,7 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
         }
         const size_t firstOwn = rings.size(); // このレールの最初の輪
         const float spanLength = span.s1 - span.s0;
-        const int count = ( std::max )( 1, ( int ) std::ceil(spanLength / ( std::max )( kStep, length / 600.0f )) );
+        const int count = ( std::max )( 1, ( int ) std::ceil(spanLength / ( std::max )( kStep, length / kMaxRingsPerRail )) );
         for ( int i = 0; i <= count; ++i ) {
             rings.push_back(RingAt(rail, span.s0 + spanLength * ( float ) i / count));
         }
@@ -241,8 +256,8 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
         const uint32_t base = out.VertexCount();
         for ( const Ring& ring : rings ) { emitRing(ring); }
         for ( size_t i = 0; i + 1 < rings.size(); ++i ) {
-            const uint32_t a = base + ( uint32_t ) i * 6, b = a + 6;
-            for ( int k = 0; k < 5; ++k ) {
+            const uint32_t a = base + ( uint32_t ) i * kSectionCount, b = a + kSectionCount;
+            for ( int k = 0; k < kSectionCount - 1; ++k ) {
                 out.AddTriangle(a + k, b + k, b + k + 1);
                 out.AddTriangle(a + k, b + k + 1, a + k + 1);
             }
@@ -255,8 +270,8 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
             const Ring& ring = isFront ? rings[firstOwn] : rings[lastOwn];
             const Vector3 outDir = Multiply(ring.tangent, isFront ? -1.0f : 1.0f);
             if ( atRailEnd && info.plaza ) {
-                const float radius = ( std::max )( hw * 1.6f, 1.3f );
-                emitDisc(ring, outDir, radius, hem, -kPi, kPi, lift + 0.002f);
+                const float radius = ( std::max )( hw * kPlazaRadiusScale, kPlazaMinRadius );
+                emitDisc(ring, outDir, radius, hem, -kPi, kPi, lift + kPlazaLift);
                 return;
             }
             if ( atRailEnd && info.connected ) return; // 伸ばして相手と重ねた
@@ -265,9 +280,9 @@ void RoadClothBuilder::Build(const std::vector<SplineRail>& rails, int railIndex
                 return;
             }
             // 穴・展開の途中で切れる所：平らな切り口
-            const uint32_t first = base + ( isFront ? 0u : ( uint32_t ) ( rings.size() - 1 ) * 6 );
+            const uint32_t first = base + ( isFront ? 0u : ( uint32_t ) ( rings.size() - 1 ) * kSectionCount );
             const uint32_t cap = out.VertexCount();
-            for ( int k = 0; k < 6; ++k ) {
+            for ( int k = 0; k < kSectionCount; ++k ) {
                 const Ring& edgeRing = isFront ? rings.front() : rings.back();
                 out.AddVertex(At(edgeRing, section[k].lat, section[k].h), outDir, edgeRing.u, section[k].v);
             }

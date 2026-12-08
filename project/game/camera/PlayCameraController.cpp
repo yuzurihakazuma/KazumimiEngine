@@ -17,6 +17,25 @@ using namespace KazumimiEngine;
 
 using namespace VectorMath;
 
+namespace {
+constexpr float kFallbackFollowDist = 10.0f; // 追従オフセットが近すぎる時に使う距離(m)
+constexpr float kDefaultFovY        = 0.78f; // いつもの追従の縦の画角(ラジアン)
+constexpr float kSmoothStepCoeff    = 3.0f;  // smoothstep(3t^2-2t^3)の係数
+constexpr float kFocusHeightFollow  = 3.0f;  // 追う高さを目標へ寄せる速さ(1/秒)
+constexpr float kZoneLeaveScale     = 1.25f; // ゾーンを出たとみなす半径の倍率(入る時より外側)
+constexpr float kFreezeMinYaw       = 0.26f; // 回転フリーズを始める回す角度の下限(ラジアン。約15°)
+constexpr float kCameraFollow       = 4.0f;  // カメラを目標へ寄せる速さ(1/秒)
+constexpr float kFreezeEndYaw       = 0.05f; // 回り終わったとみなす残りの角度(ラジアン)
+constexpr float kMinLookLength      = 1e-4f; // 向きを決められる見る方向の長さの下限
+// ゾーンの可視化（デバッグ表示）
+constexpr KazumimiEngine::Vector4 kTurnZoneColor  = { 1.0f, 0.6f, 0.2f, 0.35f }; // 向き切替ゾーンの色(オレンジ)
+constexpr KazumimiEngine::Vector4 kFixedZoneColor = { 0.3f, 0.8f, 1.0f, 0.35f }; // 固定カメラゾーンの色(水色)
+constexpr int   kZoneSphereSegments = 16; // ゾーンの球の分割数
+constexpr KazumimiEngine::Vector3 kCameraMarkerSize  = { 0.5f, 0.4f, 0.7f };       // カメラ位置の箱の大きさ(m)
+constexpr KazumimiEngine::Vector4 kCameraMarkerColor = { 1.0f, 1.0f, 1.0f, 0.9f }; // カメラ位置の箱の色
+constexpr float kZoneLineAlpha = 0.8f; // ゾーンとカメラを結ぶ線の不透明度
+}
+
 // マップのカメラゾーン設定を実行用へ変換（ノード番号→レール上の距離）
 void PlayCameraController::Sync(const std::vector<LevelCameraZone>& zones, const std::vector<SplineRail>& rails){
     zones_.clear();
@@ -45,9 +64,9 @@ void PlayCameraController::Sync(const std::vector<LevelCameraZone>& zones, const
 void PlayCameraController::SetDefaultTargets(){
     float d = std::sqrt(followOffset_.x * followOffset_.x + followOffset_.z * followOffset_.z);
     camYawTgt_  = std::atan2(followOffset_.x, -followOffset_.z); // (0,3.5,-10)→0=後ろから
-    camDistTgt_ = ( d > 0.5f ) ? d : 10.0f;
+    camDistTgt_ = ( d > 0.5f ) ? d : kFallbackFollowDist;
     camHgtTgt_  = followOffset_.y;
-    camFovTgt_  = 0.78f;
+    camFovTgt_  = kDefaultFovY;
 }
 
 // レールごとのカメラ：乗り換えた時だけ目標を切り替える。空中（レールが -1）の間は、前のレールのまま
@@ -58,7 +77,7 @@ void PlayCameraController::ApplyRailCamera(){
     if ( has && railCameras_[playerRail_].blend && playerRail_ == lastRail_ ) {
         const RailCamera& camera = railCameras_[playerRail_];
         const float t = std::clamp(railProgress_, 0.0f, 1.0f);
-        const float w = t * t * ( 3.0f - 2.0f * t ); // なめらかに
+        const float w = t * t * ( kSmoothStepCoeff - 2.0f * t ); // なめらかに
         camYawTgt_  = Math::Lerp(camera.yawDeg, camera.yawEndDeg, w) * Math::kDegToRad;
         camDistTgt_ = ( std::max )( Math::Lerp(camera.dist, camera.distEnd, w), 0.5f );
         camHgtTgt_  = Math::Lerp(camera.height, camera.heightEnd, w);
@@ -71,7 +90,7 @@ void PlayCameraController::ApplyRailCamera(){
     if ( has ) {
         const RailCamera& camera = railCameras_[playerRail_];
         const float w = camera.blend ? std::clamp(railProgress_, 0.0f, 1.0f) : 0.0f;
-        const float s = w * w * ( 3.0f - 2.0f * w );
+        const float s = w * w * ( kSmoothStepCoeff - 2.0f * w );
         camYawTgt_  = Math::Lerp(camera.yawDeg, camera.blend ? camera.yawEndDeg : camera.yawDeg, s) * Math::kDegToRad;
         camDistTgt_ = ( std::max )( Math::Lerp(camera.dist, camera.blend ? camera.distEnd : camera.dist, s), 0.5f );
         camHgtTgt_  = Math::Lerp(camera.height, camera.blend ? camera.heightEnd : camera.height, s);
@@ -122,7 +141,7 @@ float PlayCameraController::UpdateFocusHeight(const Vector3& playerPos, bool gro
         target = playerPos.y + downMargin_;
     }
     // 上下は横より少しゆっくり（着地のたびにカクッと動かない）
-    focusY_ += ( target - focusY_ ) * ( std::min )( 3.0f * dt, 1.0f );
+    focusY_ += ( target - focusY_ ) * ( std::min )( kFocusHeightFollow * dt, 1.0f );
     return focusY_;
 }
 
@@ -145,7 +164,7 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
         bool leave = true;
         if ( z.rail >= 0 && z.rail < ( int ) rails.size() ) {
             Vector3 a = rails[z.rail].GetPositionByDistance(z.dist);
-            leave = ( Length(playerPos - a) > z.radius * 1.25f ); // 出る判定は少し外側
+            leave = ( Length(playerPos - a) > z.radius * kZoneLeaveScale ); // 出る判定は少し外側
         }
         if ( leave ) {
             // 「戻る」設定の向き切替から出た → 追従の目標を通常へ（Cur は補間でゆっくり戻る）
@@ -178,7 +197,7 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
             //   （角度を少し変えるだけの演出は freeze OFF でそのまま進ませる＝ゾーンごとに選べる）
             if ( z.freeze ) {
                 const float dy = Math::AngleDelta(camYawCur_, camYawTgt_);
-                if ( std::abs(dy) > 0.26f ) { freezingRotation_ = true; } // 約15°以上回すなら停止演出
+                if ( std::abs(dy) > kFreezeMinYaw ) { freezingRotation_ = true; } // 約15°以上回すなら停止演出
             }
         }
     }
@@ -199,7 +218,7 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
     if ( freezingRotation_ ) { Time::GetInstance()->SetTimeScale(0.0f); }
     float camDt = ( freezingRotation_ || flipSnap_ ) ? Time::kFixedDeltaTime : dt;
     if ( flipSnap_ ) { groundY_ = focusY_ = playerPos.y; heightReady_ = true; } // 反転中：高さも補間しない
-    float k = ( std::min )( 4.0f * camDt, 1.0f );
+    float k = ( std::min )( kCameraFollow * camDt, 1.0f );
     // 追う点：横と奥行きはプレイヤー、高さは着地している所
     const Vector3 focus { playerPos.x, UpdateFocusHeight(playerPos, grounded, camDt), playerPos.z };
 
@@ -215,7 +234,7 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
         const float dyaw = Math::AngleDelta(camYawCur_, camYawTgt_);
 
         // 回転フリーズ：ほぼ回り終わったら時間を戻してゲーム再開
-        if ( freezingRotation_ && std::abs(dyaw) < 0.05f ) {
+        if ( freezingRotation_ && std::abs(dyaw) < kFreezeEndYaw ) {
             freezingRotation_ = false;
             Time::GetInstance()->SetTimeScale(1.0f);
         }
@@ -247,7 +266,7 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
         look = { -std::sin(yaw) * dist, kLookHeight - camHgtCur_, std::cos(yaw) * dist };
     }
     float horiz = std::sqrt(look.x * look.x + look.z * look.z);
-    if ( horiz > 1e-4f || std::abs(look.y) > 1e-4f ) {
+    if ( horiz > kMinLookLength || std::abs(look.y) > kMinLookLength ) {
         float yaw   = std::atan2(look.x, look.z);
         float pitch = std::atan2(-look.y, horiz); // +で下を向く（行ベクトル×RotX の規約）
         camera->SetRotation({ pitch, yaw, 0.0f });
@@ -278,10 +297,10 @@ void PlayCameraController::DrawZoneMarkers(const std::vector<SplineRail>& rails)
             c = { a.x + z.offset.x, a.y + z.offset.y, a.z + z.offset.z };
         }
         // 向き切替はオレンジ / 固定カメラは水色で区別
-        Vector4 col = ( z.mode == 1 ) ? Vector4{ 1.0f, 0.6f, 0.2f, 0.35f } : Vector4{ 0.3f, 0.8f, 1.0f, 0.35f };
-        DebugDraw::GetInstance()->Sphere(a, z.radius, col, 16);
-        DebugDraw::GetInstance()->Box(c, { 0.5f, 0.4f, 0.7f }, { 1.0f, 1.0f, 1.0f, 0.9f });
-        DebugDraw::GetInstance()->Line(a, c, { col.x, col.y, col.z, 0.8f });
+        Vector4 col = ( z.mode == 1 ) ? kTurnZoneColor : kFixedZoneColor;
+        DebugDraw::GetInstance()->Sphere(a, z.radius, col, kZoneSphereSegments);
+        DebugDraw::GetInstance()->Box(c, kCameraMarkerSize, kCameraMarkerColor);
+        DebugDraw::GetInstance()->Line(a, c, { col.x, col.y, col.z, kZoneLineAlpha });
     }
 }
 

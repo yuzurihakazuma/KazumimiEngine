@@ -24,6 +24,12 @@ using json = nlohmann::json;
 using namespace MatrixMath;
 
 namespace{
+    constexpr size_t kVec3Size = 3; // Vector3 の JSON 配列に要る要素数
+    constexpr int kAxisCount = 3; // xyz の軸の数
+    constexpr float kGimbalLockEpsilon = 1e-4f; // cos(y) がこれ以下ならジンバルロックとみなす
+    constexpr float kMinScale = 1e-8f; // これ以下のスケールは 0 とみなす(割らない)
+    constexpr size_t kTimeStrSize = 16; // 読込時刻の文字列の大きさ(文字。"HH:MM:SS" が入る)
+
 
     // ------------------------------------------------------------
     // JSONから Vector3 を読む（キー名のゆらぎ対応: key1 → key2 の順で探す）
@@ -31,7 +37,7 @@ namespace{
     bool ReadVec3(const json& j, const char* key1, const char* key2, Vector3& out){
         const char* keys[] = { key1, key2 };
         for ( const char* k : keys ) {
-            if ( j.contains(k) && j[k].is_array() && j[k].size() >= 3 ) {
+            if ( j.contains(k) && j[k].is_array() && j[k].size() >= kVec3Size ) {
                 out.x = j[k][0].get<float>();
                 out.y = j[k][1].get<float>();
                 out.z = j[k][2].get<float>();
@@ -53,7 +59,7 @@ namespace{
         float sy = std::clamp(-m.m[0][2], -1.0f, 1.0f);
         e.y = std::asin(sy);
         float cy = std::cos(e.y);
-        if ( std::abs(cy) > 1e-4f ) {
+        if ( std::abs(cy) > kGimbalLockEpsilon ) {
             e.x = std::atan2(m.m[1][2], m.m[2][2]);
             e.z = std::atan2(m.m[0][1], m.m[0][0]);
         } else {
@@ -78,10 +84,10 @@ namespace{
 
         // スケールを取り除いて純粋な回転行列にする
         Matrix4x4 rot = MakeIdentity4x4();
-        const float s[3] = { outS.x, outS.y, outS.z };
-        for ( int i = 0; i < 3; ++i ) {
-            float inv = ( s[i] > 1e-8f ) ? 1.0f / s[i] : 0.0f;
-            for ( int jc = 0; jc < 3; ++jc ) {
+        const float s[kAxisCount] = { outS.x, outS.y, outS.z };
+        for ( int i = 0; i < kAxisCount; ++i ) {
+            float inv = ( s[i] > kMinScale ) ? 1.0f / s[i] : 0.0f;
+            for ( int jc = 0; jc < kAxisCount; ++jc ) {
                 rot.m[i][jc] = m.m[i][jc] * inv;
             }
         }
@@ -221,6 +227,7 @@ void BlenderImporter::Initialize(LevelEditor* levelEditor){
 // ------------------------------------------------------------
 namespace{
     constexpr const char* kSettingsPath = "resources/blender_importer_settings.json";
+    constexpr int kJsonIndent = 4; // 設定 JSON の字下げ(文字)
 }
 
 void BlenderImporter::SaveSettings() const{
@@ -235,7 +242,7 @@ void BlenderImporter::SaveSettings() const{
     j["cameraCorrection"] = cameraCorrection_;
     j["lastImportedPath"] = importedPath_;
 
-    JsonFile::Save(kSettingsPath, j, 4);
+    JsonFile::Save(kSettingsPath, j, kJsonIndent);
 }
 
 void BlenderImporter::LoadSettings(){
@@ -409,7 +416,7 @@ bool BlenderImporter::Import(const std::string& path){
     std::time_t now = std::time(nullptr);
     std::tm tmv {};
     localtime_s(&tmv, &now);
-    char buf[16];
+    char buf[kTimeStrSize];
     std::strftime(buf, sizeof(buf), "%H:%M:%S", &tmv);
     lastImportTimeStr_ = buf;
 

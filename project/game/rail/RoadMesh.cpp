@@ -21,6 +21,22 @@ using namespace KazumimiEngine;
 using namespace VectorMath;
 using namespace RoadProfile;
 
+namespace {
+    constexpr float kJointLift          = 0.005f; // ジョイントを道の上面から浮かせる高さ(m)
+    constexpr float kStraightBisectorMin = 0.1f;  // 二等分線がこれより短ければほぼ一直線とみなす
+    constexpr float kGamma              = 2.2f;   // sRGB→リニアのガンマ
+    constexpr int   kMaxPathIterations  = 64;     // 道のりを詰め直す繰り返しの上限
+    constexpr float kPathEpsilon        = 1e-4f;  // 道のりが縮んだとみなす差の下限(m)
+    constexpr float kClothSnapPerMeter  = 20.0f;  // 布を出す範囲をそろえる刻みの逆数(1/m。0.05m 刻み)
+    constexpr int   kClothLayerSlots    = 4;      // 布の段の数
+    constexpr int   kClothMaxPick       = 3;      // 選べる段の番号の上限
+    constexpr float kClothLayerStep     = 0.006f; // 重なり順 1 つぶんの布の高さ(m)
+    constexpr float kClothColorStep     = 0.0025f; // 段 1 つぶんの布の高さ(m)
+    constexpr float kFeltBrightness     = 0.72f;  // フェルト画像の明るさ
+    constexpr float kUnrollOriginEpsilon = 1e-3f; // 展開の起点が動いたとみなす差(m)
+    constexpr float kUnrollFrontEpsilon = 1e-4f;  // 展開の先端が動いたとみなす差(m)
+}
+
 // ジョイント（road_joint）を1個置く。railPos はレール高さの位置（道上面+5mm に載せる）
 //   静的レール → ベイク先メッシュへ焼き込み（DC削減。動かないので焼いて問題ない）
 //   動くレール → Obj3d プールを使い回し（animOffset 追従が必要なため個別のまま）
@@ -34,7 +50,7 @@ void RoadMesh::PlaceJointPiece(const std::vector<SplineRail>& rails, int railIdx
     }
     jointPositions_.push_back(railPos);
     // 上面の高さ(0.25)+5mm に載せ、kTopOffset で「上面がレール線ぴったり」の座標系へ合わせる
-    const float jointY = railPos.y + kTopH + 0.005f;
+    const float jointY = railPos.y + kTopH + kJointLift;
     Vector3 p = { railPos.x, jointY + kTopOffset, railPos.z };
 
     const bool moving = ( railIdx >= 0 && railIdx < ( int ) rails.size() && rails[railIdx].HasMotion() );
@@ -51,7 +67,7 @@ void RoadMesh::PlaceJoints(const std::vector<SplineRail>& rails, const RoadJunct
     if ( junc.arms.size() == 2 ) {
         // 2本の溶接：ノード中央に1個。向きは2方向の二等分線
         Vector3 bi = Add(junc.arms[0].dir, junc.arms[1].dir);
-        if ( Length(bi) < 0.1f ) { bi = LeftOf(junc.arms[0].dir); } // ほぼ一直線→横向き
+        if ( Length(bi) < kStraightBisectorMin ) { bi = LeftOf(junc.arms[0].dir); } // ほぼ一直線→横向き
         bi = Normalize(bi);
         PlaceJointPiece(rails, junc.followRail, junc.center, std::atan2(bi.x, bi.z));
         return;
@@ -149,7 +165,7 @@ void RoadMesh::Build(const std::vector<SplineRail>& rails, Camera* camera, bool 
 
 // ===== 布ロード =====
 namespace {
-    float ToLinear(float c){ return std::pow(( std::max )( c, 0.0f ), 2.2f); }
+    float ToLinear(float c){ return std::pow(( std::max )( c, 0.0f ), kGamma); }
 }
 
 // 展開の起点から各レールの端までの道のり（端どうしの連結とT字をたどる）
@@ -168,9 +184,9 @@ void RoadMesh::ComputePathDistances(const std::vector<SplineRail>& rails){
         const float b = pathBack_[r] == inf ? inf : pathBack_[r] + ( len - s );
         return ( std::min )( a, b );
     };
-    for ( int iteration = 0; iteration < 64; ++iteration ) {
+    for ( int iteration = 0; iteration < kMaxPathIterations; ++iteration ) {
         bool changed = false;
-        auto relax = [&](float& target, float value){ if ( value < target - 1e-4f ) { target = value; changed = true; } };
+        auto relax = [&](float& target, float value){ if ( value < target - kPathEpsilon ) { target = value; changed = true; } };
         for ( int r = 0; r < ( int ) n; ++r ) {
             const SplineRail& rail = rails[r];
             if ( rail.Nodes().size() < 2 ) continue;
@@ -218,8 +234,8 @@ void RoadMesh::ClothRanges(const std::vector<SplineRail>& rails, int railIndex, 
     float a = std::clamp(fromFront, -1.0f, len);
     float b = std::clamp(len - fromBack, 0.0f, len + 1.0f);
     // 0.05m 刻みにそろえる（毎フレームのわずかな違いで作り直さない）
-    a = a < 0.0f ? -1.0f : std::floor(a * 20.0f) / 20.0f;
-    b = b > len ? len + 1.0f : std::ceil(b * 20.0f) / 20.0f;
+    a = a < 0.0f ? -1.0f : std::floor(a * kClothSnapPerMeter) / kClothSnapPerMeter;
+    b = b > len ? len + 1.0f : std::ceil(b * kClothSnapPerMeter) / kClothSnapPerMeter;
     if ( a >= b ) { out = { 0.0f, len }; return; } // 両側から届いて全部つながった
     if ( a > 0.0f ) { out.push_back(0.0f); out.push_back(a); }
     if ( b < len ) { out.push_back(b); out.push_back(len); }
@@ -234,7 +250,7 @@ void RoadMesh::BuildCloth(const std::vector<SplineRail>& rails, Camera* camera){
     std::vector<int> color(n, -1);
     for ( size_t r = 0; r < n; ++r ) {
         if ( !rails[r].Config().skin.HasCloth() ) continue;
-        bool used[4] = {};
+        bool used[kClothLayerSlots] = {};
         auto mark = [&](int other){ if ( other >= 0 && other < ( int ) n && color[other] >= 0 ) used[color[other]] = true; };
         mark(rails[r].Links().frontConnIndex);
         mark(rails[r].Links().backConnIndex);
@@ -243,9 +259,9 @@ void RoadMesh::BuildCloth(const std::vector<SplineRail>& rails, Camera* camera){
             for ( const auto& branch : rails[j].Links().branchPoints ) { if ( branch.targetRail == ( int ) r ) mark(( int ) j); }
         }
         int pick = 0;
-        while ( pick < 3 && used[pick] ) ++pick;
+        while ( pick < kClothMaxPick && used[pick] ) ++pick;
         color[r] = pick;
-        clothLift_[r] = ( float ) rails[r].Config().skin.layer * 0.006f + ( float ) pick * 0.0025f;
+        clothLift_[r] = ( float ) rails[r].Config().skin.layer * kClothLayerStep + ( float ) pick * kClothColorStep;
     }
     ComputePathDistances(rails);
 
@@ -264,7 +280,7 @@ void RoadMesh::BuildCloth(const std::vector<SplineRail>& rails, Camera* camera){
         builder.Build(rails, ( int ) r, ranges, clothLift_[r], mesh);
         // 画像は白っぽいフェルト（0.72）なので、色を少し明るく掛けてフェルトの所がちょうど指定の色になるように
         const Vector3& c = rail.Config().skin.color;
-        const float gain = 1.0f / 0.72f;
+        const float gain = 1.0f / kFeltBrightness;
         const Vector4 tint { ToLinear(c.x) * gain, ToLinear(c.y) * gain, ToLinear(c.z) * gain, 1.0f };
         clothSlotOfRail_[r] = ( int ) clothSlots_.EmitMeshSlot(mesh.Data(), ( int ) r, rail.Config().skin.stitch ? stitched : plain, tint);
         clothShown_[r] = shown;
@@ -274,12 +290,12 @@ void RoadMesh::BuildCloth(const std::vector<SplineRail>& rails, Camera* camera){
 }
 
 void RoadMesh::SetUnroll(int originRail, float originDist, float front){
-    if ( originRail != unrollRail_ || std::abs(originDist - unrollDist_) > 1e-3f ) {
+    if ( originRail != unrollRail_ || std::abs(originDist - unrollDist_) > kUnrollOriginEpsilon ) {
         unrollRail_ = originRail;
         unrollDist_ = originDist;
         pathFront_.clear(); // 次の UpdateCloth で測り直す
     }
-    if ( std::abs(front - unrollFront_) > 1e-4f ) {
+    if ( std::abs(front - unrollFront_) > kUnrollFrontEpsilon ) {
         unrollFront_ = front;
         unrollDirty_ = true;
     }

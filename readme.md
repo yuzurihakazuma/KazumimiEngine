@@ -60,6 +60,22 @@ docs/          エディタの使い方・クラス図
 | カプセル化 | メンバ変数は全部 private（public・protected は 0）。中の物を非 const の参照・ポインタで返す関数も置かない。`SplineRail` は読む入口（`Config()` など、どれも const）と、項目ごとの書き換え（`SetVisible()` など）に分けている。ImGui の調整は「写しを直して `Set〜` で戻す」形。`tools/review/audit_encapsulation.py` で数えられる |
 | データ駆動 | マップ・敵とコインの配置・背景・列車・カメラ・クリア演出の秒数と置き場所は JSON。敵の種類ごとの値は表（`Enemy.cpp` の `kTypeTable`） |
 
+## コーディングの決まり
+
+| 項目 | 決まり・今の状態 |
+|---|---|
+| データドリブン | 値だけが違って処理が同じ分岐は、表にする（ブレンドの種類 `kBlendRecipes`・パーティクルのプリセット `kPresets`・ファイルの種類の色・ブロックと敵の色・ワークスペースのパネル・敵の名前・乗り移りの種類の名前・踏みつけの色 `StompPalette`・機関車の部品 `kEngineParts` など） |
+| 外部ファイル化 | マップ・敵とコインの配置・背景・列車・カメラ・演出の秒数は `resources/` の JSON。手応え（ヒットストップの揺れ・衝撃波）は `GlobalVariables` の「調整項目」ウィンドウで直して `resources/GlobalVariables/HitFeel.json` に保存できる |
+| 関数化 | 同じ処理のコピーは関数にまとめる（線分への最近点 `ClosestOnSegment`・`SegmentParam2D`、配置物の表示を作る `AppendObjectView`、キーフレームへ飛ぶ `JumpToKeyframe`、編集対象のレールの確認 `HasEditRail` など） |
+| 引数 | 64bit を超える型（`Vector3`・`Matrix4x4`・`std::string`・`std::vector` など）は `const&`。64bit 以下（`int`・`float`・ポインタ・`Vector2`・`ImVec2`）は値で受ける。持ち主へ渡す物は値で受けて `std::move` |
+| new / delete | 0。持ち主は `std::unique_ptr`。`std::shared_ptr` は、書き出しのスレッドと共有する 1 か所だけ（理由をコメントに書いている） |
+| マジックナンバー | 式の中に数をそのまま書かない。意味の名前を付けた定数（`.cpp` の無名 namespace の `constexpr`、ヘッダで要る物はクラスの `static constexpr`）にして、単位をコメントに書く → よく直す値は JSON・ImGui で直せる形に。数えないもの：0・1・2・-1・0.5、名前の付いた項目の初期値（`float speed_ = 3.0f; // 歩く速さ`）、データの表、行列や配列の添字、エディタの ImGui の配置 |
+| namespace | エンジンは `KazumimiEngine`。ヘッダに `using namespace` を書かない |
+| 命名 | クラス・関数＝PascalCase、ローカル変数・引数＝camelCase、メンバ変数＝camelCase＋末尾 `_`、定数＝`k` ＋ PascalCase（`kShakeSeconds`）、`enum class` の値＝PascalCase、配列の番号に使う普通の enum は型の名前を前に付ける（`Row_Combo`・`Panel_Items`） |
+| 警告 | レベル 4・警告をエラーとして扱う（コンパイラとリンカ。3 構成とも 0 warning） |
+
+`tools/review/audit_coding.py` で、この項目を数えられます。
+
 クラス図（シーンのつなぎ・敵のふるまい・ゲームオーバーの状態）は [docs/class_diagram.md](docs/class_diagram.md) にあります。
 
 ![クラス図](docs/class_diagram.png)
@@ -68,6 +84,7 @@ docs/          エディタの使い方・クラス図
 
 - `tools/railsim`・`tools/blocksim`：ゲーム本体と同じ `Player`・レール・ブロックのコードを、描画なしでビルドして動かします（乗り移り・当たり・列車の乗り降りを、起動せずに確かめられます）
 - `tools/review/audit.py`：クラスコメント・値渡しの引数・include の書き方などを数えます
+- `tools/review/audit_coding.py`：コーディング基礎（引数の渡し方・new/delete・マジックナンバー・ヘッダの using namespace・定数の名前）を数えます（`magic -v` で残りを 1 行ずつ）
 - `tools/review/audit_encapsulation.py`：public / protected のメンバ変数・中身を参照で返す関数・friend・グローバル変数を数えます（今は全部 0。friend は `StepSequence` の内側だけ）
 - `tools/review/make_class_diagram.py`：クラス図（`docs/class_diagram.png`）を描き直します
 - GitHub Actions：3 つの構成のビルドと、不要なファイルが入っていないかの確認

@@ -207,6 +207,9 @@
     <ClCompile Include="engine\3d\obj\Obj3dCommon.cpp">
       <Filter>engine\3d\obj</Filter>
     </ClCompile>
+    <ClCompile Include="engine\3d\obj\Obj3dShared.cpp">
+      <Filter>engine\3d\obj</Filter>
+    </ClCompile>
     <ClCompile Include="engine\3d\obj\SkinnedObj3d.cpp">
       <Filter>engine\3d\obj</Filter>
     </ClCompile>
@@ -316,6 +319,12 @@
       <Filter>engine\sdf</Filter>
     </ClCompile>
     <ClCompile Include="engine\sdf\SDFManager.cpp">
+      <Filter>engine\sdf</Filter>
+    </ClCompile>
+    <ClCompile Include="engine\sdf\SDFMeshBuffers.cpp">
+      <Filter>engine\sdf</Filter>
+    </ClCompile>
+    <ClCompile Include="engine\sdf\SDFRaymarchCommon.cpp">
       <Filter>engine\sdf</Filter>
     </ClCompile>
     <ClCompile Include="engine\sdf\SDFSprite.cpp">
@@ -669,6 +678,9 @@
     <ClCompile Include="game\scene\GamePlayScene.cpp">
       <Filter>game\scene</Filter>
     </ClCompile>
+    <ClCompile Include="game\scene\PictureBookLook.cpp">
+      <Filter>game\scene</Filter>
+    </ClCompile>
     <ClCompile Include="game\scene\SceneFactory.cpp">
       <Filter>game\scene</Filter>
     </ClCompile>
@@ -794,6 +806,9 @@
     <ClInclude Include="engine\3d\obj\Obj3dCommon.h">
       <Filter>engine\3d\obj</Filter>
     </ClInclude>
+    <ClInclude Include="engine\3d\obj\Obj3dShared.h">
+      <Filter>engine\3d\obj</Filter>
+    </ClInclude>
     <ClInclude Include="engine\3d\obj\SkinnedObj3d.h">
       <Filter>engine\3d\obj</Filter>
     </ClInclude>
@@ -822,6 +837,9 @@
       <Filter>engine\base</Filter>
     </ClInclude>
     <ClInclude Include="engine\camera\Camera.h">
+      <Filter>engine\camera</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\camera\CameraAxes.h">
       <Filter>engine\camera</Filter>
     </ClInclude>
     <ClInclude Include="engine\camera\DebugCamera.h">
@@ -858,6 +876,9 @@
       <Filter>engine\graphics</Filter>
     </ClInclude>
     <ClInclude Include="engine\graphics\RenderTexture.h">
+      <Filter>engine\graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\graphics\ResourceBarrier.h">
       <Filter>engine\graphics</Filter>
     </ClInclude>
     <ClInclude Include="engine\graphics\ResourceFactory.h">
@@ -908,6 +929,9 @@
     <ClInclude Include="engine\particle\ParticleManager.h">
       <Filter>engine\particle</Filter>
     </ClInclude>
+    <ClInclude Include="engine\particle\ParticleQuadMesh.h">
+      <Filter>engine\particle</Filter>
+    </ClInclude>
     <ClInclude Include="engine\particle\StompEffect.h">
       <Filter>engine\particle</Filter>
     </ClInclude>
@@ -939,6 +963,12 @@
       <Filter>engine\sdf</Filter>
     </ClInclude>
     <ClInclude Include="engine\sdf\SDFManager.h">
+      <Filter>engine\sdf</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\sdf\SDFMeshBuffers.h">
+      <Filter>engine\sdf</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\sdf\SDFRaymarchCommon.h">
       <Filter>engine\sdf</Filter>
     </ClInclude>
     <ClInclude Include="engine\sdf\SDFSprite.h">
@@ -1341,6 +1371,9 @@
       <Filter>game\scene</Filter>
     </ClInclude>
     <ClInclude Include="game\scene\GamePlayScene.h">
+      <Filter>game\scene</Filter>
+    </ClInclude>
+    <ClInclude Include="game\scene\PictureBookLook.h">
       <Filter>game\scene</Filter>
     </ClInclude>
     <ClInclude Include="game\scene\SceneFactory.h">

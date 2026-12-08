@@ -20,6 +20,11 @@ namespace KazumimiEngine {
 
 using json = nlohmann::json;
 
+namespace {
+constexpr UINT kFullscreenTriangleVertices = 3; // 画面全体を覆う三角形 1 枚の頂点数
+constexpr int kJsonIndent = 4;                   // JSON 保存時の字下げ幅(文字)
+}
+
 void PostEffect::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager, uint32_t width, uint32_t height) {
 	
 	dxCommon_ = dxCommon;
@@ -122,7 +127,7 @@ void PostEffect::Draw(ID3D12GraphicsCommandList* commandList, bool drawToScreen)
 			PipelineManager::GetInstance()->SetPostEffectPipeline(commandList, PostEffectType::None);
 			commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 			SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(0, renderTextures_[0]->GetSrvIndex());
-			commandList->DrawInstanced(3, 1, 0, 0);
+			commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 		}
 		return;
 	}
@@ -149,7 +154,7 @@ void PostEffect::Draw(ID3D12GraphicsCommandList* commandList, bool drawToScreen)
 
 	/*PipelineManager::GetInstance()->SetPostEffectPipeline(commandList, PostEffectType::None);
 	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(0, renderTextures_[src]->GetSrvIndex());
-	commandList->DrawInstanced(3, 1, 0, 0);*/
+	commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);*/
 }
 
 // ウィンドウサイズが変わったときの処理（画用紙のサイズも変える）
@@ -252,7 +257,7 @@ void PostEffect::ApplyEffect(
 	commandList->SetGraphicsRootConstantBufferView(2, maskResource_->GetGPUVirtualAddress());
 
 	// 5. 描画！
-	commandList->DrawInstanced(3, 1, 0, 0);
+	commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 
 	// 6. 書き込み終了
 	renderTextures_[dest]->PostDrawScene(commandList, dxCommon);
@@ -284,7 +289,7 @@ void PostEffect::FinalBlit(ID3D12GraphicsCommandList* commandList, uint32_t fina
 		PipelineManager::GetInstance()->SetPostEffectPipeline(commandList, PostEffectType::None);
 		commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(0, finalSrv);
-		commandList->DrawInstanced(3, 1, 0, 0);
+		commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 	}
 }
 
@@ -415,7 +420,7 @@ void PostEffect::Save(const std::string& filePath) {
 		j["activeEffects"][std::to_string(i)] = activeEffects_[i];
 	}
 
-	JsonFile::Save(filePath, j, 4);
+	JsonFile::Save(filePath, j, kJsonIndent);
 }
 // JSONファイルから設定を読み込む関数
 void PostEffect::Load(const std::string& filePath) {

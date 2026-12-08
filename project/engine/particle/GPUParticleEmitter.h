@@ -43,6 +43,9 @@ private:
 	// 乱数生成 (min～maxの範囲で)
 	float RandomRange(float min, float max);
 
+	// 速さ・寿命・大きさをランダムに決めて 1 個出す
+	void EmitOne();
+
 
 };
 

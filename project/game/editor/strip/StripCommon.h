@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace railstrip {
     inline constexpr int   kMaxLevels      = 8;     // 置ける段数（0〜7段）
@@ -59,30 +60,38 @@ namespace railstrip {
     inline float CoinRadiusPx(float cellPx){ return ( std::max )( 4.0f, 0.2f * cellPx ); }
 
     // ブロックの色（モデルの見た目に近い色）
+    //   ブロックの種類の番号と同じ順の表（RGB。最後の 1 つは表の外の番号＝台座）
+    inline constexpr unsigned char kBlockRgb[][3] = {
+        { 238, 200, 72 },  // 0：スポンジ（黄）
+        { 186, 140, 92 },  // 1：段ボール層
+        { 200, 156, 104 }, // 2：斜面45°
+        { 200, 156, 104 }, // 3：ゆるい斜面
+        { 96, 200, 110 },  // 4：ジャンプ台（緑）
+        { 250, 186, 40 },  // 5：？ブロック（金）
+        { 236, 240, 246 }, // 6：すり抜け床（白）
+        { 238, 200, 72 },  // 7：横長
+        { 170, 124, 80 },  // それ以外：台座
+    };
+    inline constexpr int kBlockRgbOther = static_cast<int>( std::size(kBlockRgb) ) - 1; // 表に無い番号に使う色（台座）
     inline ImU32 BlockColor(int type, int alpha){
-        switch ( type ) {
-        case 0:  return IM_COL32(238, 200, 72, alpha);  // スポンジ（黄）
-        case 1:  return IM_COL32(186, 140, 92, alpha);  // 段ボール層
-        case 2:  return IM_COL32(200, 156, 104, alpha); // 斜面45°
-        case 3:  return IM_COL32(200, 156, 104, alpha); // ゆるい斜面
-        case 4:  return IM_COL32(96, 200, 110, alpha);  // ジャンプ台（緑）
-        case 5:  return IM_COL32(250, 186, 40, alpha);  // ？ブロック（金）
-        case 6:  return IM_COL32(236, 240, 246, alpha); // すり抜け床（白）
-        case 7:  return IM_COL32(238, 200, 72, alpha);  // 横長
-        default: return IM_COL32(170, 124, 80, alpha);  // 台座
-        }
+        const int index = ( type >= 0 && type < kBlockRgbOther ) ? type : kBlockRgbOther;
+        const unsigned char* rgb = kBlockRgb[index];
+        return IM_COL32(rgb[0], rgb[1], rgb[2], alpha);
     }
-    // 敵の色（Game View のピン・敵エディタの一覧と同じ色）
+    // 敵の色（Game View のピン・敵エディタの一覧と同じ色）。EnemyType の並びと同じ順の表
+    inline constexpr unsigned char kEnemyRgb[][3] = {
+        { 255, 90, 64 },  // Zako：赤
+        { 190, 102, 255 }, // Strong：紫
+        { 90, 204, 255 },  // Air：水色
+    };
     inline ImU32 EnemyColor(EnemyType type, int alpha){
-        switch ( type ) {
-        case EnemyType::Zako:   return IM_COL32(255, 90, 64, alpha);   // 赤
-        case EnemyType::Strong: return IM_COL32(190, 102, 255, alpha); // 紫
-        default:                return IM_COL32(90, 204, 255, alpha);  // 水色
-        }
+        const int index = std::clamp(static_cast<int>( type ), 0, static_cast<int>( std::size(kEnemyRgb) ) - 1);
+        const unsigned char* rgb = kEnemyRgb[index];
+        return IM_COL32(rgb[0], rgb[1], rgb[2], alpha);
     }
 
     // 文字を中央ぞろえで描く
-    inline void AddTextCentered(ImDrawList* draw, const ImVec2& center, ImU32 color, const char* text){
+    inline void AddTextCentered(ImDrawList* draw, ImVec2 center, ImU32 color, const char* text){
         ImVec2 size = ImGui::CalcTextSize(text);
         draw->AddText({ center.x - size.x * 0.5f, center.y - size.y * 0.5f }, color, text);
     }

@@ -276,14 +276,14 @@ struct BackdropEditTool::GroundBrushes {
 
 // GroundPaint の番号と同じ並びの表
 const BackdropEditTool::GroundBrush& BackdropEditTool::GroundBrushes::Of(GroundPaint paint){
-    static const Surface grass { GroundKind::Grass, { 0.4f, 1.0f, 0.5f, 1.0f }, nullptr };
-    static const Surface path  { GroundKind::Path,  { 1.0f, 0.85f, 0.3f, 1.0f }, "道の上の草花をどける" };
-    static const Surface dirt  { GroundKind::Dirt,  { 0.85f, 0.6f, 0.35f, 1.0f }, nullptr };
-    static const Hole hole {};
-    static const Step raise { StageBackdrop::kStepHeight };
-    static const Step lower { -StageBackdrop::kStepHeight };
-    static const PathLine pathLine {};
-    static const GroundBrush* const kTable[] = { &grass, &path, &dirt, &hole, &raise, &lower, &pathLine };
+    static const Surface kGrass { GroundKind::Grass, { 0.4f, 1.0f, 0.5f, 1.0f }, nullptr };
+    static const Surface kPath  { GroundKind::Path,  { 1.0f, 0.85f, 0.3f, 1.0f }, "道の上の草花をどける" };
+    static const Surface kDirt  { GroundKind::Dirt,  { 0.85f, 0.6f, 0.35f, 1.0f }, nullptr };
+    static const Hole kHole {};
+    static const Step kRaise { StageBackdrop::kStepHeight };
+    static const Step kLower { -StageBackdrop::kStepHeight };
+    static const PathLine kPathLine {};
+    static const GroundBrush* const kTable[] = { &kGrass, &kPath, &kDirt, &kHole, &kRaise, &kLower, &kPathLine };
     return *kTable[static_cast<size_t>( paint )];
 }
 

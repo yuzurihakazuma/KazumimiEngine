@@ -14,6 +14,7 @@
 #include "engine/camera/Camera.h"
 #include "engine/graphics/PipelineType.h"
 #include "engine/graphics/RenderTexture.h"
+#include "engine/graphics/ResourceBarrier.h"
 #include "engine/graphics/SrvManager.h"
 #include "engine/graphics/TextureManager.h"
 #include "engine/math/Matrix4x4.h"
@@ -52,7 +53,8 @@ namespace {
     constexpr float kStarSpin = 5.5f;      // 星が回る速さ(rad/秒)
     constexpr float kStarAbove = 0.75f;    // 頭の骨（顔の真ん中あたり）からどれだけ上で回るか(m)
     // 星の色（白いフェルトの星に掛ける。黄色・ピンク・水色）
-    const Vector4 kStarColors[] = { { 1.0f, 0.78f, 0.12f, 1.0f }, { 1.0f, 0.42f, 0.62f, 1.0f }, { 0.35f, 0.75f, 1.0f, 1.0f } };
+    constexpr int kStarCount = 3;          // 頭の上で回る星の数
+    constexpr Vector4 kStarColors[kStarCount] = { { 1.0f, 0.78f, 0.12f, 1.0f }, { 1.0f, 0.42f, 0.62f, 1.0f }, { 0.35f, 0.75f, 1.0f, 1.0f } };
     constexpr float kFastForward = 6.0f;   // 早送りの速さ
     constexpr float kCoverFade = 0.35f;    // くしゃくしゃの始め、写したままの色から陰影の付いた色へ変わる割合
     constexpr float kShake = 0.06f;        // くしゃくしゃの瞬間の揺れ(m)
@@ -63,6 +65,44 @@ namespace {
     constexpr float kHoldShare = 0.3f;     // 開く段のはじめ、紙玉のまま弾んでいる割合
     constexpr float kFlatShare = 0.35f;    // 開く段の終わり、光なしの絵（写したままの色）へなじませる割合
     constexpr float kUnscreenTime = 0.3f;  // 文字とボタンをしまう時間（看板は残す）
+    constexpr float kSeVolume = 0.9f;      // 効果音の音量（ふつう）
+    constexpr float kSoftSeVolume = 0.7f;  // 効果音の音量（ひかえめ：種明かし・ぴよぴよ）
+    constexpr float kHitShake = 0.05f;     // ぶつかった瞬間の揺れ(m)
+    constexpr float kHitShakeSpeed = 80.0f; // ぶつかった瞬間の揺れの速さ(ラジアン/秒)
+    constexpr float kBoardThickness = 0.05f; // 奥のフェルトの板の厚み(m)
+    constexpr float kShakeFade = 0.4f;     // くしゃくしゃの揺れが収まるまで（丸める段に対する割合）
+    constexpr float kShakeSpeed = 70.0f;   // くしゃくしゃの揺れの速さ(ラジアン/秒)
+    constexpr float kShakeUpShare = 0.6f;  // くしゃくしゃの揺れの縦の大きさ（横に対する割合）
+    constexpr float kBallPop = 0.25f;      // 紙玉が弾んでふくらむ割合
+    constexpr float kCrumpleBoost = 1.6f;  // 丸まり具合に対する折れ目の立ち方（倍率）
+    constexpr float kFoldShare = 0.75f;    // 看板を丸める長さ（丸める段の長さに対する割合）
+    constexpr float kShortFreeze = 0.3f;   // 短い版：止まる段の長さ(秒)
+    constexpr float kShortCrumple = 0.55f; // 短い版：丸める段の長さ(秒)
+    constexpr float kShortRebuild = 0.55f; // 短い版：組み上げる段の長さ(秒)
+    constexpr float kBoxWallThickness = 0.6f; // 段ボール箱の壁の厚み(m)
+    constexpr int kBoxWallCount = 4;       // 段ボール箱の壁の数（前後左右）
+    constexpr float kWallTileSize = 4.0f;  // 段ボール箱の壁の模様 1 枚の大きさ(m)
+    constexpr float kInstantClose = 0.01f; // 画面をすぐしまう時の時間(秒)
+    constexpr float kMinPhaseLength = 0.01f; // 段の長さの下限（0 で割らないため。秒）
+    // やられの演技の動き
+    constexpr float kLandSquash = 0.1f;    // 着地でつぶれる量（縦の大きさの割合）
+    constexpr float kLandSquashExtra = 0.04f; // 着地のつぶれが続く延長（止まる段に対する割合）
+    constexpr float kRiseStretch = 0.08f;  // 起き上がる時に縦に伸びる量（縦の大きさの割合）
+    constexpr float kDizzyRoll = 0.22f;    // くらくらの左右の傾き(ラジアン)
+    constexpr float kDizzyRollWaves = 5.0f; // くらくらの間に左右に揺れる回数（半周期の数）
+    constexpr float kDizzyRollBase = 0.6f; // くらくらの揺れのはじめの大きさ（割合）
+    constexpr float kDizzyRollGrow = 0.4f; // くらくらの揺れが大きくなる分（割合）
+    constexpr float kDizzyWobble = 0.3f;   // くらくらで向きが行きつ戻りつする量(ラジアン)
+    constexpr float kDizzyWobbleWaves = 3.0f; // 向きが行きつ戻りつする回数（半周期の数）
+    constexpr float kSitSquash = 0.22f;    // しりもちで縦につぶれる量（縦の大きさの割合）
+    constexpr float kFallPitch = 1.1f;     // あおむけに倒れる角度(ラジアン。顔が隠れない所まで)
+    constexpr float kFirstBounceShare = 0.36f; // EaseOutBounce が初めて地面に着く所（倒れる段に対する割合）
+    constexpr float kStarAppearShare = 0.08f;  // 星がポンと出る長さ（止まる段に対する割合）
+    constexpr float kStarSlowShare = 0.45f;    // 倒れた後の星の回る速さ（割合）
+    constexpr float kMinDepthLengthSq = 1e-8f; // 奥向きの長さ²がこれ以下なら +Z を使う
+    constexpr float kStarRingFlatten = 0.55f;  // 星の輪の奥行きのつぶし方（横に対する割合）
+    constexpr float kStarBob = 0.06f;          // 星の上下の揺れ(m)
+    constexpr float kStarRoll = 0.6f;          // 回る角度に対する星自身の傾き（割合）
 
     // ベクトルの計算は、エンジンの VectorMath を使う（前は、同じ物をこのファイルの中にも書いていた）
     using VectorMath::Add;
@@ -96,15 +136,6 @@ namespace {
         if ( obj ) { obj->SetPipelineType(PipelineType::Object3D_WrapUV); }
         return obj;
     }
-    void Transition(ID3D12GraphicsCommandList* commandList, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after){
-        D3D12_RESOURCE_BARRIER barrier {};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = resource;
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier.Transition.StateBefore = before;
-        barrier.Transition.StateAfter = after;
-        commandList->ResourceBarrier(1, &barrier);
-    }
 }
 
 // =====================================================================
@@ -128,6 +159,17 @@ public:
 protected:
     // 今使っている秒数の組（フル版か短縮版）
     static const Timing& TimingOf(const GameOverSequence& s){ return s.short_ ? s.shortTiming_ : s.full_; }
+    // 紙玉がポンと弾んで開く（開く・組み上げの段で共通）。length＝段の長さ、spin＝丸まっている時の回し具合（向きは符号で）
+    static void UpdateBallOpen(GameOverSequence& s, float t, float dt, float length, float spin){
+        const float hold = Easing::Clamp01(t / kHoldShare);
+        const float open = Easing::Clamp01(( t - kHoldShare ) / ( 1.0f - kHoldShare ));
+        if ( t >= kHoldShare && s.time_ - dt < length * kHoldShare ) { AudioManager::GetInstance()->PlayWave(kBasaSe, false, kSeVolume); }
+        const float pop = 1.0f + kBallPop * std::sin(hold * kPi); // 弾む（紙玉が少しふくらむ）
+        const float e = Easing::EaseOutCubic(open);
+        s.sheet_.SetBall(1.0f - e, s.sheetHeight_ * kBallShare * pop, spin * ( 1.0f - e ));
+        s.sheet_.SetCrumple(( std::min )( ( 1.0f - e ) * kCrumpleBoost, 1.0f ));
+        s.sheet_.SetCoverAlpha(Easing::Clamp01(( open - ( 1.0f - kFlatShare ) ) / kFlatShare));
+    }
 };
 
 // P0 止まる：ぶつかった瞬間に画面が少し揺れる。恐竜はやられの演技
@@ -135,14 +177,14 @@ class GameOverSequence::FreezeState final : public PhaseState {
 public:
     float Length(const GameOverSequence& s) const override{ return TimingOf(s).freeze; }
     void Enter(GameOverSequence& s) override{
-        AudioManager::GetInstance()->PlayWave(kFreezeSe, false, 0.9f); // ぶつかった
+        AudioManager::GetInstance()->PlayWave(kFreezeSe, false, kSeVolume); // ぶつかった
         s.defeatPrev_ = 0.0f;
         s.starAngle_ = 0.0f;
     }
     void Update(GameOverSequence& s, float t, float /*dt*/) override{
         // ぶつかった瞬間：画面が少しだけ揺れる
         const float hit = Easing::Clamp01(t / kHitEnd);
-        const float shake = 0.05f * ( 1.0f - hit ) * std::sin(s.time_ * 80.0f);
+        const float shake = kHitShake * ( 1.0f - hit ) * std::sin(s.time_ * kHitShakeSpeed);
         s.camPos_ = Add(s.startPos_, Multiply(s.right_, shake));
         if ( t >= 1.0f ) { s.camPos_ = s.startPos_; s.Enter(Phase::Reveal); }
     }
@@ -154,7 +196,7 @@ public:
     float Length(const GameOverSequence& s) const override{ return TimingOf(s).reveal; }
     void Enter(GameOverSequence& s) override{
         if ( Length(s) <= 0.0f ) { s.Enter(Phase::Capture); return; }
-        AudioManager::GetInstance()->PlayWave(kRevealSe, false, 0.7f);
+        AudioManager::GetInstance()->PlayWave(kRevealSe, false, kSoftSeVolume);
     }
     void Update(GameOverSequence& s, float t, float /*dt*/) override{
         // 注視点はそのまま、手前へ引いて上がり、画角を広げる → 箱のふちが見える
@@ -199,7 +241,7 @@ public:
             const float spread = ( s.sheetDistance_ + kBoardBehind ) / s.sheetDistance_;
             s.board_->SetTranslation(Add(s.camPos_, Multiply(s.forward_, s.sheetDistance_ + kBoardBehind)));
             s.board_->SetRotation(RotationOf(s.forward_));
-            s.board_->SetScale({ s.sheetWidth_ * spread, s.sheetHeight_ * spread, 0.05f });
+            s.board_->SetScale({ s.sheetWidth_ * spread, s.sheetHeight_ * spread, kBoardThickness });
         }
         s.restoreRequested_ = true; // 見えていない間に、シーンはチェックポイントへ戻す
         AudioManager::GetInstance()->PlayWave(kCrumpleSe, false, 1.0f);
@@ -210,8 +252,8 @@ public:
         s.SetBall(e, kBallSpin * e);
         s.sheet_.SetCoverAlpha(1.0f - Easing::EaseInOutSine(Easing::Clamp01(t / kCoverFade)));
         // グシャッとした瞬間に、画面が少し揺れる
-        const float shake = kShake * ( 1.0f - Easing::Clamp01(t / 0.4f) ) * std::sin(s.time_ * 70.0f);
-        s.camPos_ = Add(s.startPos_, Add(Multiply(s.right_, shake), Multiply(s.up_, shake * 0.6f)));
+        const float shake = kShake * ( 1.0f - Easing::Clamp01(t / kShakeFade) ) * std::sin(s.time_ * kShakeSpeed);
+        s.camPos_ = Add(s.startPos_, Add(Multiply(s.right_, shake), Multiply(s.up_, shake * kShakeUpShare)));
         if ( t >= 1.0f ) { s.camPos_ = s.startPos_; s.Enter(Phase::Open); }
     }
 };
@@ -229,15 +271,7 @@ public:
     }
     void Update(GameOverSequence& s, float t, float dt) override{
         // 紙玉がポンと弾んで、開くと看板になっている
-        const float length = Length(s);
-        const float hold = Easing::Clamp01(t / kHoldShare);
-        const float open = Easing::Clamp01(( t - kHoldShare ) / ( 1.0f - kHoldShare ));
-        if ( t >= kHoldShare && s.time_ - dt < length * kHoldShare ) { AudioManager::GetInstance()->PlayWave(kBasaSe, false, 0.9f); }
-        const float pop = 1.0f + 0.25f * std::sin(hold * kPi); // 弾む（紙玉が少しふくらむ）
-        const float e = Easing::EaseOutCubic(open);
-        s.sheet_.SetBall(1.0f - e, s.sheetHeight_ * kBallShare * pop, kBallSpin * ( 1.0f - e ));
-        s.sheet_.SetCrumple(( std::min )( ( 1.0f - e ) * 1.6f, 1.0f ));
-        s.sheet_.SetCoverAlpha(Easing::Clamp01(( open - ( 1.0f - kFlatShare ) ) / kFlatShare));
+        UpdateBallOpen(s, t, dt, Length(s), kBallSpin);
         if ( t >= 1.0f ) { s.sheet_.SetVisible(false); s.Enter(Phase::Screen); }
     }
 };
@@ -249,7 +283,7 @@ public:
     void Enter(GameOverSequence& s) override{
         s.screen_.SetBackground(0.0f); // 奥のフェルトと同じ絵を、少しずつ重ねる（Update）
         s.screen_.Open(Length(s), true); // 看板はもう開いている
-        AudioManager::GetInstance()->PlayWave(kScreenSe, false, 0.9f);
+        AudioManager::GetInstance()->PlayWave(kScreenSe, false, kSeVolume);
     }
     void Update(GameOverSequence& s, float /*t*/, float /*dt*/) override{
         // 画面の地（スプライト）を、奥のフェルトの上に重ねてなじませる（同じ絵なので、切り替わりは見えない）
@@ -310,7 +344,7 @@ public:
 // 看板が真ん中へ丸まって紙玉になる
 class GameOverSequence::FoldState final : public PhaseState {
 public:
-    float Length(const GameOverSequence& s) const override{ return TimingOf(s).crumple * 0.75f; }
+    float Length(const GameOverSequence& s) const override{ return TimingOf(s).crumple * kFoldShare; }
     void Enter(GameOverSequence& s) override{
         // 看板（スプライト）を、同じ所・同じ大きさの紙に替えてから丸める。画面の地（スプライト）も外す
         //   （スプライトは 3D の紙より手前に描かれるので、残すと紙が隠れる。奥に同じ絵の板があるので見た目は変わらない）
@@ -322,7 +356,7 @@ public:
         s.PlaceSheetBoard();
         s.SetBall(0.0f, 0.0f);
         s.sheet_.SetVisible(true);
-        AudioManager::GetInstance()->PlayWave(kCrumpleSe, false, 0.9f);
+        AudioManager::GetInstance()->PlayWave(kCrumpleSe, false, kSeVolume);
     }
     void Update(GameOverSequence& s, float t, float /*dt*/) override{
         const float e = Easing::EaseInOutCubic(t);
@@ -344,15 +378,7 @@ public:
         s.PlaceSheetFull();
     }
     void Update(GameOverSequence& s, float t, float dt) override{
-        const float length = Length(s);
-        const float hold = Easing::Clamp01(t / kHoldShare);
-        const float open = Easing::Clamp01(( t - kHoldShare ) / ( 1.0f - kHoldShare ));
-        if ( t >= kHoldShare && s.time_ - dt < length * kHoldShare ) { AudioManager::GetInstance()->PlayWave(kBasaSe, false, 0.9f); }
-        const float pop = 1.0f + 0.25f * std::sin(hold * kPi);
-        const float e = Easing::EaseOutCubic(open);
-        s.sheet_.SetBall(1.0f - e, s.sheetHeight_ * kBallShare * pop, -kBallSpin * ( 1.0f - e ));
-        s.sheet_.SetCrumple(( std::min )( ( 1.0f - e ) * 1.6f, 1.0f ));
-        s.sheet_.SetCoverAlpha(Easing::Clamp01(( open - ( 1.0f - kFlatShare ) ) / kFlatShare));
+        UpdateBallOpen(s, t, dt, Length(s), -kBallSpin); // 組み上げは逆回しで開く
         if ( t >= 1.0f ) {
             // 紙は画面ぴったりで再開の絵になった：再開のカメラへ切り替えて、紙を外す（見た目は同じ）
             s.sheet_.SetVisible(false);
@@ -412,7 +438,7 @@ void GameOverSequence::Initialize(){
     for ( const char* se : { kFreezeSe, kRevealSe, kScreenSe, kCrumpleSe, kBasaSe, kDizzySe, kThudSe } ) { audio->LoadWave(se); }
     // 頭の上で回る星：白いフェルトの星の板に色を付ける（光なし・いつもカメラの方を向く）
     stars_.clear();
-    for ( int i = 0; i < 3; ++i ) {
+    for ( int i = 0; i < kStarCount; ++i ) {
         const std::string name = "go_star_" + std::to_string(i);
         ModelManager* modelManager = ModelManager::GetInstance();
         if ( !modelManager->FindModel(name) ) { modelManager->CreatePlaneModel(name, 1.0f, 1.0f); }
@@ -459,7 +485,7 @@ void GameOverSequence::LoadSettings(){
         timing.screen = t.value("screen", timing.screen);
         timing.rebuild = t.value("rebuild", timing.rebuild);
     };
-    shortTiming_ = { 0.3f, 0.0f, 0.55f, 0.5f, 0.5f, 0.55f };
+    shortTiming_ = { kShortFreeze, 0.0f, kShortCrumple, 0.5f, 0.5f, kShortRebuild };
     read("full", full_);
     read("short", shortTiming_);
     hearts_ = content.value("hearts", hearts_);
@@ -484,7 +510,7 @@ void GameOverSequence::SetStageBounds(const Vector3& min, const Vector3& max, fl
 void GameOverSequence::BuildBox(){
     walls_.clear();
     if ( !hasBounds_ ) { return; }
-    const float thickness = 0.6f;
+    const float thickness = kBoxWallThickness;
     const float bottom = boundsMin_.y - 1.0f;
     const float top = groundTop_ + boxRim_;
     const float height = top - bottom;
@@ -493,16 +519,16 @@ void GameOverSequence::BuildBox(){
     const float sizeZ = boundsMax_.z - boundsMin_.z;
     const float cx = ( boundsMin_.x + boundsMax_.x ) * 0.5f, cz = ( boundsMin_.z + boundsMax_.z ) * 0.5f;
     struct Wall { Vector3 center, size; };
-    const Wall walls[4] = {
+    const Wall walls[kBoxWallCount] = {
         { { cx, midY, boundsMin_.z - thickness * 0.5f }, { sizeX, height, thickness } },
         { { cx, midY, boundsMax_.z + thickness * 0.5f }, { sizeX, height, thickness } },
         { { boundsMin_.x - thickness * 0.5f, midY, cz }, { thickness, height, sizeZ } },
         { { boundsMax_.x + thickness * 0.5f, midY, cz }, { thickness, height, sizeZ } },
     };
-    for ( int i = 0; i < 4; ++i ) {
+    for ( int i = 0; i < kBoxWallCount; ++i ) {
         const Wall& wall = walls[i];
         const float length = ( std::max )( wall.size.x, wall.size.z );
-        auto obj = MakeTiledBox("go_wall_" + std::to_string(i), { length / 4.0f, height / 4.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f });
+        auto obj = MakeTiledBox("go_wall_" + std::to_string(i), { length / kWallTileSize, height / kWallTileSize, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f });
         if ( !obj ) { continue; }
         obj->SetTranslation(wall.center);
         obj->SetScale(wall.size);
@@ -541,7 +567,7 @@ void GameOverSequence::Abort(){
     phase_ = Phase::None;
     sheet_.SetVisible(false);
     screen_.SetBackground(0.0f);
-    screen_.Close(0.01f);
+    screen_.Close(kInstantClose);
     captureRequested_ = resumeShotRequested_ = false;
     restoreRequested_ = finished_ = false;
 }
@@ -570,7 +596,7 @@ void GameOverSequence::PlaceSheetBoard(){
 
 void GameOverSequence::SetBall(float amount, float spin){
     sheet_.SetBall(amount, sheetHeight_ * kBallShare, spin);
-    sheet_.SetCrumple(( std::min )( amount * 1.6f, 1.0f )); // 丸まりはじめから折れ目を立てる
+    sheet_.SetCrumple(( std::min )( amount * kCrumpleBoost, 1.0f )); // 丸まりはじめから折れ目を立てる
 }
 
 void GameOverSequence::Enter(Phase phase){
@@ -589,7 +615,7 @@ bool GameOverSequence::HidesScene() const{
 //   → しりもち → あおむけにぺたん（地面で1回弾む）→ そのまま、じっと（星だけゆっくり回る）
 bool GameOverSequence::DefeatPose(DefeatPoseData& out) const{
     if ( phase_ != Phase::Freeze && phase_ != Phase::Reveal && phase_ != Phase::Capture ) { return false; }
-    const float length = ( std::max )( PhaseLength(Phase::Freeze), 0.01f );
+    const float length = ( std::max )( PhaseLength(Phase::Freeze), kMinPhaseLength );
     const float u = phase_ == Phase::Freeze ? Easing::Clamp01(time_ / length) : 1.0f;
     auto part = [&](float a, float b){ return Easing::Clamp01(( u - a ) / ( b - a )); };
     out = DefeatPoseData {};
@@ -597,25 +623,25 @@ bool GameOverSequence::DefeatPose(DefeatPoseData& out) const{
     // 仰け反った形（とどめのスローの間の形）から起き上がる。着いた所で少しつぶれ、起きながら縦に伸びる
     const float turn = part(kHitEnd, kTurnEnd);
     out.pitch = kBendPitch * ( 1.0f - Easing::EaseOutBack(turn) );
-    out.squash = 1.0f - 0.1f * std::sin(part(0.0f, kHitEnd + 0.04f) * kPi) + 0.08f * std::sin(turn * kPi);
+    out.squash = 1.0f - kLandSquash * std::sin(part(0.0f, kHitEnd + kLandSquashExtra) * kPi) + kRiseStretch * std::sin(turn * kPi);
     // くらくら：左右にふらふら（だんだん大きく）
     const float dizzy = part(kTurnEnd, kDizzyEnd);
     if ( dizzy > 0.0f && dizzy < 1.0f ) {
-        out.roll = 0.22f * std::sin(dizzy * kPi * 5.0f) * std::sin(dizzy * kPi) * ( 0.6f + 0.4f * dizzy );
-        out.wobble = 0.3f * std::sin(dizzy * kPi * 3.0f) * std::sin(dizzy * kPi); // 行きつ戻りつしながら
+        out.roll = kDizzyRoll * std::sin(dizzy * kPi * kDizzyRollWaves) * std::sin(dizzy * kPi) * ( kDizzyRollBase + kDizzyRollGrow * dizzy );
+        out.wobble = kDizzyWobble * std::sin(dizzy * kPi * kDizzyWobbleWaves) * std::sin(dizzy * kPi); // 行きつ戻りつしながら
     }
     // 目を回して、ふらふらと画面から見て横向きへ（倒れる所が縮んで見えないように。横向きならほとんど回らない）
     out.spin = Easing::EaseInOutSine(dizzy);
     // しりもち：すとんと腰を落とす（縦につぶれる）
     const float sit = part(kDizzyEnd, kSitEnd);
     if ( sit > 0.0f ) {
-        out.squash = 1.0f - 0.22f * Easing::EaseOutBack(sit);
+        out.squash = 1.0f - kSitSquash * Easing::EaseOutBack(sit);
     }
     // あおむけにぺたん：後ろへ倒れて、地面で1回弾む。倒れながら、縦のつぶれは元へ
     const float fall = part(kSitEnd, kFallEnd);
     if ( fall > 0.0f ) {
-        out.pitch = -1.1f * Easing::EaseOutBounce(fall); // 倒れ切ると顔が隠れるので、少し起きた所で止める
-        out.squash = 1.0f - 0.22f * ( 1.0f - Easing::EaseOutQuad(fall) );
+        out.pitch = -kFallPitch * Easing::EaseOutBounce(fall); // 倒れ切ると顔が隠れるので、少し起きた所で止める
+        out.squash = 1.0f - kSitSquash * ( 1.0f - Easing::EaseOutQuad(fall) );
     }
     return true;
 }
@@ -623,17 +649,17 @@ bool GameOverSequence::DefeatPose(DefeatPoseData& out) const{
 // 頭の上で星がくるくる回る（くらくらの間にポンと出て、倒れた後もゆっくり回り続ける）
 void GameOverSequence::UpdateStars(float deltaTime){
     const bool acting = phase_ == Phase::Freeze || phase_ == Phase::Reveal || phase_ == Phase::Capture;
-    const float length = ( std::max )( PhaseLength(Phase::Freeze), 0.01f );
+    const float length = ( std::max )( PhaseLength(Phase::Freeze), kMinPhaseLength );
     const float u = phase_ == Phase::Freeze ? Easing::Clamp01(time_ / length) : 1.0f;
     // 音：くらくらの始めに「ぴよぴよ」、倒れて地面に着いた時に「ぺたん」
     if ( phase_ == Phase::Freeze ) {
-        if ( defeatPrev_ < kTurnEnd && u >= kTurnEnd ) { AudioManager::GetInstance()->PlayWave(kDizzySe, false, 0.7f); }
-        const float land = kSitEnd + ( kFallEnd - kSitEnd ) * 0.36f; // EaseOutBounce が初めて地面に着く所
-        if ( defeatPrev_ < land && u >= land ) { AudioManager::GetInstance()->PlayWave(kThudSe, false, 0.9f); }
+        if ( defeatPrev_ < kTurnEnd && u >= kTurnEnd ) { AudioManager::GetInstance()->PlayWave(kDizzySe, false, kSoftSeVolume); }
+        const float land = kSitEnd + ( kFallEnd - kSitEnd ) * kFirstBounceShare; // EaseOutBounce が初めて地面に着く所
+        if ( defeatPrev_ < land && u >= land ) { AudioManager::GetInstance()->PlayWave(kThudSe, false, kSeVolume); }
         defeatPrev_ = u;
     }
-    const float appear = Easing::EaseOutBack(Easing::Clamp01(( u - kTurnEnd ) / 0.08f));
-    const float speed = u < kSitEnd ? kStarSpin : kStarSpin * 0.45f; // 倒れたらゆっくり
+    const float appear = Easing::EaseOutBack(Easing::Clamp01(( u - kTurnEnd ) / kStarAppearShare));
+    const float speed = u < kSitEnd ? kStarSpin : kStarSpin * kStarSlowShare; // 倒れたらゆっくり
     starAngle_ += deltaTime * speed;
     starSize_ = acting ? kStarSize * appear : 0.0f;
 }
@@ -644,15 +670,15 @@ void GameOverSequence::DrawTransparent(){
     if ( phase_ != Phase::Freeze && phase_ != Phase::Reveal && phase_ != Phase::Capture ) { return; }
     // 輪はカメラから見た横・奥行きで回す（恐竜がどっちを向いていても、画面では同じ横長の輪）
     Vector3 depth { forward_.x, 0.0f, forward_.z };
-    depth = depth.x * depth.x + depth.z * depth.z > 1e-8f ? Normalize(depth) : Vector3 { 0.0f, 0.0f, 1.0f };
+    depth = depth.x * depth.x + depth.z * depth.z > kMinDepthLengthSq ? Normalize(depth) : Vector3 { 0.0f, 0.0f, 1.0f };
     const Vector3 side { depth.z, 0.0f, -depth.x };
     for ( size_t i = 0; i < stars_.size(); ++i ) {
         const float angle = starAngle_ + ( float ) i * 2.0f * kPi / ( float ) stars_.size();
-        Vector3 at = Add(head_, Add(Multiply(side, std::cos(angle) * kStarRadius), Multiply(depth, std::sin(angle) * kStarRadius * 0.55f)));
-        at.y += kStarAbove + 0.06f * std::sin(angle * 2.0f);
+        Vector3 at = Add(head_, Add(Multiply(side, std::cos(angle) * kStarRadius), Multiply(depth, std::sin(angle) * kStarRadius * kStarRingFlatten)));
+        at.y += kStarAbove + kStarBob * std::sin(angle * 2.0f);
         stars_[i]->SetTranslation(at);
         stars_[i]->SetScale({ starSize_, starSize_, starSize_ });
-        stars_[i]->SetRotation({ 0.0f, 0.0f, angle * 0.6f });
+        stars_[i]->SetRotation({ 0.0f, 0.0f, angle * kStarRoll });
         stars_[i]->Update();
         stars_[i]->Draw();
     }
@@ -717,11 +743,7 @@ void GameOverSequence::ApplyCamera(){
 }
 
 void GameOverSequence::Copy(ID3D12GraphicsCommandList* commandList, ID3D12Resource* source, ID3D12Resource* destination){
-    Transition(commandList, source, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    Transition(commandList, destination, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
-    commandList->CopyResource(destination, source);
-    Transition(commandList, destination, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    Transition(commandList, source, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    CopyShaderResource(commandList, source, destination);
 }
 
 void GameOverSequence::OnFrameComposed(ID3D12GraphicsCommandList* commandList, ID3D12Resource* finalTarget){

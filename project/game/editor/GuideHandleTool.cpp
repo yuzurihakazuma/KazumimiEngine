@@ -4,6 +4,7 @@
 #include "engine/rail/SplineRail.h"
 #include "engine/utils/Level/RailEditor.h"
 #include "engine/camera/Camera.h"
+#include "engine/camera/CameraAxes.h"
 #include "engine/graphics/DebugDraw.h"
 #include "externals/imgui/imgui.h"
 
@@ -140,15 +141,9 @@ void GuideHandleTool::DragNode(const SceneEditContext& context, int guide){
 	if ( io.MouseDelta.x == 0.0f && io.MouseDelta.y == 0.0f ) return;
 
 	// カメラの右/上ベクトル
-	Vector3 camRotation = context.camera->GetRotation();
-	float cosPitch = std::cos(camRotation.x), sinPitch = std::sin(camRotation.x);
-	float sinYaw = std::sin(camRotation.y), cosYaw = std::cos(camRotation.y);
-	Vector3 camForward { cosPitch * sinYaw, -sinPitch, cosPitch * cosYaw };
-	Vector3 camRight { cosYaw, 0.0f, -sinYaw };
-	Vector3 camUp {
-		camForward.y * camRight.z - camForward.z * camRight.y,
-		camForward.z * camRight.x - camForward.x * camRight.z,
-		camForward.x * camRight.y - camForward.y * camRight.x };
+	const CameraAxes axes = CameraAxesFromRotation(context.camera->GetRotation());
+	const Vector3& camRight = axes.right;
+	const Vector3& camUp = axes.up;
 	// 「1m動かすと画面で何px動くか」を実測してマウス移動量をメートルへ換算
 	Vector2 sp0, spR, spU;
 	if ( !context.ProjectToScreen(nodePos, sp0)
@@ -156,19 +151,10 @@ void GuideHandleTool::DragNode(const SceneEditContext& context, int guide){
 		|| !context.ProjectToScreen({ nodePos.x + camUp.x, nodePos.y + camUp.y, nodePos.z + camUp.z }, spU) ) {
 		return;
 	}
-	float rx = spR.x - sp0.x, ry = spR.y - sp0.y;
-	float ux = spU.x - sp0.x, uy = spU.y - sp0.y;
-	// 1mが2px未満にしか映らない極端な状況では換算を頭打ちにする
-	//（分母が小さすぎると1pxで何十mも飛ぶ暴走になるため）
-	float lenR2 = ( std::max )( rx * rx + ry * ry, 4.0f );
-	float lenU2 = ( std::max )( ux * ux + uy * uy, 4.0f );
-	float meterR = ( io.MouseDelta.x * rx + io.MouseDelta.y * ry ) / lenR2;
-	float meterU = ( io.MouseDelta.x * ux + io.MouseDelta.y * uy ) / lenU2;
-	if ( io.KeyShift ) { meterR = 0.0f; } // Shift=縦（高さ）だけ
-	if ( io.KeyCtrl )  { meterU = 0.0f; } // Ctrl=横だけ
-	Vector3 newPos { nodePos.x + camRight.x * meterR + camUp.x * meterU,
-	                 nodePos.y + camRight.y * meterR + camUp.y * meterU,
-	                 nodePos.z + camRight.z * meterR + camUp.z * meterU };
+	Vector2 meters = ScreenDeltaToCameraMeters({ io.MouseDelta.x, io.MouseDelta.y }, sp0, spR, spU);
+	if ( io.KeyShift ) { meters.x = 0.0f; } // Shift=縦（高さ）だけ
+	if ( io.KeyCtrl )  { meters.y = 0.0f; } // Ctrl=横だけ
+	Vector3 newPos = MoveOnCameraPlane(nodePos, axes, meters.x, meters.y);
 	railEditor->SetNodePosOf(guide, dragNode_, newPos);
 	ImGui::SetTooltip("X=%.1f Y=%.1f Z=%.1f%s", newPos.x, newPos.y, newPos.z,
 		io.KeyShift ? "（縦だけ）" : ( io.KeyCtrl ? "（横だけ）" : "" ));

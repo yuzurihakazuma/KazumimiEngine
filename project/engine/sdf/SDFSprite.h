@@ -3,6 +3,7 @@
 #include <d3d12.h>
 #include <wrl.h>
 #include "engine/sdf/SDFAtlas.h"
+#include "engine/sdf/SDFMeshBuffers.h"
 #include "engine/math/struct.h"   // Vector4
 
 namespace KazumimiEngine {
@@ -63,14 +64,10 @@ private:
     void RebuildGeometry(const SDFAtlas& atlas);
     void UpdateBuffers(const SDFAtlas& atlas);
 
-    struct Vertex { float x, y, u, v; };
+    using Vertex = SDFVertex;
+    using TransformCB = SDFTransformCB;
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> vertexBuffer_;
-    D3D12_VERTEX_BUFFER_VIEW vbv_ {};
-    Microsoft::WRL::ComPtr<ID3D12Resource> indexBuffer_;
-    D3D12_INDEX_BUFFER_VIEW ibv_ {};
-
-    struct TransformCB { float mat[16]; };
+    SDFMeshBuffers mesh_; // 板の頂点・インデックスバッファ
     Microsoft::WRL::ComPtr<ID3D12Resource> transformBuffer_;
     TransformCB* transformData_ = nullptr;
 
@@ -110,7 +107,6 @@ private:
     float glowWidth_ = 0.0f;
     float edgeBias_ = 0.5f;
 
-    uint32_t indexCount_ = 0;
     bool dirty_ = true;
 };
 

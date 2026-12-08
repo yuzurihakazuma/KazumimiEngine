@@ -53,7 +53,7 @@ namespace JsonFile {
     // 値そのもの（[x, y, z] の並び）を Vector3 にする。数 3 つの並びでなければ fallback
     Vector3 ToVector3(const nlohmann::json& value, const Vector3& fallback);
 
-    nlohmann::json ToJson(const Vector2& value);
+    nlohmann::json ToJson(Vector2 value);
     nlohmann::json ToJson(const Vector3& value);
     nlohmann::json ToJson(const Vector4& value);
 

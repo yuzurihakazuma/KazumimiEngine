@@ -29,57 +29,38 @@ void GPUParticleEditor::ScanFiles(){
 void GPUParticleEditor::ApplyPreset(int index){
 	if ( !emitter_ ) return;
 	GPUParticleEmitterData d = emitter_->GetData(); // 写しを直して、最後に書き戻す
-	switch ( index ) {
-	case 0: // 炎：上昇・短寿命・赤→黄
-		d.name = "fire";
-		d.emitRate = 60.0f;
-		d.velocity = { 0.0f, 2.0f, 0.0f };  d.velocitySpread = 0.6f;
-		d.lifeTimeMin = 0.4f; d.lifeTimeMax = 1.0f;
-		d.scaleMin = 0.2f;    d.scaleMax = 0.6f;
-		d.startColor = { 1.0f, 0.25f, 0.05f, 1.0f };
-		d.endColor   = { 1.0f, 0.9f,  0.1f, 0.0f };
-		d.gravityY = 0.5f; // 熱で少し上向き
-		break;
-	case 1: // 煙：ゆっくり上昇・長寿命・灰色フェード
-		d.name = "smoke";
-		d.emitRate = 15.0f;
-		d.velocity = { 0.0f, 0.8f, 0.0f };  d.velocitySpread = 0.3f;
-		d.lifeTimeMin = 2.0f; d.lifeTimeMax = 4.0f;
-		d.scaleMin = 0.5f;    d.scaleMax = 1.5f;
-		d.startColor = { 0.4f, 0.4f, 0.45f, 0.6f };
-		d.endColor   = { 0.7f, 0.7f, 0.75f, 0.0f };
-		d.gravityY = 0.1f;
-		break;
-	case 2: // 火花：全方向に飛び散る・重力で落ちる
-		d.name = "spark";
-		d.emitRate = 80.0f;
-		d.velocity = { 0.0f, 3.0f, 0.0f };  d.velocitySpread = 2.0f;
-		d.lifeTimeMin = 0.3f; d.lifeTimeMax = 0.8f;
-		d.scaleMin = 0.05f;   d.scaleMax = 0.15f;
-		d.startColor = { 1.0f, 0.9f, 0.5f, 1.0f };
-		d.endColor   = { 1.0f, 0.4f, 0.1f, 0.0f };
-		d.gravityY = -3.0f;
-		break;
-	case 3: // 雪：ふわふわ落ちる・白
-		d.name = "snow";
-		d.emitRate = 25.0f;
-		d.velocity = { 0.0f, -0.5f, 0.0f }; d.velocitySpread = 0.4f;
-		d.lifeTimeMin = 3.0f; d.lifeTimeMax = 6.0f;
-		d.scaleMin = 0.05f;   d.scaleMax = 0.2f;
-		d.startColor = { 1.0f, 1.0f, 1.0f, 0.9f };
-		d.endColor   = { 1.0f, 1.0f, 1.0f, 0.0f };
-		d.gravityY = -0.1f;
-		break;
-	case 4: // 魔法：ゆらめく紫・上昇
-		d.name = "magic";
-		d.emitRate = 40.0f;
-		d.velocity = { 0.0f, 1.2f, 0.0f };  d.velocitySpread = 0.8f;
-		d.lifeTimeMin = 0.8f; d.lifeTimeMax = 1.8f;
-		d.scaleMin = 0.1f;    d.scaleMax = 0.4f;
-		d.startColor = { 0.6f, 0.2f, 1.0f, 1.0f };
-		d.endColor   = { 0.1f, 0.6f, 1.0f, 0.0f };
-		d.gravityY = 0.0f;
-		break;
+	// プリセットの番号と同じ順の表（値が違うだけなので、分岐ではなく表で持つ）
+	struct Preset {
+		const char* name;
+		float emitRate;
+		Vector3 velocity; float velocitySpread;
+		float lifeTimeMin, lifeTimeMax;
+		float scaleMin, scaleMax;
+		Vector4 startColor, endColor;
+		float gravityY;
+	};
+	static const Preset kPresets[] = {
+		// 炎：上昇・短寿命・赤→黄（重力は熱で少し上向き）
+		{ "fire",  60.0f, { 0.0f, 2.0f, 0.0f },  0.6f, 0.4f, 1.0f, 0.2f,  0.6f,  { 1.0f, 0.25f, 0.05f, 1.0f }, { 1.0f, 0.9f, 0.1f, 0.0f },   0.5f },
+		// 煙：ゆっくり上昇・長寿命・灰色フェード
+		{ "smoke", 15.0f, { 0.0f, 0.8f, 0.0f },  0.3f, 2.0f, 4.0f, 0.5f,  1.5f,  { 0.4f, 0.4f, 0.45f, 0.6f },  { 0.7f, 0.7f, 0.75f, 0.0f },  0.1f },
+		// 火花：全方向に飛び散る・重力で落ちる
+		{ "spark", 80.0f, { 0.0f, 3.0f, 0.0f },  2.0f, 0.3f, 0.8f, 0.05f, 0.15f, { 1.0f, 0.9f, 0.5f, 1.0f },   { 1.0f, 0.4f, 0.1f, 0.0f },   -3.0f },
+		// 雪：ふわふわ落ちる・白
+		{ "snow",  25.0f, { 0.0f, -0.5f, 0.0f }, 0.4f, 3.0f, 6.0f, 0.05f, 0.2f,  { 1.0f, 1.0f, 1.0f, 0.9f },   { 1.0f, 1.0f, 1.0f, 0.0f },   -0.1f },
+		// 魔法：ゆらめく紫・上昇
+		{ "magic", 40.0f, { 0.0f, 1.2f, 0.0f },  0.8f, 0.8f, 1.8f, 0.1f,  0.4f,  { 0.6f, 0.2f, 1.0f, 1.0f },   { 0.1f, 0.6f, 1.0f, 0.0f },   0.0f },
+	};
+	if ( index >= 0 && index < ( int ) std::size(kPresets) ) {
+		const Preset& preset = kPresets[index];
+		d.name = preset.name;
+		d.emitRate = preset.emitRate;
+		d.velocity = preset.velocity;       d.velocitySpread = preset.velocitySpread;
+		d.lifeTimeMin = preset.lifeTimeMin; d.lifeTimeMax = preset.lifeTimeMax;
+		d.scaleMin = preset.scaleMin;       d.scaleMax = preset.scaleMax;
+		d.startColor = preset.startColor;
+		d.endColor = preset.endColor;
+		d.gravityY = preset.gravityY;
 	}
 	emitter_->UpdateData(d);
 }

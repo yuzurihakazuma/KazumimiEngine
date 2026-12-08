@@ -1,5 +1,6 @@
 #pragma once
 #include "game/scene/BaseScene.h"
+#include "game/scene/PictureBookLook.h"
 #include "engine/3d/obj/Obj3dCommon.h"
 #include "engine/rail/SplineRail.h"
 #include "game/rail/RoadMesh.h"
@@ -134,10 +135,7 @@ private:
 	std::unique_ptr<KazumimiEngine::SDFText> guideText_;
 
 	// 見た目（タイトルと同じ絵本風）。離れる時に元へ戻す
-	KazumimiEngine::Obj3dCommon::DirectionalLightData savedLight_ {};
-	float savedPointIntensity_ = 0.0f;
-	float savedSpotIntensity_ = 0.0f;
-	bool  lightSaved_ = false;
+	PictureBookLook look_;
 	float tiltStrength_ = 5.0f;
 	float tiltCenterY_ = 0.52f;
 	float tiltHalfWidth_ = 0.3f;

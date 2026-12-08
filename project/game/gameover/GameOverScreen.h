@@ -25,7 +25,7 @@ public:
     // しまう（全部ちぢんで消える）。keepBoard＝板だけ残す（そのあと板の紙が丸まる）
     void Close(float duration, bool keepBoard = false);
     void SetBoardVisible(bool visible){ boardVisible_ = visible; }
-    const KazumimiEngine::Vector2& BoardSize() const{ return boardSize_; } // 板の絵の大きさ（1920×1080 基準の画素）
+    KazumimiEngine::Vector2 BoardSize() const{ return boardSize_; } // 板の絵の大きさ（1920×1080 基準の画素）
     void SetBackground(float alpha){ backgroundAlpha_ = alpha; }
     void SetChoice(int choice);
     bool IsOpened() const;
@@ -39,7 +39,7 @@ private:
     // 状態ごとのクラス（中身は cpp）
     class ScreenState;
     struct States;
-    void DrawAt(KazumimiEngine::Sprite* sprite, const KazumimiEngine::Vector2& size, float x, float y, float scale, float alpha, float rotation = 0.0f);
+    void DrawAt(KazumimiEngine::Sprite* sprite, KazumimiEngine::Vector2 size, float x, float y, float scale, float alpha, float rotation = 0.0f);
 
     std::unique_ptr<KazumimiEngine::Sprite> background_, board_, title_, dino_, enemy_, hand_;
     std::unique_ptr<KazumimiEngine::Sprite> buttons_[2], buttonsOn_[2];

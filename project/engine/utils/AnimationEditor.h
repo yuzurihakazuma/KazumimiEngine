@@ -32,6 +32,9 @@ public:
     void SetCamera(const Camera* camera) { camera_ = camera; }
 
 private:
+    // 番号のキーフレームへ飛ぶ（選択・時間・対象の姿をそろえる）
+    void JumpToKeyframe(const CustomAnimationTrack& track, IAnimatable* target, int index);
+
     const Camera* camera_ = nullptr; // カメラ（所有しない）
 
     // 編集対象オブジェクト一覧（所有しない）

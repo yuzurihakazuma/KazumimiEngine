@@ -21,6 +21,10 @@ namespace KazumimiEngine {
 
 using namespace MatrixMath;
 
+namespace {
+	constexpr float kSpriteFarZ = 100.0f; // スプライトの正射影の奥の端
+}
+
 
 std::unique_ptr<Sprite> Sprite::Create(const std::string& textureName, Vector2 position, const Vector4& color, Vector2 anchorpoint) {
 	// コマンドリストが必要なら取得（TextureManagerの仕様による）
@@ -71,7 +75,7 @@ void Sprite::SetTexture(uint32_t textureIndex) {
 
 }
 
-void Sprite::SetAnchorPoint(const Vector2& anchorPoint) {
+void Sprite::SetAnchorPoint(Vector2 anchorPoint) {
 	anchorPoint_ = anchorPoint;
 	isDirty_ = true;     // フラグを立てる
 	UpdateVertexData();  // 頂点更新
@@ -118,7 +122,7 @@ void Sprite::Update(){
 	float screenH = static_cast< float >( WindowProc::GetInstance()->GetClientHeight() );
 
 
-	Matrix4x4 projectionMatrix = Orthographic(0.0f, 0.0f, screenW, screenH, 0.0f, 100.0f);
+	Matrix4x4 projectionMatrix = Orthographic(0.0f, 0.0f, screenW, screenH, 0.0f, kSpriteFarZ);
 	Matrix4x4 viewProjection = Multiply(viewMatrix, projectionMatrix);
 	Matrix4x4 worldViewProjectionMatrix = Multiply(worldMatrix, viewProjection);
 	transformationMatrixData_->WVP = worldViewProjectionMatrix;
@@ -164,7 +168,7 @@ void Sprite::Draw(){
 	}
 
 	//描画！(DraoCall/ドローコール)
-	commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
+	commandList->DrawIndexedInstanced(kIndexCount, 1, 0, 0, 0);
 
 
 
@@ -176,7 +180,7 @@ void Sprite::Draw(){
 void Sprite::CreateVertexBuffer(){
 
 	// 頂点リソースを作成（例: 4頂点）
-	vertexResource_ = spriteCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(VertexData) * 4);
+	vertexResource_ = spriteCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(VertexData) * kVertexCount);
 	if ( !vertexResource_ ) {
 		OutputDebugStringA("Sprite::Initialize: CreateBufferResource(vertex) failed\n");
 		return; // またはエラーフラグをセットして処理中断
@@ -184,7 +188,7 @@ void Sprite::CreateVertexBuffer(){
 
 	// ビューの設定
 	vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
-	vertexBufferView_.SizeInBytes = sizeof(VertexData) * 4;
+	vertexBufferView_.SizeInBytes = sizeof(VertexData) * kVertexCount;
 	vertexBufferView_.StrideInBytes = sizeof(VertexData);
 
 	// マップしてポインタ取得（HRESULTを確認）
@@ -199,13 +203,13 @@ void Sprite::CreateVertexBuffer(){
 // indexバッファ作成
 void Sprite::CreateIndexBuffer(){
 
-	indexResource_ = spriteCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(uint32_t) * 6);
+	indexResource_ = spriteCommon_->GetDxCommon()->GetResourceFactory()->CreateBufferResource(sizeof(uint32_t) * kIndexCount);
 
 	// リソースの先頭のアドレスから使う
 	indexBufferView_.BufferLocation = indexResource_->GetGPUVirtualAddress();
 
 	//使用するリソースのサイズはindex6つ分のサイズ 
-	indexBufferView_.SizeInBytes = sizeof(uint32_t) * 6;
+	indexBufferView_.SizeInBytes = sizeof(uint32_t) * kIndexCount;
 
 	// indexはuint32_tとする
 	indexBufferView_.Format = DXGI_FORMAT_R32_UINT;
@@ -289,9 +293,9 @@ void Sprite::UpdateVertexData(){
 
 	// 四すみを直接指定している時は、その位置をそのまま使う（台形など）
 	if ( useCorners_ ) {
-		const Vector2 order[4] = { corners_[0], corners_[2], corners_[1], corners_[3] }; // 左上・左下・右上・右下（頂点の並び）
-		const Vector2 uvs[4] = { { texLeft, texTop }, { texLeft, texBottom }, { texRight, texTop }, { texRight, texBottom } };
-		for ( int i = 0; i < 4; ++i ) {
+		const Vector2 order[kVertexCount] = { corners_[0], corners_[2], corners_[1], corners_[3] }; // 左上・左下・右上・右下（頂点の並び）
+		const Vector2 uvs[kVertexCount] = { { texLeft, texTop }, { texLeft, texBottom }, { texRight, texTop }, { texRight, texBottom } };
+		for ( int i = 0; i < kVertexCount; ++i ) {
 			vertexData_[i].position = { order[i].x, order[i].y, 0.0f, 1.0f };
 			vertexData_[i].texcoord = uvs[i];
 			vertexData_[i].normal = { 0.0f, 0.0f, -1.0f };
@@ -323,7 +327,7 @@ void Sprite::UpdateVertexData(){
 
 
 // 四すみを直接指定する（台形など）
-void Sprite::SetCorners(const Vector2& topLeft, const Vector2& topRight, const Vector2& bottomLeft, const Vector2& bottomRight){
+void Sprite::SetCorners(Vector2 topLeft, Vector2 topRight, Vector2 bottomLeft, Vector2 bottomRight){
 	corners_[0] = topLeft;
 	corners_[1] = topRight;
 	corners_[2] = bottomLeft;

@@ -9,13 +9,16 @@
 #include "engine/math/Matrix4x4.h"
 
 namespace KazumimiEngine {
+namespace {
+constexpr int kQuadVertexCount = 4; // 板 1 枚の頂点数
+constexpr int kQuadIndexCount = 6; // 板 1 枚のインデックス数(三角形 2 つ)
+constexpr int kMatrixElementCount = 16; // 4x4 行列の要素数
+} // namespace
+
 
 void SDFSprite::Initialize() {
-    auto factory = ResourceFactory::GetInstance();
-    transformBuffer_ = factory->CreateBufferResource(sizeof(TransformCB));
-    transformBuffer_->Map(0, nullptr, reinterpret_cast<void**>( &transformData_ ));
-    paramsBuffer_ = factory->CreateBufferResource(sizeof(ParamsCB));
-    paramsBuffer_->Map(0, nullptr, reinterpret_cast<void**>( &paramsData_ ));
+    transformData_ = static_cast<TransformCB*>( CreateSDFMappedBuffer(transformBuffer_, sizeof(TransformCB)) );
+    paramsData_ = static_cast<ParamsCB*>( CreateSDFMappedBuffer(paramsBuffer_, sizeof(ParamsCB)) );
     dirty_ = true;
 }
 
@@ -42,7 +45,7 @@ void SDFSprite::SetScreenMode() {
 
 // 1枚分の四角形を作り直す
 void SDFSprite::RebuildGeometry(const SDFAtlas& atlas) {
-    indexCount_ = 0;
+    mesh_.Clear();
 
     const SDFSpriteInfo* info = atlas.GetSprite(spriteName_);
     // 名前未指定/不一致なら最初のスプライトを使う（アトラス1枚=1画像の場合に便利）
@@ -51,7 +54,7 @@ void SDFSprite::RebuildGeometry(const SDFAtlas& atlas) {
     }
     if ( !info ) return;
 
-    Vertex vertices[4];
+    Vertex vertices[kQuadVertexCount];
     if ( use3D_ ) {
         // 3D: 原点中心の板（高さ=worldScale、幅=アスペクト比から）。配置はWVP側で行う
         float aspect = ( info->height > 0.0f ) ? ( info->width / info->height ) : 1.0f;
@@ -72,28 +75,9 @@ void SDFSprite::RebuildGeometry(const SDFAtlas& atlas) {
         vertices[2] = { x0, y1, info->u0, info->v1 };
         vertices[3] = { x1, y1, info->u1, info->v1 };
     }
-    uint32_t indices[6] = { 0, 1, 2, 1, 3, 2 };
+    uint32_t indices[kQuadIndexCount] = { 0, 1, 2, 1, 3, 2 };
 
-    auto factory = ResourceFactory::GetInstance();
-
-    vertexBuffer_ = factory->CreateBufferResource(sizeof(vertices));
-    void* mapped = nullptr;
-    vertexBuffer_->Map(0, nullptr, &mapped);
-    std::memcpy(mapped, vertices, sizeof(vertices));
-    vertexBuffer_->Unmap(0, nullptr);
-    vbv_.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();
-    vbv_.SizeInBytes = sizeof(vertices);
-    vbv_.StrideInBytes = sizeof(Vertex);
-
-    indexBuffer_ = factory->CreateBufferResource(sizeof(indices));
-    indexBuffer_->Map(0, nullptr, &mapped);
-    std::memcpy(mapped, indices, sizeof(indices));
-    indexBuffer_->Unmap(0, nullptr);
-    ibv_.BufferLocation = indexBuffer_->GetGPUVirtualAddress();
-    ibv_.SizeInBytes = sizeof(indices);
-    ibv_.Format = DXGI_FORMAT_R32_UINT;
-
-    indexCount_ = 6;
+    mesh_.Upload(vertices, kQuadVertexCount, indices, kQuadIndexCount);
 }
 
 void SDFSprite::UpdateBuffers(const SDFAtlas& atlas) {
@@ -103,19 +87,10 @@ void SDFSprite::UpdateBuffers(const SDFAtlas& atlas) {
             // 3D: WVP = ワールド(平行移動) × カメラのビュー射影
             Matrix4x4 world = MatrixMath::MakeTranslate(worldPos3D_);
             Matrix4x4 wvp = MatrixMath::Multiply(world, camera->GetViewProjectionMatrix());
-            std::memcpy(transformData_->mat, &wvp, sizeof(float) * 16);
+            std::memcpy(transformData_->mat, &wvp, sizeof(float) * kMatrixElementCount);
         } else {
             // 2D: スクリーン座標の正射影
-            auto dxCommon = DirectXCommon::GetInstance();
-            float W = static_cast<float>( dxCommon->GetClientWidth() );
-            float H = static_cast<float>( dxCommon->GetClientHeight() );
-            std::memset(transformData_, 0, sizeof(TransformCB));
-            transformData_->mat[0] = 2.0f / W;
-            transformData_->mat[5] = -2.0f / H;
-            transformData_->mat[10] = 1.0f;
-            transformData_->mat[12] = -1.0f;
-            transformData_->mat[13] = 1.0f;
-            transformData_->mat[15] = 1.0f;
+            WriteSDFScreenOrtho(transformData_);
         }
     }
     if ( paramsData_ ) {
@@ -150,14 +125,9 @@ void SDFSprite::Update(const SDFAtlas& atlas) {
 }
 
 void SDFSprite::Draw(ID3D12GraphicsCommandList* commandList, const SDFAtlas& atlas) {
-    if ( indexCount_ == 0 ) return;
+    if ( mesh_.GetIndexCount() == 0 ) return;
 
-    commandList->IASetVertexBuffers(0, 1, &vbv_);
-    commandList->IASetIndexBuffer(&ibv_);
-    commandList->SetGraphicsRootConstantBufferView(0, transformBuffer_->GetGPUVirtualAddress()); // b0
-    commandList->SetGraphicsRootConstantBufferView(1, paramsBuffer_->GetGPUVirtualAddress());    // b1
-    SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(2, atlas.GetSrvIndex());           // t0
-    commandList->DrawIndexedInstanced(indexCount_, 1, 0, 0, 0);
+    mesh_.Draw(commandList, transformBuffer_->GetGPUVirtualAddress(), paramsBuffer_->GetGPUVirtualAddress(), atlas.GetSrvIndex());
 }
 
 } // namespace KazumimiEngine

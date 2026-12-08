@@ -363,6 +363,8 @@ public:
     // フレームの表（kFrameStep 刻み）。読むだけ（作るのは BuildFrameCache）
     const std::vector<RailFrame>& GetFrames() const { return frameCache_; }
     static constexpr float kFrameStep = 0.25f; // テーブルの刻み(m)
+    static constexpr int   kMotionGuideFollow = 3;   // motionType の「ガイドレール追従」
+    static constexpr float kBoardRideOpen     = 0.95f; // 渡し板に乗れる開き具合(0〜1)
 
     // ============================================================
     // 穴の「距離区間」API（仕様書_穴区間の見た目生成 §1-1）。
@@ -385,10 +387,10 @@ public:
     //   渡し板は、開ききるまで乗れない
     // 出たり消えたりする道か（後から出現する道・ゲームが出し入れする道）
     bool HasAppear() const { return motion_.appearTrigger >= 0 || motion_.gated; }
-    bool IsRideBlocked() const { return ( HasAppear() && !motion_.appeared ) || ( board_.boardKind != 0 && board_.boardOpen < 0.95f ); }
+    bool IsRideBlocked() const { return ( HasAppear() && !motion_.appeared ) || ( board_.boardKind != 0 && board_.boardOpen < kBoardRideOpen ); }
     bool IsBoard() const { return board_.boardKind != 0; }
     bool IsRollBoard() const { return board_.boardKind == 2; }
-    bool IsTrain() const { return train_.train != 0 && motion_.motionType == 3 && motion_.guideRail >= 0; }
+    bool IsTrain() const { return train_.train != 0 && motion_.motionType == kMotionGuideFollow && motion_.guideRail >= 0; }
     // この上でジャンプした時の動き方（自動＝列車はついて行く・ほかの動く足場はその場で跳ぶ。動かないレールは関係ない）
     JumpCarry JumpCarryMode() const {
         if ( motion_.jumpCarry == static_cast<int>( JumpCarry::Follow ) ) { return JumpCarry::Follow; }
@@ -404,7 +406,7 @@ public:
     // 動きが設定されているか
     bool HasMotion() const {
         return motion_.motionAmp.x != 0.0f || motion_.motionAmp.y != 0.0f || motion_.motionAmp.z != 0.0f
-            || ( motion_.motionType == 3 && motion_.guideRail >= 0 ); // ガイド追従は振幅なしでも動く
+            || ( motion_.motionType == kMotionGuideFollow && motion_.guideRail >= 0 ); // ガイド追従は振幅なしでも動く
     }
 
 private:

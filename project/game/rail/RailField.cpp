@@ -11,6 +11,21 @@
 using namespace KazumimiEngine;
 
 namespace {
+    constexpr float kMinMotionPeriod  = 0.1f;  // 動く道の周期の下限(秒)
+    constexpr float kMinTrainSpeed    = 0.1f;  // 列車の速さの下限(m/秒)
+    constexpr float kMinYawHorizontal = 1e-4f; // 向きを決められる接線の水平成分の長さの下限
+    constexpr float kMinSpeedMul      = 0.05f; // これ以下の速さ倍率は未設定として 1 倍にする
+    constexpr float kTinyLengthSq     = 1e-8f; // 長さの2乗を 0 とみなす境目
+    constexpr float kRollHitPadding   = 0.35f; // 巻いたマットの当たりの球を大きくする量(m。筒は横に長いため)
+    // 待機中のリフトの「！」目印
+    constexpr Vector4 kLiftMarkerColor  = { 1.0f, 0.85f, 0.2f, 1.0f }; // 金色
+    constexpr float   kLiftMarkerBobSpeed = 4.0f;  // 上下に揺れる速さ(ラジアン/秒)
+    constexpr float   kLiftMarkerBobAmp   = 0.08f; // 上下に揺れる幅(m)
+    constexpr float   kLiftMarkerHeight   = 1.4f;  // 道からの高さ(m)
+    constexpr float   kLiftMarkerBarLow   = 0.18f; // 「！」の棒の下端(点からの高さ m)
+    constexpr float   kLiftMarkerDotRadius = 0.06f; // 「！」の点の半径(m)
+    constexpr int     kLiftMarkerDotSegments = 6;  // 「！」の点の球の分割数
+
     // エディタの並列配列（レールごとの設定）から i 番目を読む。足りなければ既定値
     template <class T, class U>
     T ValueAt(const std::vector<U>& values, size_t i, T fallback){
@@ -69,7 +84,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
         SplineRail& rail = rails_[i];
         if ( i < motions.size() ) {
             rail.SetMotionAmp({ motions[i].x, motions[i].y, motions[i].z });
-            rail.SetMotionPeriod(( motions[i].w > 0.1f ) ? motions[i].w : 0.1f);
+            rail.SetMotionPeriod(( motions[i].w > kMinMotionPeriod ) ? motions[i].w : kMinMotionPeriod);
         }
         rail.SetMotionType(ValueAt(motionTypes, i, 0));
         rail.SetGuideRail(ValueAt(guideRails, i, -1));
@@ -87,7 +102,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
         rail.SetTrainDepart(train.departSec);
         rail.SetTrainReturn(train.returnSec);
         rail.SetTrainEngine(train.engine);
-        rail.SetTrainSpeed(( std::max )( train.speed, 0.1f ));
+        rail.SetTrainSpeed(( std::max )( train.speed, kMinTrainSpeed ));
         rail.SetTrainSpeedMuls(train.speedMuls);
         rail.SetIsTrack(false);
         rail.SetBoardTrain(( train.boardFor >= 0 && train.boardFor != ( int ) i ) ? train.boardFor : -1);
@@ -100,7 +115,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
             rail.SetAnimPivot(rail.GetPositionByDistance(mid));
             Vector3 midTan = rail.GetTangentByDistance(mid);
             float horizLen = std::sqrt(midTan.x * midTan.x + midTan.z * midTan.z);
-            rail.SetRestYaw(( horizLen > 1e-4f ) ? std::atan2(midTan.x, midTan.z) : 0.0f);
+            rail.SetRestYaw(( horizLen > kMinYawHorizontal ) ? std::atan2(midTan.x, midTan.z) : 0.0f);
         }
     }
     // 列車：ガイドは線路（歩けない・つながない）。元の駅と向きを決める
@@ -143,7 +158,7 @@ void RailField::ApplySurfaceSettings(const EditorManager& editor){
         rail.SetRoadMode(ValueAt(roadModes, i, 0));
         rail.SetEndPlaza(ValueAt(endPlazas, i, 0));
         rail.SetOneWay(ValueAt(oneWays, i, 0));
-        rail.SetSpeedMul(( i < speedMuls.size() && speedMuls[i] > 0.05f ) ? speedMuls[i] : 1.0f);
+        rail.SetSpeedMul(( i < speedMuls.size() && speedMuls[i] > kMinSpeedMul ) ? speedMuls[i] : 1.0f);
         rail.SetSkin(( i < skins.size() ) ? skins[i] : RailSkin {});
         // 列車の足場と線路には道も布も敷かない（列車と線路は TrainVisuals が描く。布は roadMode を見ないので見た目も消す）
         if ( rail.IsTrain() || rail.Train().isTrack || rail.IsBoard() ) { // 渡し板も板の模型を描く
@@ -194,9 +209,9 @@ bool RailField::HitRoll(const Vector3& from, const Vector3& to, float radius){
         const Vector3 d { to.x - from.x, to.y - from.y, to.z - from.z };
         const Vector3 m { pose.center.x - from.x, pose.center.y - from.y, pose.center.z - from.z };
         const float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-        const float t = len2 > 1e-8f ? std::clamp(( m.x * d.x + m.y * d.y + m.z * d.z ) / len2, 0.0f, 1.0f) : 0.0f;
+        const float t = len2 > kTinyLengthSq ? std::clamp(( m.x * d.x + m.y * d.y + m.z * d.z ) / len2, 0.0f, 1.0f) : 0.0f;
         const Vector3 q { from.x + d.x * t - pose.center.x, from.y + d.y * t - pose.center.y, from.z + d.z * t - pose.center.z };
-        const float reach = pose.radius + radius + 0.35f; // 筒は横に長い（幅 1.8m）ので、球を少し大きく
+        const float reach = pose.radius + radius + kRollHitPadding; // 筒は横に長い（幅 1.8m）ので、球を少し大きく
         if ( q.x * q.x + q.y * q.y + q.z * q.z <= reach * reach ) {
             rail.SetBoardTriggered(true);
             return true;
@@ -215,15 +230,15 @@ void RailField::UpdateEditorPreview(bool enabled){
 // 「乗ったら動き出す」で待機中のリフトへ金色の「！」目印（乗れば動くことが一目で分かる）
 void RailField::DrawWaitingLiftMarkers(float dt){
     liftMarkerTime_ += dt;
-    const Vector4 gold { 1.0f, 0.85f, 0.2f, 1.0f };
+    const Vector4 gold = kLiftMarkerColor;
     for ( const auto& rail : rails_ ) {
         if ( !rail.HasMotion() || rail.Motion().motionTrigger != 1 || rail.Motion().motionStarted || rail.IsTrain() ) continue; // 列車は駅で待つ（目印なし）
         if ( rail.Nodes().size() < 2 || !rail.Config().visible ) continue;
         Vector3 markPos = rail.GetPositionByDistance(rail.GetLength() * 0.5f);
-        float bob = std::sin(liftMarkerTime_ * 4.0f) * 0.08f;
-        float baseY = markPos.y + 1.4f + bob;
+        float bob = std::sin(liftMarkerTime_ * kLiftMarkerBobSpeed) * kLiftMarkerBobAmp;
+        float baseY = markPos.y + kLiftMarkerHeight + bob;
         DebugDraw::GetInstance()->Line({ markPos.x, baseY + 0.5f, markPos.z },
-                                       { markPos.x, baseY + 0.18f, markPos.z }, gold);
-        DebugDraw::GetInstance()->Sphere({ markPos.x, baseY, markPos.z }, 0.06f, gold, 6);
+                                       { markPos.x, baseY + kLiftMarkerBarLow, markPos.z }, gold);
+        DebugDraw::GetInstance()->Sphere({ markPos.x, baseY, markPos.z }, kLiftMarkerDotRadius, gold, kLiftMarkerDotSegments);
     }
 }

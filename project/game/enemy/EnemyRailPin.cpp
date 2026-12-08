@@ -7,6 +7,10 @@ using namespace KazumimiEngine;
 
 using namespace VectorMath;
 
+namespace {
+	constexpr float kSamePlaceDist = 0.01f; // これより近ければ同じ場所とみなす(m)
+}
+
 void EnemyRailPin::Capture(const EnemyEditor& enemyEditor, const std::vector<SplineRail>& oldRails){
 	positions_.clear();
 	valid_.clear();
@@ -35,7 +39,7 @@ bool EnemyRailPin::Apply(EnemyEditor& enemyEditor, const std::vector<SplineRail>
 		if ( spawnData.distance <= newRail.GetLength() ) {
 			Vector3 samePlace = newRail.GetPositionByDistance(spawnData.distance);
 			Vector3 gap = { samePlace.x - positions_[i].x, samePlace.y - positions_[i].y, samePlace.z - positions_[i].z };
-			if ( Length(gap) < 0.01f ) continue;
+			if ( Length(gap) < kSamePlaceDist ) continue;
 		}
 		float repinnedDist = newRail.GetClosestDistance(positions_[i]);
 		if ( repinnedDist != spawnData.distance ) {

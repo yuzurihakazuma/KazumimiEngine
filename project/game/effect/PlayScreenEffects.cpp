@@ -16,6 +16,10 @@ namespace {
 	// 画面の上下のぼかし（ジオラマ風）：強さ(px)・ピントが合う帯の真ん中（画面の上 0〜下 1）・帯の半分の幅
 	constexpr float kTiltStrength = 7.2f, kTiltCenterY = 0.55f, kTiltHalfWidth = 0.17f;
 	constexpr float kTiltFadeTime = 0.6f; // ぼかしを消す・戻す時間(秒)
+	constexpr float kPaperGrainStrength = 0.17f; // 紙の質感の強さ
+	constexpr float kPosterLevels       = 14.0f; // 絵本風：色の段の数
+	constexpr float kPosterEdge         = 0.8f;  // 絵本風：輪郭の強さ
+	constexpr int   kWarmupEndFrame     = 4;     // 前倒しの描画を終えて元に戻すフレーム
 }
 
 void PlayScreenEffects::UpdateTiltFocus(bool sharp, float deltaTime){
@@ -33,8 +37,8 @@ void PlayScreenEffects::EnablePlayLook(){
 	postEffect->SetEffectActive(PostEffectType::PictureBook, true); // 絵本風（ポスタライズ＋輪郭）
 	postEffect->SetTiltShiftParams(kTiltStrength, kTiltCenterY, kTiltHalfWidth);
 	tiltScale_ = 1.0f;
-	postEffect->SetPaperGrainStrength(0.17f);
-	postEffect->SetPictureBookParams(14.0f, 0.8f);
+	postEffect->SetPaperGrainStrength(kPaperGrainStrength);
+	postEffect->SetPictureBookParams(kPosterLevels, kPosterEdge);
 }
 
 void PlayScreenEffects::DisablePlayLook(){
@@ -148,7 +152,7 @@ void PlayScreenEffects::UpdateIris(const Vector3& focus, const Camera& camera){
 }
 
 void PlayScreenEffects::UpdateWarmup(CombatSystem& combat, EggSystem& eggs, bool playing){
-	if ( warmupFrame_ > 4 ) return;
+	if ( warmupFrame_ > kWarmupEndFrame ) return;
 	++warmupFrame_;
 	PostEffect* postEffect = PostEffect::GetInstance();
 	if ( warmupFrame_ == 1 ) {
@@ -162,7 +166,7 @@ void PlayScreenEffects::UpdateWarmup(CombatSystem& combat, EggSystem& eggs, bool
 		postEffect->SetEffectActive(PostEffectType::PaperGrain, true);
 		postEffect->SetEffectActive(PostEffectType::PictureBook, true);
 		postEffect->SetEffectActive(PostEffectType::Grayscale, true); // 落下ミス演出で使うので初回パスも前倒し
-	} else if ( warmupFrame_ == 4 ) {
+	} else if ( warmupFrame_ == kWarmupEndFrame ) {
 		// 3フレーム通したら全て元に戻す（Edit中は全OFFが正規状態。Play遷移時は改めてONになる）
 		postEffect->SetEffectActive(PostEffectType::MaskedDistortion, false);
 		postEffect->SetEffectActive(PostEffectType::MaskedGlow, false);

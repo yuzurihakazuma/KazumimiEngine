@@ -7,6 +7,11 @@
 
 using namespace KazumimiEngine;
 
+namespace {
+	constexpr float kTangentEpsilon = 1e-4f; // 接線がほぼ真上とみなす横の長さ
+	constexpr float kRailEndMargin  = 0.05f; // レールの端より先でも道とみなす長さ(m)
+}
+
 bool StageObstacles::Sweep(const Vector3& from, const Vector3& to, float radius, Vector3& outHitPos) const{
 	// 1) ブロック（見た目と同じ、道に沿って傾いた箱）
 	if ( blocks_ && blocks_->SweepSphere(from, to, radius, &outHitPos) ) { return true; }
@@ -41,7 +46,7 @@ bool StageObstacles::HitRoadSurface(const Vector3& to, float radius, Vector3& ou
 				frame   = rail.GetFrameAtDistance(railDist);
 				Vector3 tangent = rail.GetTangentByDistance(railDist);
 				float horiz = std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
-				if ( horiz > 1e-4f ) { frame.right = { tangent.z / horiz, 0.0f, -tangent.x / horiz }; }
+				if ( horiz > kTangentEpsilon ) { frame.right = { tangent.z / horiz, 0.0f, -tangent.x / horiz }; }
 				frame.tangent = tangent;
 			} else {
 				surface = { frame.position.x + rail.Motion().animOffset.x,
@@ -60,7 +65,7 @@ bool StageObstacles::HitRoadSurface(const Vector3& to, float radius, Vector3& ou
 			// 弾の真下にあたるレール上の距離。レールの端より先・穴の区間は道が無いので素通り
 			//   （サンプルの距離で見ると、端や穴の手前のサンプルが先まで道を伸ばしてしまう）
 			const float underDist = ( std::min )( railDist, rail.GetLength() ) + along;
-			if ( underDist < -0.05f || underDist > rail.GetLength() + 0.05f ) continue;
+			if ( underDist < -kRailEndMargin || underDist > rail.GetLength() + kRailEndMargin ) continue;
 			if ( rail.IsHoleAtDistance(std::clamp(underDist, 0.0f, rail.GetLength())) ) continue;
 			// 当たった：道の上面に乗る高さへ戻した位置を返す
 			float lift = ( height >= -kRoadThickness * 0.5f ) ? ( radius - height ) : 0.0f;

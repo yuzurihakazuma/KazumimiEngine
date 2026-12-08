@@ -12,6 +12,21 @@ using namespace KazumimiEngine;
 
 
 namespace {
+    constexpr int kSphereSubdivision = 16;        // 汎用の球 "sphere" の分割数
+    constexpr int kFxSphereSubdivision = 8;       // パーティクル用の白い球の分割数（小さいので粗く）
+    constexpr int kCoinSubdivision = 12;          // コインの球の分割数
+    constexpr float kEggShellSize = 0.3f;         // 卵の殻の欠片の大きさ(m)
+    constexpr Vector4 kEggShellGreen = { 0.08f, 0.43f, 0.05f, 1.0f }; // 緑の殻の色（卵のテクスチャの緑 sRGB 80,175,60 をリニアにした値）
+    constexpr Vector4 kCoinColor = { 1.0f, 0.85f, 0.2f, 1.0f };       // コインの金色
+    constexpr Vector4 kHatenaColor = { 1.0f, 0.8f, 0.15f, 1.0f };     // ？ブロックの色（金）
+    constexpr Vector4 kHatenaUsedColor = { 0.45f, 0.42f, 0.4f, 1.0f }; // 使用済み？ブロックの色（灰）
+    // ステージ開始のキラキラの既定値（速さは1フレームあたり）
+    constexpr Vector3 kSparkleMinVelocity = { -0.01f, 0.01f, -0.01f }; // 速さの最小
+    constexpr Vector3 kSparkleMaxVelocity = { 0.01f, 0.025f, 0.01f };  // 速さの最大
+    constexpr float kSparkleGravity = -0.0004f;   // 重力（1フレームあたりの速さの変化）
+    constexpr float kSparkleMaxLifeTime = 0.8f;   // 寿命の最大(秒)
+    constexpr float kSparkleStartScale = 0.25f;   // 出た時の大きさ
+
     void LoadSounds(const std::string& bgmFile){
         // BGM と卵アクションのSE（投げ/命中/割れ。自前生成のプレースホルダ音源）
         AudioManager* audio = AudioManager::GetInstance();
@@ -28,7 +43,7 @@ namespace {
         modelManager->LoadModel("fence", "resources", "fence.obj");
         modelManager->LoadModel("grass", "resources", "terrain.obj");
         modelManager->LoadModel("block", "resources/block", "block.obj");
-        modelManager->CreateSphereModel("sphere", 16);
+        modelManager->CreateSphereModel("sphere", kSphereSubdivision);
         modelManager->CreatePlaneModel("plane");
         modelManager->LoadModel("egg", "resources/egg", "egg.obj"); // ヨッシーの卵（専用モデル）
         modelManager->LoadModel("player", "resources/player", "player.gltf"); // プレイヤー（リグ付きマスコット。7色パレット焼き込み済み）
@@ -51,12 +66,12 @@ namespace {
         particles->CreateParticleGroup("IntroSparkleP", "resources/stage_intro/fx/fx_sparkle_pink.png");
         // 設定は resources/ParticleSettings.json から（このグループの分だけ読む。速さは1フレームあたり）
         ParticleSetting sparkle;
-        sparkle.minVelocity = { -0.01f, 0.01f, -0.01f };
-        sparkle.maxVelocity = { 0.01f, 0.025f, 0.01f };
-        sparkle.gravity = -0.0004f;
+        sparkle.minVelocity = kSparkleMinVelocity;
+        sparkle.maxVelocity = kSparkleMaxVelocity;
+        sparkle.gravity = kSparkleGravity;
         sparkle.minLifeTime = 0.5f;
-        sparkle.maxLifeTime = 0.8f;
-        sparkle.startScale = 0.25f;
+        sparkle.maxLifeTime = kSparkleMaxLifeTime;
+        sparkle.startScale = kSparkleStartScale;
         sparkle.endScale = 0.0f;
         sparkle.isBillboard = true;
         nlohmann::json settings;
@@ -85,23 +100,23 @@ namespace {
     }
 
     void LoadEffectModels(ModelManager* modelManager){
-        modelManager->CreateEggShellModel("eggShell", 0.3f); // 卵の殻の欠片（割れ演出用）
+        modelManager->CreateEggShellModel("eggShell", kEggShellSize); // 卵の殻の欠片（割れ演出用）
         // 緑の殻（卵の水玉の色）。白と混ぜて出すと、割れたのがあの卵だと分かる
-        modelManager->CreateEggShellModel("eggShellGreen", 0.3f);
+        modelManager->CreateEggShellModel("eggShellGreen", kEggShellSize);
         if ( auto* shell = modelManager->FindModel("eggShellGreen") ) {
-            if ( shell->GetMaterial() ) { shell->GetMaterial()->color = { 0.08f, 0.43f, 0.05f, 1.0f } /* 卵のテクスチャの緑（sRGB 80,175,60）をリニアにした値 */; }
+            if ( shell->GetMaterial() ) { shell->GetMaterial()->color = kEggShellGreen; }
         }
         // 汎用パーティクル用の粒（"sphere" は敵と共有＋モンスターボール柄がデフォルトなので、
         //   色を付けるだけの粒には専用の白い球を使う）
-        modelManager->CreateSphereModel("fxSphere", 8);
+        modelManager->CreateSphereModel("fxSphere", kFxSphereSubdivision);
         if ( auto* fxModel = modelManager->FindModel("fxSphere") ) {
             fxModel->SetTexture("resources/block/white1x1.png");
         }
         // 収集物（コイン）用の金色の球
-        modelManager->CreateSphereModel("coin", 12);
+        modelManager->CreateSphereModel("coin", kCoinSubdivision);
         if ( auto* coinModel = modelManager->FindModel("coin") ) {
             coinModel->SetTexture("resources/block/white1x1.png");
-            if ( coinModel->GetMaterial() ) { coinModel->GetMaterial()->color = { 1.0f, 0.85f, 0.2f, 1.0f }; }
+            if ( coinModel->GetMaterial() ) { coinModel->GetMaterial()->color = kCoinColor; }
         }
         // レール可視化用モデル（通常=緑 / 穴=赤 の2モデル。マテリアルはモデル単位で共有のため別モデルが必要）
         modelManager->CreateCubeModel("railLineCube", 1.0f);
@@ -146,8 +161,8 @@ namespace {
         };
         // ジャンプ台：工作のばね（段ボールの土台・白い紙のコイル・緑のフェルトの板。tools/craftkit/make_spring_block.py）
         modelManager->LoadModel("craftSpring", "resources/block/craft", "spring_1x1x1.obj", true);
-        loadTintedBlock("craftHatena",     "block_1x1x1_layer.obj",  { 1.0f, 0.8f, 0.15f, 1.0f }); // ？ブロック（金）
-        loadTintedBlock("craftHatenaUsed", "block_1x1x1_layer.obj",  { 0.45f, 0.42f, 0.4f, 1.0f }); // 使用済み（灰）
+        loadTintedBlock("craftHatena",     "block_1x1x1_layer.obj",  kHatenaColor); // ？ブロック（金）
+        loadTintedBlock("craftHatenaUsed", "block_1x1x1_layer.obj",  kHatenaUsedColor); // 使用済み（灰）
         // すり抜け床：あみあみの床（黄色い枠に白い紙の帯を編んだ網。マスの上の端にだけある。tools/craftkit/make_net_block.py）
         modelManager->LoadModel("craftCloud", "resources/block/craft", "net_1x1x1.obj", true);
         // 大型ブロック（road_system_4）：横長2m（進行方向）と2×2m台座
@@ -155,23 +170,35 @@ namespace {
         modelManager->LoadModel("craftPedestal", "resources/block/craft", "block_2x2x1_layer.obj", true);
     }
 
-    void LoadTextures(std::unordered_map<std::string, TextureData>& textures){
-        TextureManager* textureManager = TextureManager::GetInstance();
-        textures["uvChecker"]     = textureManager->Load("resources/uvChecker.png");
-        textures["monsterBall"]   = textureManager->Load("resources/monsterBall.png");
-        textures["fence"]         = textureManager->Load("resources/fence.png");
-        textures["circle"]        = textureManager->Load("resources/circle.png");
-        textures["circle2"]       = textureManager->Load("resources/circle2.png");
-        textures["noise0"]        = textureManager->Load("Resources/noise0.png");
-        textures["noise1"]        = textureManager->Load("Resources/noise1.png");
-        textures["gradationLine"] = textureManager->Load("Resources/gradationLine.png");
-        textures["white"]         = textureManager->Load("resources/block/white1x1.png");
+    // 名前とファイルの組（テクスチャの読み込み表の 1 行）
+    struct TextureEntry {
+        const char* name;
+        const char* path;
+    };
+    // 本編で使うテクスチャ（この順に読む）
+    constexpr TextureEntry kTextureEntries[] = {
+        { "uvChecker",     "resources/uvChecker.png" },
+        { "monsterBall",   "resources/monsterBall.png" },
+        { "fence",         "resources/fence.png" },
+        { "circle",        "resources/circle.png" },
+        { "circle2",       "resources/circle2.png" },
+        { "noise0",        "Resources/noise0.png" },
+        { "noise1",        "Resources/noise1.png" },
+        { "gradationLine", "Resources/gradationLine.png" },
+        { "white",         "resources/block/white1x1.png" },
         // 道アトラスの先読み：RoadMesh はレール編集のたび（=フレーム途中）に参照するので、
         // ここでキャッシュに載せておく
-        textures["roadAtlas"]     = textureManager->Load("resources/road/road_atlas.png");
+        { "roadAtlas",     "resources/road/road_atlas.png" },
         // 布ロードの布（同じく道の作り直しの時に参照する）
-        textures["clothFelt"]      = textureManager->Load("resources/road/cloth/cloth_felt.png");
-        textures["clothFeltPlain"] = textureManager->Load("resources/road/cloth/cloth_felt_plain.png");
+        { "clothFelt",      "resources/road/cloth/cloth_felt.png" },
+        { "clothFeltPlain", "resources/road/cloth/cloth_felt_plain.png" },
+    };
+
+    void LoadTextures(std::unordered_map<std::string, TextureData>& textures){
+        TextureManager* textureManager = TextureManager::GetInstance();
+        for ( const TextureEntry& entry : kTextureEntries ) {
+            textures[entry.name] = textureManager->Load(entry.path);
+        }
         textures["skybox"]        = textureManager->LoadCube("resources/StandardCubeMap.dds");
     }
 }

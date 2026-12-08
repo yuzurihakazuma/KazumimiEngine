@@ -51,7 +51,7 @@ struct SceneEditContext {
     // ワールド → Game View の画面座標（カメラの後ろなら false）
     bool ProjectToScreen(const KazumimiEngine::Vector3& world, KazumimiEngine::Vector2& out) const;
     // 画面の点（スクリーン座標）を通る光線（カメラの位置から奥へ。dir は長さ1）
-    bool ScreenRay(const KazumimiEngine::Vector2& screen, KazumimiEngine::Vector3& outOrigin, KazumimiEngine::Vector3& outDir) const;
+    bool ScreenRay(KazumimiEngine::Vector2 screen, KazumimiEngine::Vector3& outOrigin, KazumimiEngine::Vector3& outDir) const;
     // マウスを通る光線
     bool MouseRay(KazumimiEngine::Vector3& outOrigin, KazumimiEngine::Vector3& outDir) const { return ScreenRay(View().mousePos, outOrigin, outDir); }
     // ワールドの点とマウスの画面距離(px)。カメラの後ろなら非常に大きい値

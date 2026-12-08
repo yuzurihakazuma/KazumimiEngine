@@ -77,6 +77,67 @@ namespace {
 	constexpr float   kTextThickness = 0.1f;
 	constexpr Vector4 kGuideColor  { 1.0f, 0.97f, 0.88f, 1.0f };  // 手前の段ボールのふち（暗い茶色）の上に出すので明るい色
 	constexpr Vector4 kNoticeColor { 0.24f, 0.15f, 0.09f, 1.0f }; // 空の上に出すのでこげ茶
+	constexpr float   kTextOutlineWidth = 0.2f;  // 文字のふちの太さ
+	constexpr float   kGuideFadeRate = 8.0f;     // 案内の文字が出る・消える速さ(1/秒)
+	constexpr float   kBlinkBase = 0.8f;         // 案内の点滅のいちばん暗い時の不透明度
+	constexpr float   kBlinkDepth = 0.2f;        // 案内の点滅の明るさの振れ幅
+	constexpr float   kBlinkSpeed = 2.5f;        // 案内の点滅の速さ(ラジアン/秒)
+	constexpr float   kGuideY = 0.93f;           // 案内を置く高さ（画面の高さに対する割合）
+	constexpr float   kNoticeFadeTime = 0.3f;    // 「じゅんびちゅう」が消える長さ(秒)
+	constexpr float   kNoticeY = 0.12f;          // 「じゅんびちゅう」を置く高さ（画面の高さに対する割合）
+	constexpr float   kMinTextAlpha = 0.01f;     // これ以下の不透明度の文字は描かない
+
+	// 見た目（ポストエフェクト・光）
+	constexpr int kFallbackSphereSubdivision = 16; // モデルが見つからない物の代わりの球の分割数
+	constexpr float kHiddenViewerY = -100000.0f; // SDF 看板を出さない時の見る位置の高さ（はるか下）
+	constexpr float kRailSyncInterval = 0.1f;   // ドラッグ中にレールを作り直す間(秒)
+
+	// 卵
+	constexpr float kArcPeakScale = 4.0f;       // 山なりの式 4t(1−t)（t=0.5 で 1 になる係数）
+	constexpr float kEggArrivalSize = 0.55f;    // 画面へ届いた時の卵の大きさ
+	constexpr float kEggHandSize = 0.29f;       // 手に持っている時の卵の大きさ（手のサイズに合う）
+	constexpr float kEggTargetDistance = 1.3f;  // 卵を飛ばす先（カメラの前 m）
+	constexpr float kEggSpinX = 9.0f;           // 飛ぶ卵の X 軸の回る速さ(ラジアン/秒)
+	constexpr float kEggSpinZ = 5.0f;           // 飛ぶ卵の Z 軸の回る速さ(ラジアン/秒)
+
+	// 登場・メニューの自動操縦
+	constexpr int kIntroWaypointCount = 3;      // 登場の道順の点の数
+	constexpr float kLogoThrowStartDelay = 0.1f; // 登場の始めにロゴを投げない時間（恐竜の位置が決まるまで。秒）
+	constexpr float kLogoThrowHeight = 1.6f;    // ロゴを投げる高さ（足元から・頭の上 m）
+	constexpr int kLogoHopFrames = 8;           // ロゴを投げる時にジャンプを押しておくフレーム数
+	constexpr float kMinStep = 0.001f;          // 1 フレームに進む距離の下限（0 で割らないため m）
+	constexpr float kFacingTolerance = 0.06f;   // 向き直ったとみなす角度の差(ラジアン)
+	constexpr float kSteerArriveShare = 0.6f;   // 角に着いたとみなす距離の割合（kArriveDistance に掛ける）
+	constexpr int kPilotSwitchFrames = 15;      // 角で乗り換えを押し直すまでの間(フレーム)
+	constexpr float kLoopAheadMin = 0.05f;      // 周の上で「先にある」とみなす最小の距離(m)
+	constexpr float kIrisOpenRadius = 1.4f;     // 開き切った時の円の半径
+
+	// 紙くず（数・横の広がり・上がる強さ）
+	constexpr float kAppearBitsLift = 0.4f;     // 恐竜が現れた時の紙くずの高さ(m)
+	constexpr int kAppearBitsCount = 10;        // 恐竜が現れた時の紙くずの数
+	constexpr float kAppearBitsSpread = 2.4f;   // 恐竜が現れた時の紙くずの広がり
+	constexpr float kAppearBitsUp = 3.4f;       // 恐竜が現れた時の紙くずの上がる強さ
+	constexpr float kLogoBitsLift = 0.3f;       // ロゴが刺さった時の紙くずの高さ(m)
+	constexpr float kLogoBitsFront = 0.2f;      // ロゴが刺さった時の紙くずを手前へ出す距離(m)
+	constexpr int kLogoBitsCount = 14;          // ロゴが刺さった時の紙くずの数
+	constexpr float kLogoBitsSpread = 3.0f;     // ロゴが刺さった時の紙くずの広がり
+	constexpr float kLogoBitsUp = 3.6f;         // ロゴが刺さった時の紙くずの上がる強さ
+	constexpr float kHitBitsFront = 0.2f;       // ベロが的に届いた時の紙くずを手前へ出す距離(m)
+	constexpr int kHitBitsCount = 8;            // ベロが的に届いた時の紙くずの数
+	constexpr float kHitBitsSpread = 2.4f;      // ベロが的に届いた時の紙くずの広がり
+	constexpr float kHitBitsUp = 2.6f;          // ベロが的に届いた時の紙くずの上がる強さ
+	constexpr float kHitBitsSize = 0.18f;       // ベロが的に届いた時の紙くずの大きさ(m)
+	constexpr float kFallBitsLift = 0.2f;       // 看板が倒れた時の紙くずの高さ(m)
+	constexpr int kFallBitsCount = 10;          // 看板が倒れた時の紙くずの数
+	constexpr float kFallBitsSpread = 2.6f;     // 看板が倒れた時の紙くずの広がり
+	constexpr float kFallBitsUp = 3.0f;         // 看板が倒れた時の紙くずの上がる強さ
+
+	// 終わりの演出の揺れと音
+	constexpr float kShakeFreqX = 61.0f;        // 横の揺れの速さ(ラジアン/秒)
+	constexpr float kShakeFreqY = 47.0f;        // 縦の揺れの速さ(ラジアン/秒。横とずらす)
+	constexpr float kShakeYShare = 0.7f;        // 縦の揺れの大きさ（横に対する割合）
+	constexpr float kFallSeVolume = 0.8f;       // 倒れた音の大きさ
+	constexpr float kFallSoundInterval = 0.07f; // 倒れた音を鳴らす間(秒)
 
 	// jpdot は等幅（半角＝文字サイズの半分 / 全角＝文字サイズ）。中央寄せ用に幅を見積もる
 	float EstimateTextWidth(const std::string& utf8Text, float fontSize){
@@ -117,21 +178,22 @@ namespace {
 	//   周の上の位置＝手前の右の角から「手前を左へ → 左を奥へ → 奥を右へ → 右を手前へ」の向き(+1)に測った長さ
 	constexpr float kLoopDepth  = kRailBack - kRailFront;
 	constexpr float kLoopLength = 4.0f * kRailX + 2.0f * kLoopDepth;
-	const Vector3 kLoopCorners[4] = { // 手前の右 / 手前の左 / 奥の左 / 奥の右
+	constexpr int kLoopCornerCount = 4; // 一周の角（辺）の数
+	const Vector3 kLoopCorners[kLoopCornerCount] = { // 手前の右 / 手前の左 / 奥の左 / 奥の右
 		{  kRailX, 0.0f, kRailFront }, { -kRailX, 0.0f, kRailFront },
 		{ -kRailX, 0.0f, kRailBack },  {  kRailX, 0.0f, kRailBack },
 	};
-	constexpr float kLoopCornerAt[4] = { 0.0f, 2.0f * kRailX, 2.0f * kRailX + kLoopDepth, 4.0f * kRailX + kLoopDepth };
+	constexpr float kLoopCornerAt[kLoopCornerCount] = { 0.0f, 2.0f * kRailX, 2.0f * kRailX + kLoopDepth, 4.0f * kRailX + kLoopDepth };
 
 	// 点を、いちばん近い辺の上の周の位置にする（outOnFront：手前の辺にいるか）
 	float LoopPosition(float x, float z, bool* outOnFront = nullptr){
 		x = std::clamp(x, -kRailX, kRailX);
 		z = std::clamp(z, kRailFront, kRailBack);
-		const float gaps[4]  = { std::abs(z - kRailFront), std::abs(x + kRailX), std::abs(z - kRailBack), std::abs(x - kRailX) };
-		const float along[4] = { kRailX - x, 2.0f * kRailX + ( z - kRailFront ),
+		const float gaps[kLoopCornerCount]  = { std::abs(z - kRailFront), std::abs(x + kRailX), std::abs(z - kRailBack), std::abs(x - kRailX) };
+		const float along[kLoopCornerCount] = { kRailX - x, 2.0f * kRailX + ( z - kRailFront ),
 		                         2.0f * kRailX + kLoopDepth + ( x + kRailX ), 4.0f * kRailX + kLoopDepth + ( kRailBack - z ) };
 		int nearest = 0;
-		for ( int edge = 1; edge < 4; ++edge ) { if ( gaps[edge] < gaps[nearest] ) { nearest = edge; } }
+		for ( int edge = 1; edge < kLoopCornerCount; ++edge ) { if ( gaps[edge] < gaps[nearest] ) { nearest = edge; } }
 		if ( outOnFront ) { *outOnFront = ( nearest == 0 ); }
 		return along[nearest];
 	}
@@ -174,7 +236,7 @@ TitleScene::~TitleScene(){
 void TitleScene::OnLoadResources(){
 	TitleAssets::Load();
 	// マップにあるのにモデルが見つからない物の代わりの表示
-	ModelManager::GetInstance()->CreateSphereModel("sphere", 16);
+	ModelManager::GetInstance()->CreateSphereModel("sphere", kFallbackSphereSubdivision);
 }
 
 void TitleScene::OnInitialize(){
@@ -193,14 +255,14 @@ void TitleScene::OnInitialize(){
 	guideText_->Initialize();
 	guideText_->SetText(kGuideMessage);
 	guideText_->SetFontSize(kGuideFontSize);
-	guideText_->SetOutlineWidth(0.2f);
+	guideText_->SetOutlineWidth(kTextOutlineWidth);
 	guideText_->SetThickness(kTextThickness);
 
 	noticeText_ = std::make_unique<SDFText>();
 	noticeText_->Initialize();
 	noticeText_->SetText(kNoticeMessage);
 	noticeText_->SetFontSize(kNoticeFontSize);
-	noticeText_->SetOutlineWidth(0.2f);
+	noticeText_->SetOutlineWidth(kTextOutlineWidth);
 	noticeText_->SetThickness(kTextThickness);
 
 	// レールと道はマップ（title.json）のレールから作る。本編と同じ RailField / RoadMesh
@@ -226,7 +288,7 @@ void TitleScene::OnFinalize(){
 // SDF看板（操作説明など）はステージの中に立てた物なので、タイトルには出さない。
 //   看板は「近づいた時だけ表示」なので、基準位置をはるか遠くにしておけば現れない
 bool TitleScene::GetSdfViewerPosition(Vector3& outPos) const{
-	outPos = { 0.0f, -100000.0f, 0.0f };
+	outPos = { 0.0f, kHiddenViewerY, 0.0f };
 	return true;
 }
 
@@ -242,49 +304,13 @@ void TitleScene::SetupCamera(){
 
 // タイトルの見た目：ジオラマ風のぼかし＋紙の質感＋絵本風。光は手前上から当てて、切り絵の正面を明るくする
 void TitleScene::ApplyLook(){
-	PostEffect* postEffect = PostEffect::GetInstance();
-	postEffect->SetEffectActive(PostEffectType::TiltShift, true);
-	postEffect->SetEffectActive(PostEffectType::PaperGrain, true);
-	postEffect->SetEffectActive(PostEffectType::PictureBook, true);
-	postEffect->SetEffectActive(PostEffectType::IrisWipe, false);
-	postEffect->SetTiltShiftParams(tiltStrength_, tiltCenterY_, tiltHalfWidth_);
-	postEffect->SetPaperGrainStrength(0.17f);
-	postEffect->SetPictureBookParams(14.0f, 0.8f);
-
-	Obj3dCommon* obj3dCommon = Obj3dCommon::GetInstance();
-	if ( Obj3dCommon::DirectionalLightData* light = obj3dCommon->GetLightData() ) {
-		if ( !lightSaved_ ) {
-			savedLight_ = *light;
-			savedPointIntensity_ = obj3dCommon->GetPointLightData()->intensity;
-			savedSpotIntensity_ = obj3dCommon->GetSpotLightData()->intensity;
-			lightSaved_ = true;
-		}
-		light->activeCount = 1;
-		light->lights[0].color = { 1.0f, 0.97f, 0.9f, 1.0f };
-		light->lights[0].direction = VectorMath::Normalize({ 0.35f, -0.7f, 0.6f });
-		light->lights[0].intensity = 1.25f;
-		// 点光源・スポットライトは場所でムラが出るので、タイトルの間は消す
-		obj3dCommon->GetPointLightData()->intensity = 0.0f;
-		obj3dCommon->GetSpotLightData()->intensity = 0.0f;
-	}
+	PostEffect::GetInstance()->SetEffectActive(PostEffectType::IrisWipe, false); // 前のシーンのアイリスを残さない
+	look_.Apply(tiltStrength_, tiltCenterY_, tiltHalfWidth_);
 }
 
 // 次のシーンへ見た目を持ち越さない
 void TitleScene::RestoreLook(){
-	PostEffect* postEffect = PostEffect::GetInstance();
-	postEffect->SetEffectActive(PostEffectType::TiltShift, false);
-	postEffect->SetEffectActive(PostEffectType::PaperGrain, false);
-	postEffect->SetEffectActive(PostEffectType::PictureBook, false);
-	postEffect->SetEffectActive(PostEffectType::IrisWipe, false);
-	postEffect->SetIrisParams(2.0f, 0.5f, 0.5f); // 全開（＝効いていない状態）
-
-	if ( lightSaved_ ) {
-		Obj3dCommon* obj3dCommon = Obj3dCommon::GetInstance();
-		*obj3dCommon->GetLightData() = savedLight_;
-		obj3dCommon->GetPointLightData()->intensity = savedPointIntensity_;
-		obj3dCommon->GetSpotLightData()->intensity = savedSpotIntensity_;
-		lightSaved_ = false;
-	}
+	look_.Restore();
 }
 
 // =====================================================================
@@ -308,7 +334,7 @@ void TitleScene::OnPreUpdate(){
 	railSyncTimer_ += kDeltaTime;
 	if ( changed && dragging ) {
 		railFullSyncPending_ = true;
-		if ( railSyncTimer_ >= 0.1f ) {
+		if ( railSyncTimer_ >= kRailSyncInterval ) {
 			railSyncTimer_ = 0.0f;
 			SyncRails(true);
 		}
@@ -334,8 +360,8 @@ public:
 		scene.eggTime_ += deltaTime;
 		const float t = Easing::Clamp01(scene.eggTime_ / kEggFlightTime);
 		position = Math::Lerp(scene.eggFrom_, scene.eggTo_, t);
-		position.y += 1.0f * 4.0f * t * ( 1.0f - t );
-		size = Math::Lerp(size, 0.55f, t);
+		position.y += 1.0f * kArcPeakScale * t * ( 1.0f - t );
+		size = Math::Lerp(size, kEggArrivalSize, t);
 		return true;
 	}
 	// 画面を閉じる（フレームの最後）
@@ -364,7 +390,7 @@ struct TitleScene::Phases {
 			// 奥の右の角 → 手前の右の角 → スタート地点（手前の中央）
 			const auto& rails = scene.railField_.GetRails();
 			const Vector3 start = rails[scene.railField_.GetStartRail()].GetPositionByDistance(scene.railField_.GetStartDistance());
-			const Vector3 waypoints[] = {
+			const Vector3 waypoints[kIntroWaypointCount] = {
 				{ kRailX, 0.0f, kRailBack },
 				{ kRailX, 0.0f, kRailFront },
 				{ start.x, 0.0f, start.z },
@@ -373,20 +399,20 @@ struct TitleScene::Phases {
 
 			// 奥のレールの途中で、小さく跳ねながらロゴを投げる
 			//   （最初の数フレームは恐竜の位置がまだ決まっていないので見ない）
-			if ( !scene.logoThrown_ && scene.introTime_ > 0.1f && scene.waypointIndex_ == 0 && scene.player_.GetPosition().x >= kLogoThrowX ) {
+			if ( !scene.logoThrown_ && scene.introTime_ > kLogoThrowStartDelay && scene.waypointIndex_ == 0 && scene.player_.GetPosition().x >= kLogoThrowX ) {
 				scene.logoThrown_ = true;
 				Vector3 from = scene.player_.GetPosition();
-				from.y += 1.6f; // 頭の上から
+				from.y += kLogoThrowHeight; // 頭の上から
 				scene.logo_.Launch(from);
 				pilot.jumpPressed = true;
-				scene.pilotHopFrames_ = 8;
+				scene.pilotHopFrames_ = kLogoHopFrames;
 				AudioManager::GetInstance()->PlayWave(TitleAssets::kThrowSe);
 			}
 			if ( scene.pilotHopFrames_ > 0 ) { --scene.pilotHopFrames_; pilot.jumpHeld = true; }
 			scene.player_.SetAutoPilot(true, pilot);
 
 			// ロゴが刺さった瞬間（音・メニューを出す）は、知らせ（OnLogoLanded）で受け取る
-			const bool arrived = ( scene.waypointIndex_ >= 3 );
+			const bool arrived = ( scene.waypointIndex_ >= kIntroWaypointCount );
 			if ( arrived && scene.logo_.HasLanded() && scene.menu_.IsReady() ) { scene.EnterMenu(); }
 		}
 	};
@@ -422,7 +448,7 @@ struct TitleScene::Phases {
 				// 的の正面にぴったり止める：最後の1フレームは残りの分だけ進む（押しっぱなしだと的の手前/奥に
 				//   最大 1フレーム分ずれて止まり、来た向きで止まる位置が変わる＝連打するとずれて見えた）
 				const float toTargetX = scene.menu_.Position(selected).x - scene.player_.GetPosition().x;
-				const float step = ( std::max )( scene.player_.GetMoveSpeed() * kDeltaTime, 0.001f );
+				const float step = ( std::max )( scene.player_.GetMoveSpeed() * kDeltaTime, kMinStep );
 				arrived = std::abs(toTargetX) <= kStopDistance;
 				if ( !arrived ) { pilot.moveX = std::clamp(toTargetX / step, -1.0f, 1.0f); }
 			}
@@ -453,7 +479,7 @@ struct TitleScene::Phases {
 	public:
 		void Update(TitleScene& scene) const override {
 			scene.aimTime_ += kDeltaTime;
-			const bool facing = std::abs(AngleDelta(scene.player_.GetRotation().y, scene.aimYaw_)) < 0.06f;
+			const bool facing = std::abs(AngleDelta(scene.player_.GetRotation().y, scene.aimYaw_)) < kFacingTolerance;
 			if ( facing || scene.aimTime_ > kAimTimeLimit ) {
 				scene.dino_.ShootTongue(scene.tongueDistance_);
 				AudioManager::GetInstance()->PlayWave(TitleAssets::kThrowSe);
@@ -492,7 +518,7 @@ struct TitleScene::Phases {
 	class TurnToCamera final : public PhaseState {
 	public:
 		void Update(TitleScene& scene) const override {
-			if ( std::abs(AngleDelta(scene.player_.GetRotation().y, scene.aimYaw_)) < 0.06f ) {
+			if ( std::abs(AngleDelta(scene.player_.GetRotation().y, scene.aimYaw_)) < kFacingTolerance ) {
 				scene.dino_.StartThrow();
 				scene.eggVisible_ = true;
 				scene.ChangePhase(Phase::Throw);
@@ -509,7 +535,7 @@ struct TitleScene::Phases {
 				scene.eggFrom_ = position;
 				// カメラのすぐ前を狙う
 				const Vector3 forward = VectorMath::Normalize(kCameraTarget - kCameraPosition);
-				scene.eggTo_ = kCameraPosition + forward * 1.3f;
+				scene.eggTo_ = kCameraPosition + forward * kEggTargetDistance;
 				scene.eggTime_ = 0.0f;
 				scene.ChangePhase(Phase::EggFlight);
 				AudioManager::GetInstance()->PlayWave(TitleAssets::kThrowSe);
@@ -548,7 +574,7 @@ struct TitleScene::Phases {
 		void UpdateIris(TitleScene& scene, float deltaTime) const override {
 			scene.irisTime_ += deltaTime;
 			const float t = Easing::Clamp01(scene.irisTime_ / kIrisCloseTime);
-			PostEffect::GetInstance()->SetIrisParams(1.4f * ( 1.0f - Easing::EaseInQuad(t) ), 0.5f, 0.5f);
+			PostEffect::GetInstance()->SetIrisParams(kIrisOpenRadius * ( 1.0f - Easing::EaseInQuad(t) ), 0.5f, 0.5f);
 			if ( scene.irisTime_ >= kIrisCloseTime + kIrisHoldTime ) {
 				scene.ChangePhase(Phase::Done);
 				SceneManager::GetInstance()->ChangeScene(std::make_unique<StageSelectScene>());
@@ -611,8 +637,8 @@ void TitleScene::StartIntro(){
 
 	dino_.Appear();
 	Vector3 puff = rails[rail].GetPositionByDistance(distance);
-	puff.y += 0.4f;
-	paperBits_.Burst(puff, 10, 2.4f, 3.4f); // ぽんっと現れる
+	puff.y += kAppearBitsLift;
+	paperBits_.Burst(puff, kAppearBitsCount, kAppearBitsSpread, kAppearBitsUp); // ぽんっと現れる
 }
 
 void TitleScene::SkipIntro(){
@@ -641,7 +667,7 @@ void TitleScene::EnterMenu(){
 void TitleScene::OnLogoLanded(){
 	AudioManager::GetInstance()->PlayWave(TitleAssets::kHitSe);
 	menu_.Show();
-	paperBits_.Burst({ kLogoLand.x, kLogoLand.y + 0.3f, kLogoLand.z - 0.2f }, 14, 3.0f, 3.6f);
+	paperBits_.Burst({ kLogoLand.x, kLogoLand.y + kLogoBitsLift, kLogoLand.z - kLogoBitsFront }, kLogoBitsCount, kLogoBitsSpread, kLogoBitsUp);
 }
 
 // ベロが的に届いた瞬間：的を揺らし、音を鳴らす。的の手前の面から紙くずが舞う
@@ -651,8 +677,8 @@ void TitleScene::OnTongueHit(){
 	menu_.Hit(selected);
 	AudioManager::GetInstance()->PlayWave(TitleAssets::kHitSe);
 	Vector3 hit = menu_.GetTargetCenter(selected);
-	hit.z -= 0.2f;
-	paperBits_.Burst(hit, 8, 2.4f, 2.6f, 0.18f);
+	hit.z -= kHitBitsFront;
+	paperBits_.Burst(hit, kHitBitsCount, kHitBitsSpread, kHitBitsUp, kHitBitsSize);
 }
 
 void TitleScene::ReleasePlayer(){
@@ -715,12 +741,12 @@ PlayerInput::AutoPilot TitleScene::SteerAutoPilot(const Vector3* waypoints, int 
 	const bool horizontal = ( rails[currentRail].Config().type == SplineRail::RailType::Horizontal );
 	const float along  = horizontal ? toX : toZ; // レールの向きに沿った残り
 	const float across = horizontal ? toZ : toX; // レールを横切る向きの残り
-	if ( std::abs(along) > kArriveDistance * 0.6f ) {
+	if ( std::abs(along) > kArriveDistance * kSteerArriveShare ) {
 		( horizontal ? pilot.moveX : pilot.moveZ ) = Sign(along);           // そのまま進む
-	} else if ( std::abs(across) > kArriveDistance * 0.6f ) {
+	} else if ( std::abs(across) > kArriveDistance * kSteerArriveShare ) {
 		if ( --pilotSwitchWait_ <= 0 ) {
 			( horizontal ? pilot.switchZ : pilot.switchX ) = ( int ) Sign(across); // 角で乗り換える
-			pilotSwitchWait_ = 15;
+			pilotSwitchWait_ = kPilotSwitchFrames;
 		}
 	}
 	return pilot;
@@ -745,7 +771,7 @@ int TitleScene::PickMenuTarget(int selected, float screenSide){
 	float bestAhead = kLoopLength + 1.0f;
 	for ( int item = 0; item < ( int ) TitleMenu::Item_Count; ++item ) {
 		const float ahead = LoopAhead(origin, LoopPosition(menu_.Position(item).x, kRailFront), direction);
-		if ( ahead > 0.05f && ahead < bestAhead ) { bestAhead = ahead; best = item; }
+		if ( ahead > kLoopAheadMin && ahead < bestAhead ) { bestAhead = ahead; best = item; }
 	}
 	BuildMenuRoute(best, direction);
 	return best;
@@ -761,9 +787,9 @@ void TitleScene::BuildMenuRoute(int item, float direction){
 
 	// 通る角を、近い順に
 	std::vector<std::pair<float, int>> passed;
-	for ( int corner = 0; corner < 4; ++corner ) {
+	for ( int corner = 0; corner < kLoopCornerCount; ++corner ) {
 		const float distance = LoopAhead(from, kLoopCornerAt[corner], direction);
-		if ( distance > 0.05f && distance < travel ) { passed.push_back({ distance, corner }); }
+		if ( distance > kLoopAheadMin && distance < travel ) { passed.push_back({ distance, corner }); }
 	}
 	std::sort(passed.begin(), passed.end());
 	menuRoute_.clear();
@@ -790,8 +816,8 @@ void TitleScene::UpdateShake(float deltaTime){
 	}
 	const float strength = kShakeAmount * ( shakeTime_ / kShakeTime );
 	const float t = kShakeTime - shakeTime_;
-	camera->SetTranslation({ shakeBase_.x + strength * std::sin(t * 61.0f),
-	                         shakeBase_.y + strength * 0.7f * std::cos(t * 47.0f), shakeBase_.z });
+	camera->SetTranslation({ shakeBase_.x + strength * std::sin(t * kShakeFreqX),
+	                         shakeBase_.y + strength * kShakeYShare * std::cos(t * kShakeFreqY), shakeBase_.z });
 }
 
 // 紙芝居遷移の退場：恐竜の足元（卵の衝撃の中心）から近い順に、外へ吹き飛ばされるように倒す（動きは TitleTopple）
@@ -830,8 +856,8 @@ void TitleScene::UpdateTopple(float deltaTime){
 	if ( TitleTopple::JustLanded(previous - logoFallDelay_, toppleTime_ - logoFallDelay_, kLogoWeight) ) {
 		++landings;
 		// 看板が倒れた所（倒れた向きの先）から紙くず
-		const Vector3 landed { kLogoLand.x + std::sin(logoFallDirection_), kLogoLand.y + 0.2f, kLogoLand.z + std::cos(logoFallDirection_) };
-		paperBits_.Burst(landed, 10, 2.6f, 3.0f);
+		const Vector3 landed { kLogoLand.x + std::sin(logoFallDirection_), kLogoLand.y + kFallBitsLift, kLogoLand.z + std::cos(logoFallDirection_) };
+		paperBits_.Burst(landed, kFallBitsCount, kFallBitsSpread, kFallBitsUp);
 	}
 	for ( int i = 0; i < TitleMenu::Item_Count; ++i ) {
 		menu_.SetFall(i, TitleTopple::Angle(toppleTime_ - menuFallDelays_[i], kMenuWeight), menuFallDirections_[i]);
@@ -848,8 +874,8 @@ void TitleScene::UpdateTopple(float deltaTime){
 	// 倒れた音：一度にたくさん倒れても、少し間をあけて鳴らす（バタ、バタ、バタ）
 	landSoundWait_ -= deltaTime;
 	if ( landings > 0 && landSoundWait_ <= 0.0f ) {
-		AudioManager::GetInstance()->PlayWave(TitleAssets::kFallSe, false, 0.8f);
-		landSoundWait_ = 0.07f;
+		AudioManager::GetInstance()->PlayWave(TitleAssets::kFallSe, false, kFallSeVolume);
+		landSoundWait_ = kFallSoundInterval;
 	}
 }
 
@@ -857,12 +883,12 @@ void TitleScene::UpdateTopple(float deltaTime){
 void TitleScene::UpdateEgg(float deltaTime){
 	if ( !egg_ || !eggVisible_ ) { return; }
 	Vector3 position {};
-	float size = 0.29f; // 手のサイズに合う大きさ
+	float size = kEggHandSize; // 手のサイズに合う大きさ
 
 	if ( !Phases::Of(phase_).PlaceEgg(*this, deltaTime, position, size) ) { return; } // 持っている・飛んでいる・当たった、は状態が決める
 
 	egg_->SetTranslation(position);
-	egg_->SetRotation({ eggTime_ * 9.0f, 0.0f, eggTime_ * 5.0f }); // 回りながら飛ぶ
+	egg_->SetRotation({ eggTime_ * kEggSpinX, 0.0f, eggTime_ * kEggSpinZ }); // 回りながら飛ぶ
 	egg_->SetScale({ size, size, size });
 	egg_->Update();
 }
@@ -879,24 +905,24 @@ void TitleScene::UpdateTexts(float deltaTime){
 	const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
 
 	const float wanted = Phases::Of(phase_).ShowsGuide() ? 1.0f : 0.0f;
-	guideAlpha_ += ( wanted - guideAlpha_ ) * ( std::min )( deltaTime * 8.0f, 1.0f );
+	guideAlpha_ += ( wanted - guideAlpha_ ) * ( std::min )( deltaTime * kGuideFadeRate, 1.0f );
 	if ( guideText_ ) {
-		const float blink = 0.8f + 0.2f * std::sin(textTime_ * 2.5f);
+		const float blink = kBlinkBase + kBlinkDepth * std::sin(textTime_ * kBlinkSpeed);
 		const Vector4 color { kGuideColor.x, kGuideColor.y, kGuideColor.z, guideAlpha_ * blink };
 		guideText_->SetColor(color);
 		guideText_->SetOutlineColor(color);
 		// 画面の一番下（ジオラマの手前のふち）に出す。恐竜やメニューに重ならない
-		guideText_->SetPosition(( width - EstimateTextWidth(kGuideMessage, kGuideFontSize) ) * 0.5f, height * 0.93f);
+		guideText_->SetPosition(( width - EstimateTextWidth(kGuideMessage, kGuideFontSize) ) * 0.5f, height * kGuideY);
 	}
 
 	noticeTime_ = ( std::max )( noticeTime_ - deltaTime, 0.0f );
 	if ( noticeText_ ) {
-		const float alpha = Easing::Clamp01(noticeTime_ / 0.3f); // 最後の0.3秒で消える
+		const float alpha = Easing::Clamp01(noticeTime_ / kNoticeFadeTime); // 最後の0.3秒で消える
 		const Vector4 color { kNoticeColor.x, kNoticeColor.y, kNoticeColor.z, alpha };
 		noticeText_->SetColor(color);
 		noticeText_->SetOutlineColor(color);
 		// 看板の上の空に出す（背景がすっきりしていて読みやすい）
-		noticeText_->SetPosition(( width - EstimateTextWidth(kNoticeMessage, kNoticeFontSize) ) * 0.5f, height * 0.12f);
+		noticeText_->SetPosition(( width - EstimateTextWidth(kNoticeMessage, kNoticeFontSize) ) * 0.5f, height * kNoticeY);
 	}
 }
 
@@ -917,7 +943,7 @@ void TitleScene::OnDrawOpaque(ID3D12GraphicsCommandList* /*commandList*/){
 // 文字（最終画像へ重ねる＝Game View にもフルスクリーンにも映る）
 void TitleScene::OnDrawOverlay2D(ID3D12GraphicsCommandList* commandList){
 	SDFManager* sdfManager = SDFManager::GetInstance();
-	if ( guideText_ && guideAlpha_ > 0.01f )   { sdfManager->DrawTextItem(commandList, *guideText_, kFontAtlas); }
+	if ( guideText_ && guideAlpha_ > kMinTextAlpha )   { sdfManager->DrawTextItem(commandList, *guideText_, kFontAtlas); }
 	if ( noticeText_ && noticeTime_ > 0.0f )   { sdfManager->DrawTextItem(commandList, *noticeText_, kFontAtlas); }
 }
 

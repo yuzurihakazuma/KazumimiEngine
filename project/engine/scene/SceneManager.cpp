@@ -16,6 +16,11 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr float kMinFadeSeconds = 1e-6f; // これ以下のフェードの長さは 0 とみなす(秒)
+constexpr float kFadeVisibleAlpha = 0.001f; // これより濃い時だけ黒フェードを描く(アルファ)
+} // namespace
+
 // デストラクタ
 SceneManager::SceneManager() = default;
 
@@ -49,7 +54,7 @@ void SceneManager::Update(){
 		fadeTimer_ += dt;
 
 		if ( fadeState_ == FadeState::FadeOut ) {
-			float t = ( fadeOutDuration_ > 1e-6f ) ? ( fadeTimer_ / fadeOutDuration_ ) : 1.0f;
+			float t = ( fadeOutDuration_ > kMinFadeSeconds ) ? ( fadeTimer_ / fadeOutDuration_ ) : 1.0f;
 			fadeAlpha_ = Easing::EaseInOutQuad(t);
 			if ( t >= 1.0f ) {
 				fadeAlpha_ = 1.0f;
@@ -60,7 +65,7 @@ void SceneManager::Update(){
 				fadeTimer_ = 0.0f;
 			}
 		} else { // FadeIn
-			float t = ( fadeInDuration_ > 1e-6f ) ? ( fadeTimer_ / fadeInDuration_ ) : 1.0f;
+			float t = ( fadeInDuration_ > kMinFadeSeconds ) ? ( fadeTimer_ / fadeInDuration_ ) : 1.0f;
 			fadeAlpha_ = 1.0f - Easing::EaseInOutQuad(t);
 			if ( t >= 1.0f ) { fadeAlpha_ = 0.0f; fadeState_ = FadeState::None; }
 		}
@@ -96,7 +101,7 @@ void SceneManager::Draw(){
 	}
 
 	// シーンの上に黒フェードを重ねる（フェード中のみ）
-	if ( fadeState_ != FadeState::None && fadeAlpha_ > 0.001f ) {
+	if ( fadeState_ != FadeState::None && fadeAlpha_ > kFadeVisibleAlpha ) {
 		DrawFadeOverlay();
 	}
 }

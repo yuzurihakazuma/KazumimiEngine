@@ -52,7 +52,7 @@ private:
                                              const Holes& holes);
 
     // 5. 切り口（穴の境界・自由端）に暗色の平らなフタを張る
-    static void EmitDarkCap(const KazumimiEngine::SplineRail& rail, float s, const std::array<KazumimiEngine::Vector3, 12>& ringPos,
+    static void EmitDarkCap(const KazumimiEngine::SplineRail& rail, float s, const std::array<KazumimiEngine::Vector3, RoadProfile::kProfileCount>& ringPos,
                             float facing, RoadMeshBuilder& out);
 
     float warnLength_ = 1.0f; // 穴の手前後に危険帯（赤ストライプ・上面のみ）を敷く長さ(m)

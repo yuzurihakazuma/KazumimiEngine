@@ -87,7 +87,7 @@ void GraphicsPipelineBuilder::Build(ID3D12Device* device, Microsoft::WRL::ComPtr
 D3D12_BLEND_DESC GraphicsPipelineBuilder::GetBlendDesc([[maybe_unused]] BlendMode blendMode){
 	D3D12_BLEND_DESC blendDesc {};
 	// ... (今まで PipelineManager に書いていた中身をそのまま移す) ...
-	// ※とりあえず最初は kNormal だけでも大丈夫です
+	// ※とりあえず最初は Normal だけでも大丈夫です
 	blendDesc.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
 	// 必要に応じて blendMode で分岐
 	return blendDesc;

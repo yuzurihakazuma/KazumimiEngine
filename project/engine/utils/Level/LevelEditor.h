@@ -11,6 +11,7 @@
 namespace KazumimiEngine {
 
 class Obj3d;
+class Model;
 class Camera;
 class RailEditor;
 
@@ -104,6 +105,12 @@ private:
 
     // levelData_.objects の内容から表示用 object3ds_ を作り直す（Undo/Redo用）
     void RebuildObjects();
+    // 配置データ 1 つ分の表示オブジェクトを作り、object3ds_ の後ろに足す（読み込み・取り込み・Undo で共通）
+    void AppendObjectView(const LevelObjectData& objData, Model* model);
+    // モデル名から新しい配置物を原点に足して選ぶ（ボタンとドラッグ＆ドロップで共通。モデルが無ければ何もしない）
+    void AddObjectByModel(const std::string& modelName);
+    // 選んでいる配置物を消す（一覧とインスペクターのボタンで共通）
+    void RemoveSelectedObject();
 
     // Undo/Redo 履歴（オブジェクト配置のみのスナップショット。
     //   レールまで戻すと RailEditor の選択・履歴と衝突するため objects に限定）

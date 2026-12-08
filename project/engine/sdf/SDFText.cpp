@@ -10,13 +10,24 @@
 #include "engine/math/Matrix4x4.h"
 
 namespace KazumimiEngine {
+namespace {
+constexpr int kUtf8ShiftCont1 = 6; // UTF-8：続きバイト 1 つ分のビット数(シフト量)
+constexpr int kUtf8ShiftCont2 = 12; // UTF-8：続きバイト 2 つ分のビット数(シフト量)
+constexpr int kUtf8ShiftCont3 = 18; // UTF-8：続きバイト 3 つ分のビット数(シフト量)
+constexpr size_t kUtf8Length3 = 3; // UTF-8：3 バイト文字の長さ(バイト)
+constexpr size_t kUtf8Length4 = 4; // UTF-8：4 バイト文字の長さ(バイト)
+constexpr size_t kUtf8LastByte4 = 3; // UTF-8：4 バイト文字の最後のバイトの位置(先頭から)
+constexpr float kDefaultBaseSize = 48.0f; // アトラスに基準サイズが無い時のフォントの基準サイズ(px)
+constexpr size_t kQuadVertexCount = 4; // 1 文字の板の頂点数
+constexpr size_t kQuadIndexCount = 6; // 1 文字の板のインデックス数(三角形 2 つ)
+constexpr float kFallbackWorldScale = 0.01f; // 文字の大きさが 0 の時の 3D の縮小率(m/px)
+constexpr int kMatrixElementCount = 16; // 4x4 行列の要素数
+} // namespace
+
 
 void SDFText::Initialize() {
-    auto factory = ResourceFactory::GetInstance();
-    transformBuffer_ = factory->CreateBufferResource(sizeof(TransformCB));
-    transformBuffer_->Map(0, nullptr, reinterpret_cast<void**>( &transformData_ ));
-    paramsBuffer_ = factory->CreateBufferResource(sizeof(ParamsCB));
-    paramsBuffer_->Map(0, nullptr, reinterpret_cast<void**>( &paramsData_ ));
+    transformData_ = static_cast<TransformCB*>( CreateSDFMappedBuffer(transformBuffer_, sizeof(TransformCB)) );
+    paramsData_ = static_cast<ParamsCB*>( CreateSDFMappedBuffer(paramsBuffer_, sizeof(ParamsCB)) );
     dirty_ = true;
 }
 
@@ -50,19 +61,19 @@ std::vector<uint32_t> SDFText::DecodeUTF8(const std::string& str) {
         if ( c < 0x80 ) {
             cp = c; ++i;
         } else if ( ( c & 0xE0 ) == 0xC0 && i + 1 < str.size() ) {
-            cp = ( ( c & 0x1F ) << 6 ) | ( static_cast<unsigned char>( str[i + 1] ) & 0x3F );
+            cp = ( ( c & 0x1F ) << kUtf8ShiftCont1 ) | ( static_cast<unsigned char>( str[i + 1] ) & 0x3F );
             i += 2;
         } else if ( ( c & 0xF0 ) == 0xE0 && i + 2 < str.size() ) {
-            cp = ( ( c & 0x0F ) << 12 )
-                | ( ( static_cast<unsigned char>( str[i + 1] ) & 0x3F ) << 6 )
+            cp = ( ( c & 0x0F ) << kUtf8ShiftCont2 )
+                | ( ( static_cast<unsigned char>( str[i + 1] ) & 0x3F ) << kUtf8ShiftCont1 )
                 | ( static_cast<unsigned char>( str[i + 2] ) & 0x3F );
-            i += 3;
-        } else if ( ( c & 0xF8 ) == 0xF0 && i + 3 < str.size() ) {
-            cp = ( ( c & 0x07 ) << 18 )
-                | ( ( static_cast<unsigned char>( str[i + 1] ) & 0x3F ) << 12 )
-                | ( ( static_cast<unsigned char>( str[i + 2] ) & 0x3F ) << 6 )
+            i += kUtf8Length3;
+        } else if ( ( c & 0xF8 ) == 0xF0 && i + kUtf8LastByte4 < str.size() ) {
+            cp = ( ( c & 0x07 ) << kUtf8ShiftCont3 )
+                | ( ( static_cast<unsigned char>( str[i + 1] ) & 0x3F ) << kUtf8ShiftCont2 )
+                | ( ( static_cast<unsigned char>( str[i + 2] ) & 0x3F ) << kUtf8ShiftCont1 )
                 | ( static_cast<unsigned char>( str[i + 3] ) & 0x3F );
-            i += 4;
+            i += kUtf8Length4;
         } else { ++i; continue; }
         codepoints.push_back(cp);
     }
@@ -71,20 +82,20 @@ std::vector<uint32_t> SDFText::DecodeUTF8(const std::string& str) {
 
 // 文字列から頂点/インデックスバッファを作り直す
 void SDFText::RebuildGeometry(const SDFAtlas& atlas) {
-    indexCount_ = 0;
+    mesh_.Clear();
     if ( text_.empty() || !atlas.IsFont() ) return;
 
     auto codepoints = DecodeUTF8(text_);
 
     // フォント生成時の基準サイズに対するスケール比
-    float baseSize = atlas.GetBaseSize() > 0.0f ? atlas.GetBaseSize() : 48.0f;
+    float baseSize = atlas.GetBaseSize() > 0.0f ? atlas.GetBaseSize() : kDefaultBaseSize;
     float scale = fontSize_ / baseSize;
     float lineGap = fontSize_;
 
     std::vector<Vertex>   vertices;
     std::vector<uint32_t> indices;
-    vertices.reserve(codepoints.size() * 4);
-    indices.reserve(codepoints.size() * 6);
+    vertices.reserve(codepoints.size() * kQuadVertexCount);
+    indices.reserve(codepoints.size() * kQuadIndexCount);
 
     float cursorX = posX_; // 現在のペン位置 X
     float lineTop = posY_; // 現在の行の上端 Y
@@ -136,28 +147,7 @@ void SDFText::RebuildGeometry(const SDFAtlas& atlas) {
         boundsMaxY_ = ( std::max )( boundsMaxY_, v.y );
     }
 
-    auto factory = ResourceFactory::GetInstance();
-
-    size_t vbSize = vertices.size() * sizeof(Vertex);
-    vertexBuffer_ = factory->CreateBufferResource(vbSize);
-    void* mapped = nullptr;
-    vertexBuffer_->Map(0, nullptr, &mapped);
-    std::memcpy(mapped, vertices.data(), vbSize);
-    vertexBuffer_->Unmap(0, nullptr);
-    vbv_.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();
-    vbv_.SizeInBytes = static_cast<UINT>( vbSize );
-    vbv_.StrideInBytes = sizeof(Vertex);
-
-    size_t ibSize = indices.size() * sizeof(uint32_t);
-    indexBuffer_ = factory->CreateBufferResource(ibSize);
-    indexBuffer_->Map(0, nullptr, &mapped);
-    std::memcpy(mapped, indices.data(), ibSize);
-    indexBuffer_->Unmap(0, nullptr);
-    ibv_.BufferLocation = indexBuffer_->GetGPUVirtualAddress();
-    ibv_.SizeInBytes = static_cast<UINT>( ibSize );
-    ibv_.Format = DXGI_FORMAT_R32_UINT;
-
-    indexCount_ = static_cast<uint32_t>( indices.size() );
+    mesh_.Upload(vertices.data(), vertices.size(), indices.data(), indices.size());
 }
 
 // 変換行列（2D=正射影 / 3D=WVP）とパラメータを CB へ転送
@@ -168,25 +158,17 @@ void SDFText::UpdateBuffers() {
             // 3D: ピクセル座標の文字列を「1行の高さ = worldScale3D_ (m)」に縮小し、
             //     バウンズ中心が worldPos3D_ に来るよう平行移動してから、カメラのVPへ。
             //     Yはスクリーン下向き→ワールド上向きなのでスケールの -k で反転する。
-            float k = ( fontSize_ > 0.0f ) ? ( worldScale3D_ / fontSize_ ) : 0.01f;
+            float k = ( fontSize_ > 0.0f ) ? ( worldScale3D_ / fontSize_ ) : kFallbackWorldScale;
             float cx = ( boundsMinX_ + boundsMaxX_ ) * 0.5f;
             float cy = ( boundsMinY_ + boundsMaxY_ ) * 0.5f;
             Matrix4x4 world = MatrixMath::Multiply(
                 MatrixMath::MakeScale({ k, -k, 1.0f }),
                 MatrixMath::MakeTranslate({ worldPos3D_.x - cx * k, worldPos3D_.y + cy * k, worldPos3D_.z }));
             Matrix4x4 wvp = MatrixMath::Multiply(world, camera->GetViewProjectionMatrix());
-            std::memcpy(transformData_->mat, &wvp, sizeof(float) * 16);
+            std::memcpy(transformData_->mat, &wvp, sizeof(float) * kMatrixElementCount);
         } else {
-            auto dxCommon = DirectXCommon::GetInstance();
-            float W = static_cast<float>( dxCommon->GetClientWidth() );
-            float H = static_cast<float>( dxCommon->GetClientHeight() );
-            std::memset(transformData_, 0, sizeof(TransformCB));
-            transformData_->mat[0] = 2.0f / W;   // x:[0,W] → [-1,1]
-            transformData_->mat[5] = -2.0f / H;  // y:[0,H] → [1,-1]
-            transformData_->mat[10] = 1.0f;
-            transformData_->mat[12] = -1.0f;
-            transformData_->mat[13] = 1.0f;
-            transformData_->mat[15] = 1.0f;
+            // 2D: スクリーン座標の正射影
+            WriteSDFScreenOrtho(transformData_);
         }
     }
     if ( paramsData_ ) {
@@ -213,14 +195,9 @@ void SDFText::Update(const SDFAtlas& atlas) {
 }
 
 void SDFText::Draw(ID3D12GraphicsCommandList* commandList, const SDFAtlas& atlas) {
-    if ( indexCount_ == 0 ) return;
+    if ( mesh_.GetIndexCount() == 0 ) return;
 
-    commandList->IASetVertexBuffers(0, 1, &vbv_);
-    commandList->IASetIndexBuffer(&ibv_);
-    commandList->SetGraphicsRootConstantBufferView(0, transformBuffer_->GetGPUVirtualAddress()); // b0
-    commandList->SetGraphicsRootConstantBufferView(1, paramsBuffer_->GetGPUVirtualAddress());    // b1
-    SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(2, atlas.GetSrvIndex());           // t0
-    commandList->DrawIndexedInstanced(indexCount_, 1, 0, 0, 0);
+    mesh_.Draw(commandList, transformBuffer_->GetGPUVirtualAddress(), paramsBuffer_->GetGPUVirtualAddress(), atlas.GetSrvIndex());
 }
 
 } // namespace KazumimiEngine

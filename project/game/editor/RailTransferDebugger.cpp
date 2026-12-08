@@ -47,15 +47,10 @@ namespace {
     }
 
     const char* KindName(Player::TransferKind kind){
-        switch ( kind ) {
-        case Player::TransferKind::Continue: return "連結";
-        case Player::TransferKind::Join:     return "合流";
-        case Player::TransferKind::Switch:   return "乗換キー";
-        case Player::TransferKind::Branch:   return "分岐";
-        case Player::TransferKind::Land:     return "着地";
-        case Player::TransferKind::ToAir:    return "空中へ";
-        default:                             return "端で停止";
-        }
+        // TransferKind の並び（None, Continue, Join, Switch, Branch, Land, ToAir）と同じ順の表
+        static constexpr const char* kKindNames[] = { "端で停止", "連結", "合流", "乗換キー", "分岐", "着地", "空中へ" };
+        const size_t index = static_cast<size_t>( kind );
+        return index < std::size(kKindNames) ? kKindNames[index] : "端で停止";
     }
     bool IsUsable(const SplineRail& rail){ return rail.Nodes().size() >= 2 && rail.GetLength() > 0.0f; }
     int StatusOf(float gap, float maxDeg, bool checkAngle){

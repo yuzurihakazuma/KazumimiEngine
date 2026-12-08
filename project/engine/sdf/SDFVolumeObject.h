@@ -25,6 +25,10 @@ namespace KazumimiEngine {
 //  .sdfcol フォーマット: 同ヘッダ + RGBA8配列（最寄り表面のテクスチャ色）
 // =====================================================================
 class SDFVolumeObject {
+    static constexpr float kDefaultMeltNoiseFreq = 9.0f; // 溶け方のノイズの既定の細かさ(1/m)
+    static constexpr float kDefaultMeltBand = 0.3f; // 焦げ判定の既定の基準エロージョン量(m)
+    static constexpr float kDefaultShininess = 32.0f; // 既定のつや(実体のマテリアルと同じ)
+
 public:
     ~SDFVolumeObject();
 
@@ -58,13 +62,13 @@ public:
     //   style=1「段ボールを熱した風」：ワールド座標ノイズでエロージョンを不均一化し
     //   （溶けやすい所から穴が開く）、溶け際を焦げ色→赤熱（オレンジ発光）で着色する。
     //   noiseFreq=ノイズの細かさ(1/m)、band=焦げ判定の基準エロージョン量（完全消滅量と同じ値を渡す）
-    void SetMeltStyle(float style, float noiseFreq = 9.0f, float band = 0.3f) {
+    void SetMeltStyle(float style, float noiseFreq = kDefaultMeltNoiseFreq, float band = kDefaultMeltBand) {
         meltStyle_ = style; meltNoiseFreq_ = noiseFreq; meltBand_ = band;
     }
     // 実体のメッシュと同じ見た目で描く：色はカラーボリュームではなく実体と同じテクスチャ（球の展開の UV。UV 球から作った形用）、
     //   光は Obj3d と同じライト・同じ式（つやも）。SDF の物から実体へ交代する時に、模様・明るさが変わらない。
     //   textureSrv＝実体のモデルのテクスチャ、uvHalfHeight＝モデルの高さの半分（ボリュームの単位）、shininess＝実体のマテリアルの値
-    void SetMeshLook(bool enabled, uint32_t textureSrv = 0, float uvHalfHeight = 1.0f, float shininess = 32.0f) {
+    void SetMeshLook(bool enabled, uint32_t textureSrv = 0, float uvHalfHeight = 1.0f, float shininess = kDefaultShininess) {
         meshLook_ = enabled; surfaceSrv_ = textureSrv; uvHalfHeight_ = uvHalfHeight; shininess_ = shininess;
     }
     // 深度だけをカメラ側へずらす量(m)。同じ形の実体と重ねて描く時（交代のクロスフェード）に、面の取り合いでちらつかない
@@ -153,12 +157,12 @@ private:
     float   erode_  = 0.0f;                  // エロージョン量(m)
     float   morphT_ = 0.0f;                  // モーフ係数（0=A / 1=B）
     float   meltStyle_     = 0.0f;           // 溶け方（0=均一 / 1=段ボール焼け）
-    float   meltNoiseFreq_ = 9.0f;           // 不均一ノイズの細かさ(1/m)
-    float   meltBand_      = 0.3f;           // 焦げ判定の基準エロージョン量(m)
+    float   meltNoiseFreq_ = kDefaultMeltNoiseFreq;           // 不均一ノイズの細かさ(1/m)
+    float   meltBand_      = kDefaultMeltBand;           // 焦げ判定の基準エロージョン量(m)
     bool     meshLook_ = false;              // 実体のメッシュと同じ見た目で描く
     uint32_t surfaceSrv_ = 0;                // 実体と同じテクスチャ
     float    uvHalfHeight_ = 1.0f;
-    float    shininess_ = 32.0f;
+    float    shininess_ = kDefaultShininess;
     float    depthBias_ = 0.0f;
 
     // 共有パイプライン（全インスタンスで1組）

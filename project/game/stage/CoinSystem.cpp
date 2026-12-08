@@ -16,6 +16,9 @@ namespace {
     const float kBodyHeight  = 1.45f; // 恐竜の足元から頭のてっぺんまで(m)
     const float kSpinSpeed   = 2.5f;  // 回転速度(rad/s)
     const float kBobAmount   = 0.08f; // 上下のふわふわ(m)
+    constexpr float kCoinThickness   = 0.10f; // コインの厚み(モデルの拡縮)
+    constexpr int   kHitSphereSlices = 12;    // 当たりの球の分割数
+    constexpr int   kBodyLineEvery   = 4;     // 体の筒の縦線を引く間隔（分割いくつごとか）
 }
 
 void CoinSystem::Sync(const std::vector<CoinData>& coinDatas, const std::vector<SplineRail>& rails){
@@ -31,7 +34,7 @@ void CoinSystem::Sync(const std::vector<CoinData>& coinDatas, const std::vector<
         coin.obj = Obj3d::Create("coin");
         if ( coin.obj ) {
             coin.obj->SetTranslation(coin.pos);
-            coin.obj->SetScale({ 0.32f, 0.32f, 0.10f }); // 平たい円盤＝コインらしく
+            coin.obj->SetScale({ kCoinRadius, kCoinRadius, kCoinThickness }); // 平たい円盤＝コインらしく
             coin.obj->Update();
         }
         coins_.push_back(std::move(coin));
@@ -79,7 +82,7 @@ bool CoinSystem::Touches(const Vector3& foot, const Vector3& center){
 void CoinSystem::DrawHitShapes(const Vector4& color) const{
     DebugDraw* draw = DebugDraw::GetInstance();
     for ( const auto& coin : coins_ ) {
-        if ( !coin.taken ) { draw->Sphere(CurrentPos(coin), kCoinRadius, color, 12); }
+        if ( !coin.taken ) { draw->Sphere(CurrentPos(coin), kCoinRadius, color, kHitSphereSlices); }
     }
 }
 
@@ -93,7 +96,7 @@ void CoinSystem::DrawPickupBody(const Vector3& foot, const Vector4& color){
         const Vector3 low { foot.x + std::cos(angle) * kBodyRadius, foot.y, foot.z + std::sin(angle) * kBodyRadius };
         const Vector3 high { low.x, foot.y + kBodyHeight, low.z };
         if ( i > 0 ) { draw->Line(prevLow, low, color); draw->Line(prevHigh, high, color); }
-        if ( i % 4 == 0 ) { draw->Line(low, high, color); }
+        if ( i % kBodyLineEvery == 0 ) { draw->Line(low, high, color); }
         prevLow = low; prevHigh = high;
     }
 }

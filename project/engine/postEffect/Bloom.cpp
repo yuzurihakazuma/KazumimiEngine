@@ -16,6 +16,11 @@ namespace KazumimiEngine {
 
 using json = nlohmann::json;
 
+namespace {
+constexpr UINT kFullscreenTriangleVertices = 3; // 画面全体を覆う三角形 1 枚の頂点数
+constexpr int kJsonIndent = 4;                   // JSON 保存時の字下げ幅(文字)
+}
+
 // 初期化
 void Bloom::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager, uint32_t width, uint32_t height){
 	// 1. 抽出結果を保存するキャンバスの用意
@@ -38,7 +43,7 @@ void Bloom::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager, uint32_t
 	psoBuilder.SetRootSignature(rootSignature_.Get()) // PSOの共通設定はここで行う（ルートシグネチャやブレンドモードなど）！
 		.SetShaders(vsBlob.Get(), psBlob.Get()) // シェーダーはVSは「Fullscreen」を使い回し、PSは「BloomExtract」を使う！
 		.SetInputLayoutEmpty() // 頂点を使わない（フルスクリーンポストエフェクトなので）ので、InputLayoutは空でOK
-		.SetBlendMode(BlendMode::kNormal) // ブレンドは特にしないのでNormalでOK
+		.SetBlendMode(BlendMode::Normal) // ブレンドは特にしないのでNormalでOK
 		.SetCullMode(D3D12_CULL_MODE_NONE) // カリングはしないのでNONE
 		.SetDepthStencil(false, false);// 深度テストも書き込みも必要ないので、両方ともfalse
 
@@ -71,7 +76,7 @@ void Bloom::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager, uint32_t
 	blurPsoBuilder.SetRootSignature(blurRootSignature_.Get())
 		.SetShaders(blurVsBlob.Get(), blurPsBlob.Get())
 		.SetInputLayoutEmpty()
-		.SetBlendMode(BlendMode::kNormal)
+		.SetBlendMode(BlendMode::Normal)
 		.SetCullMode(D3D12_CULL_MODE_NONE)
 		.SetDepthStencil(false, false);
 	blurPsoBuilder.Build(dxCommon->GetDevice(), blurPipelineState_);
@@ -93,7 +98,7 @@ void Bloom::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager, uint32_t
 	combinePsoBuilder.SetRootSignature(combineRootSignature_.Get())
 		.SetShaders(combineVsBlob.Get(), combinePsBlob.Get())
 		.SetInputLayoutEmpty()
-		.SetBlendMode(BlendMode::kNormal) // シェーダーの中で足し算しているのでNormal
+		.SetBlendMode(BlendMode::Normal) // シェーダーの中で足し算しているのでNormal
 		.SetCullMode(D3D12_CULL_MODE_NONE)
 		.SetDepthStencil(false, false);
 	combinePsoBuilder.Build(dxCommon->GetDevice(), combinePipelineState_);
@@ -128,7 +133,7 @@ void Bloom::DrawBlur(ID3D12GraphicsCommandList* commandList){
 	blurData_->direction[1] = 0.0f;
 	commandList->SetGraphicsRootConstantBufferView(0, blurDataResource_->GetGPUVirtualAddress());
 	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(1, extractTexture_->GetSrvIndex());
-	commandList->DrawInstanced(3, 1, 0, 0);
+	commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 
 	blurTextures_[0]->PostDrawScene(commandList, DirectXCommon::GetInstance());
 
@@ -138,7 +143,7 @@ void Bloom::DrawBlur(ID3D12GraphicsCommandList* commandList){
 	blurData_->direction[1] = 1.0f; // Y方向
 	commandList->SetGraphicsRootConstantBufferView(0, blurDataResource_->GetGPUVirtualAddress());
 	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(1, blurTextures_[0]->GetSrvIndex());
-	commandList->DrawInstanced(3, 1, 0, 0);
+	commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 	// 描画終了
 	blurTextures_[1]->PostDrawScene(commandList, DirectXCommon::GetInstance());
 }
@@ -159,7 +164,7 @@ void Bloom::DrawExtract(ID3D12GraphicsCommandList* commandList, uint32_t maskSrv
 	// [1]番のポスト(SRV) に、受け取った「マスク画像」を送る！
 	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(1, maskSrvIndex);
 	// 4. 全画面に描画
-	commandList->DrawInstanced(3, 1, 0, 0);
+	commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 	// 5. 描画先を「メイン画面」に戻す
 	extractTexture_->PostDrawScene(commandList, DirectXCommon::GetInstance());
 }
@@ -178,7 +183,7 @@ void Bloom::DrawCombine(ID3D12GraphicsCommandList* commandList, uint32_t mainSrv
 	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(0, mainSrvIndex);
 	SrvManager::GetInstance()->SetGraphicsRootDescriptorTable(1, blurTextures_[1]->GetSrvIndex());
 	// 全画面に描画
-	commandList->DrawInstanced(3, 1, 0, 0);
+	commandList->DrawInstanced(kFullscreenTriangleVertices, 1, 0, 0);
 
 	//  お絵かき終了（読み込みモードに戻す）
 	combineTexture_->PostDrawScene(commandList, DirectXCommon::GetInstance());
@@ -232,7 +237,7 @@ void Bloom::Save(const std::string& filePath){
 	j["isEnabled"] = isEnabled_;
 	j["threshold"] = bloomData_->threshold;
 
-	JsonFile::Save(filePath, j, 4);
+	JsonFile::Save(filePath, j, kJsonIndent);
 }
 
 void Bloom::Load(const std::string& filePath){

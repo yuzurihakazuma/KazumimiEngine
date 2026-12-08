@@ -22,6 +22,27 @@ using namespace VectorMath;
 using namespace MatrixMath;
 using json = nlohmann::json;
 
+namespace {
+// ライティングのプリセット（昼・夕方・夜）
+constexpr Vector4 kDayLightColor = { 1.0f, 1.0f, 0.98f, 1.0f };       // 昼の光の色（少し黄みの白）
+constexpr Vector3 kDayLightDirection = { 0.3f, -1.0f, 0.4f };         // 昼の光の向き（正規化前・上から）
+constexpr Vector4 kSunsetLightColor = { 1.0f, 0.55f, 0.3f, 1.0f };    // 夕方の光の色（オレンジ）
+constexpr Vector3 kSunsetLightDirection = { 0.8f, -0.25f, 0.2f };     // 夕方の光の向き（正規化前・低い）
+constexpr float kSunsetLightIntensity = 1.1f;                         // 夕方の光の強さ
+constexpr Vector4 kNightLightColor = { 0.45f, 0.55f, 0.95f, 1.0f };   // 夜の光の色（青白い）
+constexpr Vector3 kNightLightDirection = { -0.2f, -1.0f, -0.3f };     // 夜の光の向き（正規化前）
+constexpr float kNightLightIntensity = 0.35f;                         // 夜の光の強さ（弱い）
+
+constexpr int kJsonIndent = 4; // JSON 保存時の字下げ幅(文字)
+
+// 点光源・スポットライトの初期値
+constexpr float kPointLightRadius = 10.0f;                        // 点光源の届く半径(m)
+constexpr Vector3 kSpotLightPosition = { 2.0f, 1.25f, 0.0f };     // スポットライトの位置
+constexpr float kSpotLightDistance = 7.0f;                        // スポットライトの届く距離(m)
+constexpr float kSpotLightIntensity = 4.0f;                       // スポットライトの強さ
+constexpr float kSpotLightAngle = std::numbers::pi_v<float> / 3.0f; // スポットライトの広がり角（60度・ラジアン）
+}
+
 // ライティングのプリセット適用（0:昼 1:夕方 2:夜）
 void Obj3dCommon::ApplyLightPreset(int index){
 	if ( !directionalLightData_ ) return;
@@ -29,19 +50,19 @@ void Obj3dCommon::ApplyLightPreset(int index){
 	directionalLightData_->activeCount = 1;
 	switch ( index ) {
 	case 0: // 昼：白くて強い光が上から
-		L.color = { 1.0f, 1.0f, 0.98f, 1.0f };
-		L.direction = Normalize(Vector3{ 0.3f, -1.0f, 0.4f });
+		L.color = kDayLightColor;
+		L.direction = Normalize(kDayLightDirection);
 		L.intensity = 1.0f;
 		break;
 	case 1: // 夕方：オレンジの低い光
-		L.color = { 1.0f, 0.55f, 0.3f, 1.0f };
-		L.direction = Normalize(Vector3{ 0.8f, -0.25f, 0.2f });
-		L.intensity = 1.1f;
+		L.color = kSunsetLightColor;
+		L.direction = Normalize(kSunsetLightDirection);
+		L.intensity = kSunsetLightIntensity;
 		break;
 	case 2: // 夜：青白い弱い光
-		L.color = { 0.45f, 0.55f, 0.95f, 1.0f };
-		L.direction = Normalize(Vector3{ -0.2f, -1.0f, -0.3f });
-		L.intensity = 0.35f;
+		L.color = kNightLightColor;
+		L.direction = Normalize(kNightLightDirection);
+		L.intensity = kNightLightIntensity;
 		break;
 	}
 }
@@ -52,7 +73,7 @@ void Obj3dCommon::SaveLighting(const std::string& path) const{
 	json j;
 	j["directional"] = json::array();
 	j["activeCount"] = directionalLightData_->activeCount;
-	for ( uint32_t i = 0; i < MAX_DIRECTIONAL_LIGHTS; ++i ) {
+	for ( uint32_t i = 0; i < kMaxDirectionalLights; ++i ) {
 		const auto& L = directionalLightData_->lights[i];
 		j["directional"].push_back({
 			{ "color", { L.color.x, L.color.y, L.color.z, L.color.w } },
@@ -74,7 +95,7 @@ void Obj3dCommon::SaveLighting(const std::string& path) const{
 		{ "intensity", S.intensity }, { "distance", S.distance }, { "decay", S.decay },
 		{ "cosAngle", S.cosAngle }, { "cosFalloffStart", S.cosFalloffStart },
 	};
-	JsonFile::Save(path, j, 4);
+	JsonFile::Save(path, j, kJsonIndent);
 }
 
 void Obj3dCommon::LoadLighting(const std::string& path){
@@ -84,7 +105,7 @@ void Obj3dCommon::LoadLighting(const std::string& path){
 
 	directionalLightData_->activeCount = j.value("activeCount", 1);
 	if ( j.contains("directional") && j["directional"].is_array() ) {
-		for ( uint32_t i = 0; i < MAX_DIRECTIONAL_LIGHTS && i < j["directional"].size(); ++i ) {
+		for ( uint32_t i = 0; i < kMaxDirectionalLights && i < j["directional"].size(); ++i ) {
 			auto& jl = j["directional"][i];
 			auto& L = directionalLightData_->lights[i];
 			if ( jl.contains("color") )     { L.color = { jl["color"][0], jl["color"][1], jl["color"][2], jl["color"][3] }; }
@@ -139,7 +160,7 @@ void Obj3dCommon::DrawDebugUI(){
 			if ( ImGui::TreeNode("平行光源 (Directional Light)") ) {
 
 				// 有効なライトの数をスライダーで変更できるようにする
-				ImGui::SliderInt("有効なライト数", &directionalLightData_->activeCount, 0, MAX_DIRECTIONAL_LIGHTS);
+				ImGui::SliderInt("有効なライト数", &directionalLightData_->activeCount, 0, kMaxDirectionalLights);
 
 				// 有効な数だけ UI を表示する
 				for ( int i = 0; i < directionalLightData_->activeCount; ++i ) {
@@ -205,7 +226,7 @@ void Obj3dCommon::Initialize(DirectXCommon* dxCommon){
 
 	directionalLightData_->activeCount = 1; // 初期状態では1つだけ光らせる
 
-	for ( uint32_t i = 0; i < MAX_DIRECTIONAL_LIGHTS; ++i ) {
+	for ( uint32_t i = 0; i < kMaxDirectionalLights; ++i ) {
 		directionalLightData_->lights[i].color = { 1.0f, 1.0f, 1.0f, 1.0f };
 		directionalLightData_->lights[i].direction = Normalize({ 0.0f, -1.0f, 0.0f });
 		// 最初のライトだけ強度を1、それ以外は0にしておく
@@ -221,7 +242,7 @@ void Obj3dCommon::Initialize(DirectXCommon* dxCommon){
 	pointLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
 	pointLightData_->position = { 0.0f, 2.0f, 0.0f };
 	pointLightData_->intensity = 1.0f;
-	pointLightData_->radius = 10.0f;
+	pointLightData_->radius = kPointLightRadius;
 	pointLightData_->decay = 1.0f;
 
 	// スポットライトのバッファ作成
@@ -229,12 +250,12 @@ void Obj3dCommon::Initialize(DirectXCommon* dxCommon){
 	spotLightResource_->Map(0, nullptr, reinterpret_cast< void** >( &spotLightData_ ));
 
 	spotLightData_->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-	spotLightData_->position = { 2.0f, 1.25f, 0.0f };
-	spotLightData_->distance = 7.0f;
+	spotLightData_->position = kSpotLightPosition;
+	spotLightData_->distance = kSpotLightDistance;
 	spotLightData_->direction = Normalize({ -1.0f, -1.0f, 0.0f });
-	spotLightData_->intensity = 4.0f;
+	spotLightData_->intensity = kSpotLightIntensity;
 	spotLightData_->decay = 2.0f;
-	spotLightData_->cosAngle = std::cos(std::numbers::pi_v<float> / 3.0f); // 約0.5 (60度)
+	spotLightData_->cosAngle = std::cos(kSpotLightAngle); // 約0.5 (60度)
 	spotLightData_->cosFalloffStart = 1.0f; // 1.0なら最初から減衰が始まる
 }
 

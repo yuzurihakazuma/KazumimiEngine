@@ -10,10 +10,24 @@
 #include "engine/graphics/TextureManager.h"
 #include "engine/camera/Camera.h"
 #include "engine/math/Matrix4x4.h"
+#include "ParticleQuadMesh.h"
 
 namespace KazumimiEngine {
 
 using namespace MatrixMath;
+
+namespace {
+constexpr int  kThreadsPerGroup   = 256; // コンピュートシェーダーの 1 グループのスレッド数
+constexpr int  kGroupRoundUp      = 255; // グループ数を切り上げるために足す数(kThreadsPerGroup - 1)
+constexpr UINT kEmitBarrierCount  = 3;   // Emit の後に待つ UAV の数(粒・FreeList・空き数)
+constexpr UINT kQuadVertexCount   = 6;   // 板ポリ 1 枚の頂点数
+// ルートパラメータの番号
+constexpr UINT kEmitRootEmitRequest = 3; // Emit: 発生リクエスト (t0)
+constexpr UINT kEmitRootEmitCount   = 4; // Emit: emitCount (b0)
+constexpr UINT kUpdateRootCB        = 3; // Update: 更新用CB (b0)
+constexpr UINT kDrawRootLight       = 3; // Draw: ライトCB (b1)
+constexpr UINT kDrawRootCamera      = 4; // Draw: カメラ行列 (b1)
+}
 
 // -------------------------------------------------------
 //  初期化
@@ -183,27 +197,7 @@ void GPUParticleManager::CreateConstantBuffers(){
 //  板ポリ頂点バッファ (ParticleManagerと同じ形式)
 // -------------------------------------------------------
 void GPUParticleManager::CreateVertexBuffer(){
-    struct VertexData { Vector4 position; Vector2 texcoord; Vector3 normal; };
-
-    VertexData vertices[] = {
-        {{-1.0f, -1.0f, 0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f, -1.0f}},
-        {{-1.0f,  1.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}},
-        {{ 1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, -1.0f}},
-        {{-1.0f,  1.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}},
-        {{ 1.0f,  1.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 0.0f, -1.0f}},
-        {{ 1.0f, -1.0f, 0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, -1.0f}},
-    };
-
-    vertexResource_ = ResourceFactory::GetInstance()->CreateBufferResource(sizeof(vertices));
-
-    vertexBufferView_.BufferLocation = vertexResource_->GetGPUVirtualAddress();
-    vertexBufferView_.SizeInBytes = sizeof(vertices);
-    vertexBufferView_.StrideInBytes = sizeof(VertexData);
-
-    void* data = nullptr;
-    vertexResource_->Map(0, nullptr, &data);
-    std::memcpy(data, vertices, sizeof(vertices));
-    vertexResource_->Unmap(0, nullptr);
+    CreateParticleQuadVertexBuffer(vertexResource_, vertexBufferView_);
 }
 
 // -------------------------------------------------------
@@ -283,21 +277,21 @@ void GPUParticleManager::Dispatch(ID3D12GraphicsCommandList* commandList){
         srvManager_->SetComputeRootDescriptorTable(0, uavIndex_);              // [0]: u0 パーティクル
         srvManager_->SetComputeRootDescriptorTable(1, freeListUavIndex_);      // [1]: u1 FreeList
         srvManager_->SetComputeRootDescriptorTable(2, freeListIndexUavIndex_); // [2]: u2 空き数カウンタ
-        srvManager_->SetComputeRootDescriptorTable(3, emitSrvIndex_);          // [3]: t0 発生リクエスト
+        srvManager_->SetComputeRootDescriptorTable(kEmitRootEmitRequest, emitSrvIndex_);          // [3]: t0 発生リクエスト
         commandList->SetComputeRootConstantBufferView(
-            4, emitCBResource_->GetGPUVirtualAddress());                       // [4]: b0 emitCount
-        UINT emitGroups = ( lastFrameEmitCount_ + 255 ) / 256;
+            kEmitRootEmitCount, emitCBResource_->GetGPUVirtualAddress());                       // [4]: b0 emitCount
+        UINT emitGroups = ( lastFrameEmitCount_ + kGroupRoundUp ) / kThreadsPerGroup;
         commandList->Dispatch(emitGroups, 1, 1);
 
         // Emitの書き込みが終わってから Update を走らせる（同フレーム内の順序保証）
-        D3D12_RESOURCE_BARRIER emitBarriers[3] = {};
+        D3D12_RESOURCE_BARRIER emitBarriers[kEmitBarrierCount] = {};
         emitBarriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         emitBarriers[0].UAV.pResource = particleBuffer_.Get();
         emitBarriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         emitBarriers[1].UAV.pResource = freeListBuffer_.Get();
         emitBarriers[2].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
         emitBarriers[2].UAV.pResource = freeListIndexBuffer_.Get();
-        commandList->ResourceBarrier(3, emitBarriers);
+        commandList->ResourceBarrier(kEmitBarrierCount, emitBarriers);
     }
 
     // --- Update: 物理更新＋寿命判定。死亡した粒の番号は FreeList へ返却する ---
@@ -307,10 +301,10 @@ void GPUParticleManager::Dispatch(ID3D12GraphicsCommandList* commandList){
     srvManager_->SetComputeRootDescriptorTable(1, freeListUavIndex_);      // [1]: u1 FreeList
     srvManager_->SetComputeRootDescriptorTable(2, freeListIndexUavIndex_); // [2]: u2 空き数カウンタ
     commandList->SetComputeRootConstantBufferView(
-        3, updateCBResource_->GetGPUVirtualAddress());                     // [3]: b0 更新用CB
+        kUpdateRootCB, updateCBResource_->GetGPUVirtualAddress());                     // [3]: b0 更新用CB
 
     // Dispatch (256スレッドのグループを必要数起動)
-    UINT groupCount = (kMaxParticles + 255) / 256;
+    UINT groupCount = (kMaxParticles + kGroupRoundUp) / kThreadsPerGroup;
     commandList->Dispatch(groupCount, 1, 1);
 
     // UAV → SRV (描画パスで読むため状態遷移)
@@ -342,14 +336,14 @@ void GPUParticleManager::Draw(ID3D12GraphicsCommandList* commandList){
     srvManager_->SetGraphicsRootDescriptorTable(2, textureSrvIndex_);
     // [3]: ライトCB (b1 PIXEL) ← 今回はダミーでmaterialと同じアドレスを指す
     commandList->SetGraphicsRootConstantBufferView(
-        3, materialCBResource_->GetGPUVirtualAddress());
+        kDrawRootLight, materialCBResource_->GetGPUVirtualAddress());
     // [4]: カメラ行列 (b1 VERTEX)
     commandList->SetGraphicsRootConstantBufferView(
-        4, cameraCBResource_->GetGPUVirtualAddress());
+        kDrawRootCamera, cameraCBResource_->GetGPUVirtualAddress());
 
     // 板ポリ6頂点 × kMaxParticles インスタンス
     commandList->IASetVertexBuffers(0, 1, &vertexBufferView_);
-    commandList->DrawInstanced(6, kMaxParticles, 0, 0);
+    commandList->DrawInstanced(kQuadVertexCount, kMaxParticles, 0, 0);
 
     // SRV → UAV に戻す (次フレームのComputeのため)
     D3D12_RESOURCE_BARRIER barrier = {};

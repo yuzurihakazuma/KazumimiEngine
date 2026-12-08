@@ -10,6 +10,16 @@ using namespace KazumimiEngine;
 namespace {
     const float kPi    = Math::kPi;
     const float kTwoPi = 2.0f * kPi;
+    constexpr float kAppearSeconds       = 0.6f;  // 道がせり上がる・沈むのにかかる時間(秒)
+    constexpr float kDwellRatio          = 0.15f; // 往復の各端で止まる時間(周期に対する割合)
+    constexpr float kMinGuideSection     = 0.01f; // ガイドの区間がつぶれているとみなす長さ(m)
+    constexpr float kMinHorizontalForYaw = 0.15f; // 向きを合わせるのに要る接線の水平成分の長さ
+    constexpr float kMinSpeedMul         = 0.01f; // これ以下の速さ倍率は未設定として 1 倍にする
+    constexpr float kSmoothStepCoeff     = 3.0f;  // smoothstep(3t^2-2t^3)の係数
+    constexpr float kTinyTrainRun        = 1e-4f; // 列車の走る区間がないとみなす長さ(m)
+    constexpr float kMinRollBoardLength  = 0.05f; // ころころ板として扱える長さの下限(m)
+    constexpr float kRollSpeed           = 3.5f;  // ころころ板が広がる速さ(m/秒)
+    constexpr float kMinMotionPeriod     = 0.1f;  // 動く道の周期の下限(秒)
 
     Vector3 Scaled(const Vector3& amp, float w){ return { amp.x * w, amp.y * w, amp.z * w }; }
 
@@ -23,13 +33,13 @@ namespace {
         }
         const float target = rail.Motion().appeared ? 1.0f : 0.0f;
         const float anim = rail.Motion().appearAnim;
-        if ( anim < target ) { rail.SetAppearAnim(( std::min )( target, anim + dt / 0.6f )); }
-        if ( anim > target ) { rail.SetAppearAnim(( std::max )( target, anim - dt / 0.6f )); }
+        if ( anim < target ) { rail.SetAppearAnim(( std::min )( target, anim + dt / kAppearSeconds )); }
+        if ( anim > target ) { rail.SetAppearAnim(( std::max )( target, anim - dt / kAppearSeconds )); }
     }
 
     // 1: 端で一時停止つき往復（各端で周期の15%停止。移動はコサインで滑らか）
     float DwellSwing(float u){
-        const float dwell = 0.15f;
+        const float dwell = kDwellRatio;
         const float move  = 0.5f - dwell;
         if ( u < move )        { return -std::cos(( u / move ) * kPi); }           // -1 → +1
         if ( u < 0.5f )        { return 1.0f; }                                     // +端で停止
@@ -52,7 +62,7 @@ namespace {
         float s0 = std::clamp(rail.Motion().guideStart, 0.0f, guideLen);
         float s1 = ( rail.Motion().guideEnd < 0.0f ) ? guideLen : std::clamp(rail.Motion().guideEnd, 0.0f, guideLen);
         if ( s1 < s0 ) { std::swap(s0, s1); }
-        if ( s1 - s0 < 0.01f ) { s0 = 0.0f; s1 = guideLen; } // 区間が潰れていたら全区間
+        if ( s1 - s0 < kMinGuideSection ) { s0 = 0.0f; s1 = guideLen; } // 区間が潰れていたら全区間
 
         const float dwell = ( std::max )( rail.Motion().guideDwell, 0.0f );
         float w;
@@ -85,7 +95,7 @@ namespace {
         if ( rail.Motion().guideAlign != 1 ) return;
         Vector3 guideTan = guide.GetTangentByDistance(d);
         float horizLen = std::sqrt(guideTan.x * guideTan.x + guideTan.z * guideTan.z);
-        if ( horizLen <= 0.15f ) return;
+        if ( horizLen <= kMinHorizontalForYaw ) return;
         float targetYaw = std::atan2(guideTan.x, guideTan.z) - rail.Motion().restYaw;
         // 最短角で連続に追従（±180°の境目でクルッと一回転しない）
         rail.SetAnimYaw(rail.Motion().animYaw + ( Math::AngleDelta(rail.Motion().animYaw, targetYaw) ));
@@ -99,7 +109,7 @@ namespace {
         s0 = std::clamp(rail.Motion().guideStart, 0.0f, guideLen);
         s1 = ( rail.Motion().guideEnd < 0.0f ) ? guideLen : std::clamp(rail.Motion().guideEnd, 0.0f, guideLen);
         if ( s1 < s0 ) { std::swap(s0, s1); }
-        if ( s1 - s0 < 0.01f ) { s0 = 0.0f; s1 = guideLen; }
+        if ( s1 - s0 < kMinGuideSection ) { s0 = 0.0f; s1 = guideLen; }
     }
 
     const SplineRail* GuideOf(const SplineRail& rail, const std::vector<SplineRail>& rails){
@@ -114,7 +124,7 @@ namespace {
         const Vector3 p = guide.GetPositionByDistance(d);
         rail.SetAnimOffset({ p.x - rail.Motion().animPivot.x, p.y - rail.Motion().animPivot.y, p.z - rail.Motion().animPivot.z });
         const Vector3 tangent = guide.GetTangentByDistance(d);
-        if ( std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z) > 0.15f ) {
+        if ( std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z) > kMinHorizontalForYaw ) {
             rail.SetAnimYaw(Math::WrapAngle(std::atan2(tangent.x, tangent.z) + rail.Train().trainFlip - rail.Motion().restYaw));
         }
     }
@@ -124,14 +134,14 @@ namespace {
         const std::vector<float>& muls = rail.Train().trainSpeedMuls;
         const int count = ( int ) guide.Nodes().size();
         if ( muls.empty() || count < 2 ) { return rail.Train().trainSpeed; }
-        auto mulAt = [&](int k){ return ( k < ( int ) muls.size() && muls[k] > 0.01f ) ? muls[k] : 1.0f; };
+        auto mulAt = [&](int k){ return ( k < ( int ) muls.size() && muls[k] > kMinSpeedMul ) ? muls[k] : 1.0f; };
         float prevD = guide.GetDistanceFromT(0.0f);
         if ( d <= prevD ) { return rail.Train().trainSpeed * mulAt(0); }
         for ( int k = 1; k < count; ++k ) {
             const float nextD = guide.GetDistanceFromT(static_cast< float >( k ));
             if ( d <= nextD ) {
                 const float t = nextD > prevD ? ( d - prevD ) / ( nextD - prevD ) : 0.0f;
-                const float w = t * t * ( 3.0f - 2.0f * t ); // なめらかに
+                const float w = t * t * ( kSmoothStepCoeff - 2.0f * t ); // なめらかに
                 return rail.Train().trainSpeed * ( mulAt(k - 1) + ( mulAt(k) - mulAt(k - 1) ) * w );
             }
             prevD = nextD;
@@ -190,7 +200,7 @@ namespace {
             if ( brake < rail.Train().trainSpeedNow ) { rail.SetTrainSpeedNow(brake); } // 駅に止まるのは必ず守る
             const float step = ( std::max )( rail.Train().trainSpeedNow, kMinSpeed ) * dt;
             const float total = std::abs(to - from);
-            if ( remaining <= step || total < 1e-4f ) {
+            if ( remaining <= step || total < kTinyTrainRun ) {
                 rail.SetTrainDist(to);
                 rail.SetTrainProgress(1.0f);
                 rail.SetTrainSpeedNow(0.0f);
@@ -278,7 +288,7 @@ bool RailMotion::GetRollPose(const SplineRail& board, RollPose& out){
     const Vector3 tip = board.Board().boardHingeFront ? board.Nodes().back() : board.Nodes().front();
     const float dx = tip.x - hinge.x, dz = tip.z - hinge.z;
     out.length = std::sqrt(dx * dx + dz * dz);
-    if ( out.length < 0.05f ) { return false; }
+    if ( out.length < kMinRollBoardLength ) { return false; }
     out.hinge = hinge;
     out.along = { dx / out.length, 0.0f, dz / out.length };
     const float open = std::clamp(board.Board().boardOpen, 0.0f, 1.0f);
@@ -366,7 +376,7 @@ bool RailMotion::Advance(std::vector<SplineRail>& rails, float dt, int ridingRai
             if ( ridingRail == kStartAll ) { board.SetBoardTriggered(true); }
             if ( board.Board().boardTriggered ) {
                 RollPose pose;
-                const float time = GetRollPose(board, pose) ? ( std::max )( 0.5f, pose.length / 3.5f ) : 0.5f;
+                const float time = GetRollPose(board, pose) ? ( std::max )( 0.5f, pose.length / kRollSpeed ) : 0.5f;
                 board.SetBoardOpen(( std::min )( 1.0f, board.Board().boardOpen + dt / time ));
             }
             continue;
@@ -395,7 +405,7 @@ bool RailMotion::Advance(std::vector<SplineRail>& rails, float dt, int ridingRai
             rail.SetMotionStarted(true);
         }
         rail.SetMotionTime(rail.Motion().motionTime + ( dt )); // 発動してからの経過時間（最初から動くレールはPlay開始からの時間）
-        const float period = ( rail.Motion().motionPeriod > 0.1f ) ? rail.Motion().motionPeriod : 0.1f;
+        const float period = ( rail.Motion().motionPeriod > kMinMotionPeriod ) ? rail.Motion().motionPeriod : kMinMotionPeriod;
         float u = rail.Motion().motionTime / period + rail.Motion().motionPhase;
         u -= std::floor(u); // 0〜1 の周期位置
 

@@ -88,7 +88,7 @@ private:
     ScreenCapture();
     ~ScreenCapture(); // Job が cpp の中にあるため
 
-    enum Source { kGame = 0, kGameHud = 1, kScreen = 2 };
+    enum Source { Source_Game = 0, Source_GameHud = 1, Source_Screen = 2 };
 
     // 写し取り
     struct Grab { bool shot = false; bool record = false; int recIndex = 0; bool replay = false; bool light = false;
@@ -144,7 +144,7 @@ private:
     // 写す
     Camera* camera_ = nullptr;
     bool initialized_ = false;
-    int  captureMode_ = kGameHud;
+    int  captureMode_ = Source_GameHud;
     bool resizeTo1080_ = true;    // PNG を 1920×1080 にそろえる
     bool copyToClipboard_ = true; // スクショをクリップボードにも入れる
     bool shotRequested_ = false;
@@ -158,7 +158,7 @@ private:
     uint32_t grabWidth_ = 0, grabHeight_ = 0;
     DXGI_FORMAT grabFormat_ = DXGI_FORMAT_UNKNOWN;
     Grab frameGrab_;              // このフレームに写す物
-    int  frameSource_ = kGame;    // このフレームに写すもの
+    int  frameSource_ = Source_Game;    // このフレームに写すもの
     bool copied_ = false;         // このフレームにコピーを積んだ（次のフレームの頭で取り出す）
     Grab copiedGrab_;
 
@@ -185,6 +185,7 @@ private:
     float recLimitSeconds_ = 0.0f; // 自動で止める秒（0＝止めるまで）
     float frameDt_ = 0.0f;
     struct LightWriter;
+    // shared_ptr の理由：書き出しのスレッド（std::async）と持ち主が同じ物を持ち、CloseLightWriter で持ち主が手放した後も、スレッドが残りを書き終えるまで生きている必要がある
     std::shared_ptr<LightWriter> light_;
     std::future<bool> lightDone_;
     int   lightCloseDelay_ = 0;    // 止めてから書き出しを閉じるまでのフレーム（最後の 1 枚を待つ）

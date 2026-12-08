@@ -30,6 +30,7 @@
 #include <algorithm>
 #include "engine/3d/obj/Obj3d.h"
 #include "engine/camera/Camera.h"
+#include "engine/camera/CameraAxes.h"
 #include "engine/camera/DebugCamera.h"
 #include "engine/math/Matrix4x4.h"
 #include <cmath>
@@ -429,7 +430,7 @@ void EditorManager::Update(){
 
 // Game View の上の編集：(A) 選んだレールのノードのギズモ (B) 選んだ物のギズモ (C) レールのマウス・キー操作と線の表示。
 //   imgMin / imgSize＝Game View の絵の四角（画面のピクセル）、imageHovered＝マウスが Game View の上にあるか
-void EditorManager::UpdateGameViewEditing([[maybe_unused]] const ImVec2& imgMin, [[maybe_unused]] const ImVec2& imgSize,
+void EditorManager::UpdateGameViewEditing([[maybe_unused]] ImVec2 imgMin, [[maybe_unused]] ImVec2 imgSize,
                                           [[maybe_unused]] bool imageHovered){
 #ifdef USE_IMGUI
     ImGuizmo::SetOrthographic(false);
@@ -575,8 +576,8 @@ void EditorManager::UpdateGameViewEditing([[maybe_unused]] const ImVec2& imgMin,
 
 // Game View の上のレール編集（Edit モードの時だけ）：マウスが指しているノード・線を調べ、
 //   クリック・ドラッグ・キーの操作を RailEditor へ伝え、レールの線・ノード・予測線・スナップの候補を Game View に描く
-void EditorManager::UpdateRailEditing([[maybe_unused]] RailEditor* railEditor, [[maybe_unused]] const ImVec2& imgMin,
-                                      [[maybe_unused]] const ImVec2& imgSize, [[maybe_unused]] bool imageHovered){
+void EditorManager::UpdateRailEditing([[maybe_unused]] RailEditor* railEditor, [[maybe_unused]] ImVec2 imgMin,
+                                      [[maybe_unused]] ImVec2 imgSize, [[maybe_unused]] bool imageHovered){
 #ifdef USE_IMGUI
     Matrix4x4 vp    = editorCamera_->GetViewProjectionMatrix();
     Matrix4x4 invVP = MatrixMath::Inverse(vp);
@@ -592,7 +593,7 @@ void EditorManager::UpdateRailEditing([[maybe_unused]] RailEditor* railEditor, [
         return true;
         };
     // mouse→地面(Y=配置高さ) のワールド点
-    auto groundAt = [&]( const ImVec2& m, Vector3& out ) -> bool {
+    auto groundAt = [&]( ImVec2 m, Vector3& out ) -> bool {
         float mx = ( m.x - imgMin.x ) / imgSize.x;
         float my = ( m.y - imgMin.y ) / imgSize.y;
         float ndcx = mx * 2.0f - 1.0f;
@@ -803,31 +804,18 @@ void EditorManager::UpdateRailEditing([[maybe_unused]] RailEditor* railEditor, [
             if ( railEditor->GetNodePosOf(railPullRail_, railPullNode_, nodePos) ) {
                 ImVec2 nodeDelta = ImGui::GetIO().MouseDelta;
                 if ( nodeDelta.x != 0.0f || nodeDelta.y != 0.0f ) {
-                    Vector3 camRotation = editorCamera_->GetRotation();
-                    float cosPitch = std::cos(camRotation.x), sinPitch = std::sin(camRotation.x);
-                    float sinYaw = std::sin(camRotation.y), cosYaw = std::cos(camRotation.y);
-                    Vector3 camForward { cosPitch * sinYaw, -sinPitch, cosPitch * cosYaw };
-                    Vector3 camRight { cosYaw, 0.0f, -sinYaw };
-                    Vector3 camUp {
-                        camForward.y * camRight.z - camForward.z * camRight.y,
-                        camForward.z * camRight.x - camForward.x * camRight.z,
-                        camForward.x * camRight.y - camForward.y * camRight.x };
+                    const CameraAxes axes = CameraAxesFromRotation(editorCamera_->GetRotation());
+                    const Vector3& camRight = axes.right;
+                    const Vector3& camUp = axes.up;
                     ImVec2 sp0, spR, spU;
                     if ( project(nodePos, sp0)
                         && project({ nodePos.x + camRight.x, nodePos.y + camRight.y, nodePos.z + camRight.z }, spR)
                         && project({ nodePos.x + camUp.x, nodePos.y + camUp.y, nodePos.z + camUp.z }, spU) ) {
-                        float rx = spR.x - sp0.x, ry = spR.y - sp0.y;
-                        float ux = spU.x - sp0.x, uy = spU.y - sp0.y;
-                        // 1mが2px未満にしか映らない極端な状況では換算を頭打ちにする（1pxで数十m飛ぶ暴走防止）
-                        float lenR2 = ( std::max )( rx * rx + ry * ry, 4.0f );
-                        float lenU2 = ( std::max )( ux * ux + uy * uy, 4.0f );
-                        float meterR = ( nodeDelta.x * rx + nodeDelta.y * ry ) / lenR2;
-                        float meterU = ( nodeDelta.x * ux + nodeDelta.y * uy ) / lenU2;
-                        if ( ImGui::GetIO().KeyShift ) { meterR = 0.0f; } // Shift=縦（高さ）だけ
-                        if ( ImGui::GetIO().KeyCtrl )  { meterU = 0.0f; } // Ctrl=横だけ
-                        Vector3 newPos { nodePos.x + camRight.x * meterR + camUp.x * meterU,
-                                         nodePos.y + camRight.y * meterR + camUp.y * meterU,
-                                         nodePos.z + camRight.z * meterR + camUp.z * meterU };
+                        Vector2 meters = ScreenDeltaToCameraMeters({ nodeDelta.x, nodeDelta.y },
+                            { sp0.x, sp0.y }, { spR.x, spR.y }, { spU.x, spU.y });
+                        if ( ImGui::GetIO().KeyShift ) { meters.x = 0.0f; } // Shift=縦（高さ）だけ
+                        if ( ImGui::GetIO().KeyCtrl )  { meters.y = 0.0f; } // Ctrl=横だけ
+                        Vector3 newPos = MoveOnCameraPlane(nodePos, axes, meters.x, meters.y);
                         // SetRailNodePos は現在レールの選択ノードに書く（端点吸着・版更新つき）
                         railEditor->SetRailNodePos(railPullNode_, newPos);
                         ImGui::SetTooltip("X=%.1f Y=%.1f Z=%.1f", newPos.x, newPos.y, newPos.z);
@@ -1908,14 +1896,20 @@ void EditorManager::DrawUiSettingsWindow(){
 // ワークスペース：作業内容に合わせてパネル一式を切り替える（0=設置/1=調整/2=レール/3=敵/4=全部閉じる/5=展開図）
 //   ドック・アイコン両モード共通の機能。今のモード側のパネル表示設定に適用する
 void EditorManager::ApplyWorkspace(int index){
+    // ワークスペースの番号と同じ順の表（開くパネルの並び。-1 は空き）
+    static constexpr int kWorkspacePanels[][3] = {
+        { Panel_Items, Panel_Control, -1 },           // 0：設置
+        { Panel_Inspector, Panel_Perf, Panel_Control }, // 1：調整
+        { Panel_Rail, Panel_Camera, Panel_Hierarchy },  // 2：レール
+        { Panel_Enemy, Panel_Control, -1 },           // 3：敵
+        { -1, -1, -1 },                               // 4：全部閉じる（ゲーム画面のみ）
+        { Panel_Layout, Panel_Enemy, Panel_Control },  // 5：展開図
+    };
     bool enable[Panel_Count] = {};
-    switch ( index ) {
-    case 5: enable[Panel_Layout] = true; enable[Panel_Enemy] = true; enable[Panel_Control] = true; break;
-    case 0: enable[Panel_Items] = true;  enable[Panel_Control] = true; break;
-    case 1: enable[Panel_Inspector] = true; enable[Panel_Perf] = true; enable[Panel_Control] = true; break;
-    case 2: enable[Panel_Rail] = true; enable[Panel_Camera] = true; enable[Panel_Hierarchy] = true; break;
-    case 3: enable[Panel_Enemy] = true; enable[Panel_Control] = true; break;
-    default: break; // 4: 全部閉じる（ゲーム画面のみ）
+    if ( index >= 0 && index < ( int ) std::size(kWorkspacePanels) ) {
+        for ( int panel : kWorkspacePanels[index] ) {
+            if ( panel >= 0 ) { enable[panel] = true; }
+        }
     }
     for ( int i = 0; i < Panel_Count; ++i ) {
         if ( uiShell_ == UiShell::Dock ) { dockPanelHidden_[i] = !enable[i]; }

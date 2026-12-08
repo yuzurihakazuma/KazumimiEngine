@@ -25,7 +25,8 @@ public:
     void CheckAllCollisions();
 
     // 登録中の形状を DebugDraw に積む（色指定）
-    void DrawDebug(const Vector4& color = { 0.2f, 1.0f, 0.4f, 0.8f });
+    static constexpr Vector4 kDefaultDebugColor = { 0.2f, 1.0f, 0.4f, 0.8f }; // 判定の形を描く既定の色(RGBA)
+    void DrawDebug(const Vector4& color = kDefaultDebugColor);
 
 private:
     CollisionManager() = default;

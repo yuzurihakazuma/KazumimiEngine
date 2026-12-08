@@ -59,8 +59,10 @@ private:
 	std::unordered_map<std::string, TextData> texts_;
 
 	// デバッグUIの入力欄用の一時バッファ
-	char inputKey_[64] = "";
-	char inputText_[256] = "";
+	static constexpr size_t kInputKeyLength = 64;   // 管理キー入力欄の文字数(バイト)
+	static constexpr size_t kInputTextLength = 256; // 表示文字入力欄の文字数(バイト)
+	char inputKey_[kInputKeyLength] = "";
+	char inputText_[kInputTextLength] = "";
 
 	// DirectXTK12 で文字を描くための必須パーツ
 	std::unique_ptr<DirectX::GraphicsMemory> graphicsMemory_;

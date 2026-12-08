@@ -41,7 +41,7 @@ namespace {
     const Vector4 kCrayonRed { 0.67f, 0.03f, 0.025f, 1.0f }; // 花丸のクレヨンの赤（リニア）
     constexpr float kCountVolume = 0.5f, kStarVolume = 0.8f, kHanamaruVolume = 0.8f, kFlowerVolume = 0.6f;
 
-    std::unique_ptr<Sprite> MakeSprite(const std::string& path, const Vector2& anchor = { 0.5f, 0.5f }){
+    std::unique_ptr<Sprite> MakeSprite(const std::string& path, Vector2 anchor = { 0.5f, 0.5f }){
         return Sprite::Create(TextureManager::GetInstance()->Load(path).srvIndex, { 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f, 1.0f }, anchor);
     }
     std::string File(const char* name){ return std::string(kFolder) + name; }
@@ -322,7 +322,7 @@ void ResultScreen::Place(Sprite* sprite, float x, float y, float width, float he
     sprite->Draw();
 }
 
-void ResultScreen::PlaceNatural(Sprite* sprite, const Vector2& size, float x, float y, float scale, float alpha){
+void ResultScreen::PlaceNatural(Sprite* sprite, Vector2 size, float x, float y, float scale, float alpha){
     Place(sprite, x, y, size.x * scale, size.y * scale, alpha);
 }
 
@@ -369,7 +369,7 @@ void ResultScreen::Draw(){
         PlaceNatural(rowBoards_[0].get(), rowSize_, layout_.rowX, y, pop);
         const bool hiddenFlowers = ( data_.bandKind == "flowers" );
         Sprite* label = hiddenFlowers ? flowerLabel_.get() : labels_[0].get();
-        const Vector2& labelSize = hiddenFlowers ? flowerLabelSize_ : labelSizes_[0];
+        const Vector2 labelSize = hiddenFlowers ? flowerLabelSize_ : labelSizes_[0];
         PlaceNatural(label, labelSize, layout_.labelX, y, pop);
         int lit = 0;
         for ( size_t i = 0; i < flowerShown_.size(); ++i ) {

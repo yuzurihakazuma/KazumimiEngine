@@ -4,6 +4,11 @@
 
 namespace KazumimiEngine {
 
+namespace {
+constexpr float kSlerpDivisionEpsilon = 1e-6f; // Slerp で sinθ が 0 のとき割り算を守る小さな値
+constexpr float kSlerpLinearThreshold = 1e-5f; // 1-dot がこれ未満（ほぼ同じ向き）なら線形補間にする
+}
+
 namespace QuaternionMath{
 
 	float Clamp(float x, float a, float b){
@@ -66,8 +71,7 @@ namespace QuaternionMath{
 			q1p = { -q1.x, -q1.y, -q1.z, -q1.w };
 		}
 
-		const float EPS = 1e-6f;
-		if ( 1.0f - dot < 1e-5f ) {
+		if ( 1.0f - dot < kSlerpLinearThreshold ) {
 			float s0 = 1.0f - t;
 			float s1 = t;
 			Quaternion q {
@@ -81,8 +85,8 @@ namespace QuaternionMath{
 
 		float theta = std::acos(Clamp(dot, -1.0f, 1.0f));
 		float sinTheta = std::sin(theta);
-		float s0 = std::sin(( 1.0f - t ) * theta) / ( sinTheta + EPS );
-		float s1 = std::sin(t * theta) / ( sinTheta + EPS );
+		float s0 = std::sin(( 1.0f - t ) * theta) / ( sinTheta + kSlerpDivisionEpsilon );
+		float s1 = std::sin(t * theta) / ( sinTheta + kSlerpDivisionEpsilon );
 
 		Quaternion q {
 			s0 * q0.x + s1 * q1p.x,
