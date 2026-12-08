@@ -145,6 +145,9 @@ namespace {
 	constexpr float kAimMoveSpeedScale = 0.6f;  // 構えている間の歩く速さの倍率
 	constexpr float kViewCutMinHeight = 0.6f;   // 裏から見る時に隠すブロックの高さの下限（足元から m）
 	constexpr float kIrisCenterHeight = 0.8f;   // アイリスの円の中心の高さ（足元から m・胸元）
+	constexpr float kIdleMoveEpsilon = 0.005f;  // 1 フレームにこれより動かなければ「止まっている」(m)
+	constexpr float kIdleShowDelay = 0.5f;      // 止まってからこの秒で HUD を出す
+	constexpr float kCoinTestHeight = 1.8f;     // 「コイン演出」の試すボタンで飛ばす高さ（足元から m・頭の上）
 	// 当たり判定の表示の色
 	constexpr Vector4 kEnemyHitShapeColor = { 1.0f, 0.3f, 0.3f, 1.0f };   // 敵（赤）
 	constexpr Vector4 kPlayerHitShapeColor = { 0.3f, 1.0f, 0.4f, 1.0f };  // プレイヤー（緑）
@@ -179,6 +182,7 @@ void GamePlayScene::OnInitialize(){
 	aimThrow_.Initialize();          // 紙を切り抜いた照準（構え中だけ表示）
 	swallow_.InitializeMark();       // 食べられる敵の頭の上のベロの印
 	hud_.Initialize();
+	coinFlight_.Initialize();        // 取ったコインが所持数へ飛ぶ演出（コインのモデルは GamePlayAssets が作り済み）
 	SetupGameplay();
 	intro_.Initialize();             // ステージ開始の演技（ロールの見た目）
 	intro_.LoadSettings(kStageName); // イントロカメラとロールの置き場所
@@ -416,10 +420,17 @@ void GamePlayScene::SetupGameplay(){
 	//   コインを取った：金の粒がぽんと上がる
 	coinSystem_.OnCoinCollected().Connect([this](const Vector3& coinPos){
 		SpawnPuffRing(coinPos, kCoinPuffCount, kCoinClear, kCoinPuffSpread, kCoinPuffRise, kCoinPuffSize, kPuffLife, kGoldColor);
+		coinFlight_.Launch(coinPos); // 浮いてから所持数へ飛ぶ（届いた時に表示が +1）
+		hud_.Reveal();               // 届く前に、所持数を左からすべり込ませておく
+	});
+	//   ？ブロック・コンボのボーナスコイン：出た所から所持数へ飛ぶ
+	coinSystem_.OnBonus().Connect([this](const Vector3& from, int count){
+		for ( int i = 0; i < count; ++i ) { coinFlight_.Launch(from); }
+		hud_.Reveal();
 	});
 	//   ？ブロックからコインが出た：カウント加算＋金色の粒が飛び出す演出
 	blockSystem_.OnCoinBumped().Connect([this](const Vector3& coinPos){
-		coinSystem_.AddBonus(1);
+		coinSystem_.AddBonus(1, coinPos);
 		for ( int i = 0; i < kCoinBurstCount; ++i ) {
 			float angle = ( float ) i / ( float ) kCoinBurstCount * Math::kTwoPi;
 			Vector3 vel = { std::cos(angle) * kCoinBurstSpread, kCoinBurstRise + ( float ) ( i % kCoinBurstRiseSteps ) * kCoinBurstRiseStep, std::sin(angle) * kCoinBurstSpread };
@@ -736,6 +747,8 @@ void GamePlayScene::OnPlayStart(){
 	aimThrow_.Reset();       // 構え状態を解除
 	swallow_.Reset();        // 舌アクションを解除（敵が作り直されるので target_ を確実に手放す）
 	coinSystem_.ResetPlay(); // コインを全部復活させる
+	coinFlight_.Clear();     // 飛んでいるコインを消す（表示を実際の数に合わせる）
+	hud_.HideNow();          // HUD は左に隠して始める（止まっていれば出てくる）
 	blockSystem_.ResetPlay(); // ？ブロックを未使用に戻す
 	eggCombo_.Reset();       // コンボ・かくれ花を戻す
 	clear_.OnPlayStart(enemyMgr_.SpawnedCount()); // 集計を最初から・ゴールの輪を閉じる
@@ -752,6 +765,7 @@ void GamePlayScene::OnEditStart(){
 	railField_.ResetMotion();
 	testPlayRail_ = -1;      // テストプレイの開始位置上書きは1回で解除（次は通常スタート）
 	coinSystem_.ResetPlay(); // 取得済みコインを復活（エディタで配置が見えなくならないように）
+	coinFlight_.Clear();
 	eggCombo_.Reset();       // ゆれている背景を元の形へ（編集で保存されないように）
 	// カメラ関連の後始末：
 	//   ・回転フリーズ中に Stop しても時間が止まったままにならないよう Reset（内部で TimeScale を戻す）
@@ -952,7 +966,7 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	gameOver_.UpdateVisuals(playing, playerPos); // やられポーズと♡の輪（恐竜の見た目の更新の前）
 	avatar_.Update(avatarContext);
 
-	hud_.Update(eggSystem_, aimThrow_.IsAiming(), coinSystem_);
+	UpdateHudAndCoins(playing, playerPos);
 	hud_.SetCombo(eggCombo_.ComboCount(), eggCombo_.ComboAlpha(), eggCombo_.ComboPop());
 	hud_.SetFlowers(eggCombo_.FlowersFound(), eggCombo_.FlowersTotal(), eggCombo_.FlowerPop());
 	hud_.SetComboFlowers(eggCombo_.ComboFlowersFound(), eggCombo_.ComboFlowersTotal(), eggCombo_.ComboFlowerPop());
@@ -960,6 +974,29 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	backdrop_.Update(GetCamera());
 	trainVisuals_.Update(railField_.GetRails(), GetCamera(), Time::GetInstance()->GetDeltaTime(), player_->GetCurrentRail()); // 列車・渡し板（動くレールを進めた後）・けむり
 	eggCombo_.UpdateVisuals(); // 光る物・飛ぶ物の代役（カメラが決まった後）
+	coinFlight_.UpdateVisuals(); // 浮いている 3D のコイン（カメラが決まった後）
+}
+
+// HUD の出し入れとコインの演出。表示するコインの数＝実際の数 − まだ飛んでいる枚数（届いた時に +1 に見える）。
+//   恐竜が止まっている間（操作していない時）は HUD を出しておく
+void GamePlayScene::UpdateHudAndCoins(bool playing, const Vector3& playerPos){
+	const float realDt = Time::GetInstance()->GetUnscaledDeltaTime();
+	const float gameDt = playing ? Time::GetInstance()->GetDeltaTime() : 0.0f; // ゲームの時間（止まっている間は一緒に止まる）
+	const Vector3 moved = VectorMath::Subtract(playerPos, lastHudPlayerPos_);
+	lastHudPlayerPos_ = playerPos;
+	idleTime_ = ( VectorMath::Length(moved) < kIdleMoveEpsilon && playing ) ? idleTime_ + realDt : 0.0f;
+	const bool idle = idleTime_ >= kIdleShowDelay && !intro_.IsActive();
+
+	// 試すボタン（インスペクターの「コイン演出」）：恐竜の頭の上から飛ばす（実際の数にも足す）
+	if ( const int test = coinFlight_.ConsumeTestRequest(); test > 0 && playing ) {
+		coinSystem_.AddBonus(test, { playerPos.x, playerPos.y + kCoinTestHeight, playerPos.z });
+	}
+	const float width = ( float ) WindowProc::GetInstance()->GetClientWidth();
+	const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
+	coinFlight_.Update(gameDt, *GetCamera(), hud_.CoinIconPosition(), hud_.CoinIconSize(), width, height);
+	float strength = 1.0f;
+	if ( coinFlight_.ConsumeArrivals(strength) > 0 ) { hud_.PopCoin(strength); }
+	hud_.Update(eggSystem_, aimThrow_.IsAiming(), coinSystem_, coinSystem_.CollectedCount() - coinFlight_.InFlight(), idle, realDt);
 }
 
 // =====================================================================
@@ -975,6 +1012,7 @@ void GamePlayScene::OnDrawOpaque(ID3D12GraphicsCommandList* /*commandList*/){
 	enemyMgr_.Draw();
 	eggSystem_.Draw();
 	coinSystem_.Draw();
+	coinFlight_.Draw3D();                      // 取ったコインが浮いている所（飛ぶ所は 2D で HUD と一緒に）
 	flip_.Draw();                              // 「？」スイッチ（裏の間は奥の岩肌も）
 	swallow_.Draw();                           // 舌（伸ばす/引き込む動作中だけ）
 	intro_.Draw();                             // ステージ開始の演技のロール
@@ -1012,8 +1050,14 @@ void GamePlayScene::OnDrawSdf(ID3D12GraphicsCommandList* commandList){
 	dissolveRoad_.Draw(commandList);       // SDF溶け道
 }
 
-// スプライト・HUD（画面出力の後）
+// スプライト・HUD（画面出力の後）。エディタを出している時は、Game View の絵へ描いてあるので描かない（OnFrameComposed）
 void GamePlayScene::OnDrawUI(ID3D12GraphicsCommandList* commandList){
+	if ( EditorManager::GetInstance()->IsActive() ) { return; }
+	DrawGameUI(commandList);
+}
+
+// HUD・照準・♡・飛んでいるコイン・ゲームオーバーとクリアの画面
+void GamePlayScene::DrawGameUI(ID3D12GraphicsCommandList* commandList){
 	const bool playing = EditorManager::GetInstance()->GetMode() == EngineMode::Play;
 	if ( clear_.DrawUI() ) { return; }           // クリア演出の間は、HUD・♡・照準の代わりにリザルト画面
 	if ( gameOver_.DrawUI(playing) ) { return; } // ゲームオーバー演出の間は HUD の代わりにゲームオーバーの画面（それ以外は♡）
@@ -1021,13 +1065,25 @@ void GamePlayScene::OnDrawUI(ID3D12GraphicsCommandList* commandList){
 	if ( playing ) { swallow_.DrawSprite(); } // 食べられる敵の頭の上のベロの印
 	// 卵・コインのHUD（プレイ中のみ。エディット中は編集の邪魔になるので出さない）
 	//   ステージ開始の演出の間は隠す（カメラが後ろへ戻り始めたら出す）
-	if ( EditorManager::GetInstance()->GetMode() == EngineMode::Play && !intro_.IsHudHidden() ) { hud_.Draw(commandList); }
+	if ( EditorManager::GetInstance()->GetMode() == EngineMode::Play && !intro_.IsHudHidden() ) {
+		hud_.Draw(commandList);
+		coinFlight_.Draw2D(); // 所持数へ飛んでいるコイン・紙吹雪（HUD の上）
+	}
 	DrawStartCue(); // 操作開始の「スタート！」
 }
 
 // 最終画像ができた所：ゲームオーバー演出の写し取り（死んだ瞬間・再開する所）
 void GamePlayScene::OnFrameComposed(ID3D12GraphicsCommandList* commandList, RenderTexture* finalTarget){
 	gameOver_.OnFrameComposed(commandList, finalTarget);
+	// エディタを出している時：HUD・照準・♡などを Game View の絵へ描く（画面へ出す時と同じ物が見える。
+	//   前は画面へだけ描いていたので、エディタの Play では HUD が出なかった）
+	if ( finalTarget && EditorManager::GetInstance()->IsActive() ) {
+		DirectXCommon* dxCommon = DirectXCommon::GetInstance();
+		finalTarget->BeginDrawOver(commandList, dxCommon);
+		SpriteCommon::GetInstance()->PreDraw(commandList);
+		DrawGameUI(commandList);
+		finalTarget->PostDrawScene(commandList, dxCommon);
+	}
 }
 
 // やりなおし：ステージをプレイ開始の時と同じに戻す（プレイヤー・カメラ・♡は GameOverFlow が戻す）
@@ -1077,6 +1133,7 @@ void GamePlayScene::ResetStageForRetry(){
 	combat_.ClearEffects();
 	eggSystem_.Initialize();
 	coinSystem_.ResetPlay();
+	coinFlight_.Clear();
 	blockSystem_.ResetPlay();
 	flip_.ResetToFront();
 	flip_.ResetSummons(); // 時計で出した道も、最初の状態へ
@@ -1156,6 +1213,7 @@ void GamePlayScene::OnDrawInspector(){
 #ifdef USE_IMGUI
 	// ステージ開始の演技のクリップを、その場で流して確かめる（「止める」で元の動きへ）
 	gameOver_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
+	coinFlight_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	clear_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	if ( ImGui::CollapsingHeader("ステージ開始の演技") ) {
 		for ( const char* clip : { "IntroWave", "IntroPush", "IntroJump", "WallBump" } ) {

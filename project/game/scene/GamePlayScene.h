@@ -25,6 +25,7 @@
 #include "game/egg/EggSystem.h"
 #include "game/effect/PlayScreenEffects.h"
 #include "game/ui/GameHud.h"
+#include "game/ui/CoinFlight.h"
 #include "game/editor/PlaySceneEditor.h"
 #include "game/editor/RailTransferDebugger.h"
 #include "game/gameover/GameOverFlow.h"
@@ -150,6 +151,11 @@ private:
 	PlayCameraController camCtrl_;   // プレイ中カメラ（プレイヤー追従＋カメラ演出ゾーン）
 	PlayScreenEffects    screenFx_;  // プレイ用の見た目・落下ミスのアイリス・起動時ウォームアップ
 	GameHud              hud_;       // 卵の数・コインの数
+	CoinFlight           coinFlight_; // 取ったコインが浮いてから所持数へ飛び込む演出
+	float                idleTime_ = 0.0f;   // 恐竜が止まっている秒（HUD を出す）
+	KazumimiEngine::Vector3 lastHudPlayerPos_ {}; // 前のフレームの恐竜の位置（止まっているかを見る）
+	void UpdateHudAndCoins(bool playing, const KazumimiEngine::Vector3& playerPos); // HUD の出し入れとコインの演出
+	void DrawGameUI(ID3D12GraphicsCommandList* commandList); // HUD・照準・♡など（画面か、エディタの Game View の絵へ）
 	EggCombo             eggCombo_;  // 卵の奥投げ・跳ね返りコンボ・かくれ花
 
 	// --- エディタ ---

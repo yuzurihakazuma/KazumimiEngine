@@ -27,8 +27,10 @@ public:
     // コインを取った瞬間の知らせ（引数＝コインの位置。シーンが粒の演出に使う）
     KazumimiEngine::Signal<const KazumimiEngine::Vector3&>& OnCoinCollected(){ return onCoinCollected_; }
     int TotalCount() const{ return ( int ) coins_.size(); }
-    // ？ブロック等から出たボーナスコイン（配置コインの総数には含まれない）
-    void AddBonus(int count){ collected_ += count; }
+    // ？ブロック・コンボから出たボーナスコイン（配置コインの総数には含まれない）。from＝出た所（演出でそこから飛ばす）
+    void AddBonus(int count, const KazumimiEngine::Vector3& from){ collected_ += count; onBonus_.Emit(from, count); }
+    // ボーナスコインが出た知らせ（出た所・枚数）
+    KazumimiEngine::Signal<const KazumimiEngine::Vector3&, int>& OnBonus(){ return onBonus_; }
     // 当たり判定を表示（エディタの「当たり判定を表示」）：コインの球と、コインを取る恐竜の体の筒
     void DrawHitShapes(const KazumimiEngine::Vector4& color) const;
     static void DrawPickupBody(const KazumimiEngine::Vector3& foot, const KazumimiEngine::Vector4& color);
@@ -45,5 +47,6 @@ private:
     std::vector<Coin> coins_;
     int   collected_ = 0;
     KazumimiEngine::Signal<const KazumimiEngine::Vector3&> onCoinCollected_; // コインを取った瞬間
+    KazumimiEngine::Signal<const KazumimiEngine::Vector3&, int> onBonus_;     // ボーナスコインが出た
     float spinT_ = 0.0f; // 全コイン共通の回転タイマー
 };

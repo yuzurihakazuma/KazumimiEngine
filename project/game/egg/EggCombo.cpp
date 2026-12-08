@@ -727,7 +727,7 @@ void EggCombo::Burst(int targetIndex, int chainIndex, const Vector3& at, const V
     // 初めて当てた物からはコイン（コンボの数だけ）。金の粒が飛び出す
     if ( !target.rewarded ) {
         target.rewarded = true;
-        if ( coins_ ) { coins_->AddBonus(chain.count); }
+        if ( coins_ ) { coins_->AddBonus(chain.count, at); } // 当てた所から所持数へ飛ぶ
         for ( int i = 0; i < kCoinSparkBase + chain.count * 2; ++i ) {
             const float a = ( float ) i * kCoinSparkAngle;
             eggs_->SpawnPuff(at, { std::cos(a) * kCoinSparkSpread, kCoinSparkUp + ( i % kCoinSparkRows ) * kCoinSparkUpStep, std::sin(a) * kCoinSparkSpread },

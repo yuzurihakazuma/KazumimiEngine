@@ -391,6 +391,7 @@ exit 0</Command>
     <ClCompile Include="game\scene\PictureBookLook.cpp" />
     <ClCompile Include="engine\sdf\SDFMeshBuffers.cpp" />
     <ClCompile Include="engine\sdf\SDFRaymarchCommon.cpp" />
+    <ClCompile Include="game\ui\CoinFlight.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -628,6 +629,7 @@ exit 0</Command>
     <ClInclude Include="engine\particle\ParticleQuadMesh.h" />
     <ClInclude Include="engine\sdf\SDFMeshBuffers.h" />
     <ClInclude Include="engine\sdf\SDFRaymarchCommon.h" />
+    <ClInclude Include="game\ui\CoinFlight.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

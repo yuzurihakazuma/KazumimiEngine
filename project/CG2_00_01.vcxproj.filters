@@ -744,6 +744,9 @@
     <ClCompile Include="game\transition\TransitionTimeline.cpp">
       <Filter>game\transition</Filter>
     </ClCompile>
+    <ClCompile Include="game\ui\CoinFlight.cpp">
+      <Filter>game\ui</Filter>
+    </ClCompile>
     <ClCompile Include="game\ui\DigitStrip.cpp">
       <Filter>game\ui</Filter>
     </ClCompile>
@@ -1447,6 +1450,9 @@
     </ClInclude>
     <ClInclude Include="game\transition\TransitionTimeline.h">
       <Filter>game\transition</Filter>
+    </ClInclude>
+    <ClInclude Include="game\ui\CoinFlight.h">
+      <Filter>game\ui</Filter>
     </ClInclude>
     <ClInclude Include="game\ui\DigitStrip.h">
       <Filter>game\ui</Filter>
