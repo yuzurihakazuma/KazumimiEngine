@@ -12,6 +12,7 @@
 #include "engine/base/Input.h"
 #include "engine/rail/SplineRail.h" // ブロックのノード錨の更新（弧長の計測）に使う
 #include "engine/utils/Level/RailSplitMerge.h"
+#include "engine/utils/Level/FoldLayout.h"
 
 namespace KazumimiEngine {
 
@@ -1195,6 +1196,7 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 					                   a.y + ( b.y - a.y ) * insertT,
 					                   a.z + ( b.z - a.z ) * insertT };
 					line.insert(line.begin() + insertAt, inserted);
+					ShiftFoldAngles(railIdx, insertAt, true);
 					if ( railIdx < ( int ) data_->railNodeHoles.size()
 						&& insertAt <= ( int ) data_->railNodeHoles[railIdx].size() ) {
 						data_->railNodeHoles[railIdx].insert(
@@ -1210,6 +1212,7 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 		// 右クリック＝ノード削除（最低2点は残す）
 		if ( hoverNode >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Right) && line.size() > 2 ) {
 			line.erase(line.begin() + hoverNode);
+			ShiftFoldAngles(railIdx, hoverNode, false);
 			if ( railIdx < ( int ) data_->railNodeHoles.size()
 				&& hoverNode < ( int ) data_->railNodeHoles[railIdx].size() ) {
 				data_->railNodeHoles[railIdx].erase(data_->railNodeHoles[railIdx].begin() + hoverNode);
@@ -1240,6 +1243,7 @@ void RailEditor::DrawRailPathEditor(int railIdx, bool motionOverlay){
 			                   segA.y + ( segB.y - segA.y ) * pathEditPullT_,
 			                   segA.z + ( segB.z - segA.z ) * pathEditPullT_ };
 			line.insert(line.begin() + pathEditPullSeg_, inserted);
+			ShiftFoldAngles(railIdx, pathEditPullSeg_, true);
 			if ( railIdx < ( int ) data_->railNodeHoles.size()
 				&& pathEditPullSeg_ <= ( int ) data_->railNodeHoles[railIdx].size() ) {
 				data_->railNodeHoles[railIdx].insert(
@@ -1603,6 +1607,11 @@ void RailEditor::DeleteSelectedNodes(){
 		auto& line = data_->railLines[r.rail];
 		if ( r.node < 0 || r.node >= ( int ) line.size() ) continue;
 		line.erase(line.begin() + r.node);
+		ShiftFoldAngles(r.rail, r.node, false);
+		// 穴の指定も同じ位置で消す（今までは消しておらず、後ろのノードの穴がずれていた）
+		if ( r.rail < ( int ) data_->railNodeHoles.size() && r.node < ( int ) data_->railNodeHoles[r.rail].size() ) {
+			data_->railNodeHoles[r.rail].erase(data_->railNodeHoles[r.rail].begin() + r.node);
+		}
 	}
 	multiSelection_.clear();
 	selectedRailNode_ = -1;
@@ -1724,6 +1733,7 @@ void RailEditor::ConnectNearbyLines(){
 				shared = tline[bSeg + 1];
 			} else {
 				tline.insert(tline.begin() + bSeg + 1, bPt); // 線の途中に共有ノードを足す
+				ShiftFoldAngles(bRail, bSeg + 1, true);
 				// 穴配列も同じ位置へ挿入（同期しないと既存の穴指定が後ろへズレる）
 				if ( bRail < ( int ) data_->railNodeHoles.size() ) {
 					auto& holes = data_->railNodeHoles[bRail];
@@ -1903,6 +1913,7 @@ void RailEditor::ConnectToTarget(int rail, bool front, const SnapTarget& target)
 			shared = tline[seg + 1];
 		} else {
 			tline.insert(tline.begin() + seg + 1, target.pos);
+			ShiftFoldAngles(target.rail, seg + 1, true);
 			// 穴配列も同じ位置へ挿入（同期しないと既存の穴指定が後ろへズレる）
 			if ( target.rail < ( int ) data_->railNodeHoles.size() ) {
 				auto& holes = data_->railNodeHoles[target.rail];
@@ -1968,6 +1979,7 @@ void RailEditor::InsertRailNode(int afterIndex, const Vector3& p){
 		h.insert(h.begin() + insertAt, 0);
 	}
 	line.insert(line.begin() + insertAt, p);
+	ShiftFoldAngles(currentEditRailIndex_, insertAt, true);
 	selectedRailNode_ = insertAt;
 	// ノード番号がずれるので選択を挿入ノードだけに引き直す
 	multiSelection_.clear();
@@ -1981,6 +1993,10 @@ void RailEditor::DeleteRailNode(int idx){
 	auto& line = data_->railLines[currentEditRailIndex_];
 	if ( idx < 0 || idx >= ( int ) line.size() ) return;
 	line.erase(line.begin() + idx);
+	ShiftFoldAngles(currentEditRailIndex_, idx, false);
+	if ( currentEditRailIndex_ < ( int ) data_->railNodeHoles.size() && idx < ( int ) data_->railNodeHoles[currentEditRailIndex_].size() ) {
+		data_->railNodeHoles[currentEditRailIndex_].erase(data_->railNodeHoles[currentEditRailIndex_].begin() + idx);
+	}
 	selectedRailNode_ = -1;
 	multiSelection_.clear(); // ノード番号がずれるので選択を解除
 	++railVersion_;
@@ -2464,6 +2480,7 @@ void RailEditor::TickEditing(){
 	SyncRailArraySizes();
 	// ゴースト走行の時間を進める（エディタ中のプレイヤー挙動プレビュー）
 	if ( ghostRun_ ) { ghostDist_ += ghostSpeed_ * ImGui::GetIO().DeltaTime; }
+	TickTrainPreview(ImGui::GetIO().DeltaTime); // 列車をためしに走らせている間、位置を進める
 	// 自動再チェック：レールを編集したら経路を作り直す（毎回ボタンを押す手間をなくす）
 	if ( routeChecked_ && routeAutoRecheck_ && lastRouteVersion_ != railVersion_ ) { BuildRouteCheck(); }
 	hoveredListRail_ = -1; // リストのホバーは毎フレーム取り直す
@@ -2665,7 +2682,7 @@ void RailEditor::DrawRailListSection(){
 	// --- 路線リスト（クリック＝路線まるごと選択 / 複製 / 削除）---
 	ImGui::Text("路線リスト:");
 	ImGui::SameLine();
-	ImGui::TextDisabled("(行を右クリック＝グループへ分類)");
+	ImGui::TextDisabled("(ダブルクリック＝カメラをそこへ / 右クリック＝グループへ分類)");
 	// グループ絞り込み：レールが増えてもリストを管理できるように、グループ単位で表示を絞れる
 	data_->railGroups.resize(data_->railLines.size());
 	static std::string listGroupFilter; // 空=すべて表示
@@ -2732,6 +2749,8 @@ void RailEditor::DrawRailListSection(){
 				SelectWholeRail(i); // クリックで路線まるごと選択（ギズモで移動できる）
 			}
 			if ( ImGui::IsItemHovered() ) { hoveredListRail_ = i; } // Game View 側で黄色ハイライト
+			// ダブルクリック：その路線の所へカメラを飛ばす（点が 2 つ以上ある路線だけ）
+			if ( ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && data_->railLines[i].size() >= 2 ) { railFocusRequest_ = i; }
 			// 右クリック＝分類メニュー：好きなグループへ移動 / 新しいグループを作って移動
 			if ( ImGui::BeginPopupContextItem("railClassify") ) {
 				ImGui::TextDisabled("路線 %d をグループへ分類:", i);
@@ -4311,7 +4330,8 @@ void RailEditor::DrawRailMotionSection(){
 			if ( ImGui::IsItemHovered() ) {
 				ImGui::SetTooltip("足場の位置から縦6mのガイド（見えない骨組み）を作って割り当てる。\n形は下の経路エディタでドラッグして自由に変えられる");
 			}
-			// --- 列車：駅で待つ → 乗ると発車 → 次の駅で止まる（下の「動き方」「停車時間」「動き出し」「位相」は使わない）---
+			// --- 列車：駅で待つ → 乗ると発車 → 次の駅で止まる（下の「停車時間」「動き出し」「位相」は使わない。
+			//     「動き方」は片道かどうかだけを見る：片道＝着いた駅に止まったまま）---
 			data_->railTrains.resize(data_->railLines.size());
 			RailTrain& train = data_->railTrains[currentEditRailIndex_];
 			bool trainOn = ( train.enabled != 0 );
@@ -4323,7 +4343,8 @@ void RailEditor::DrawRailMotionSection(){
 				ImGui::SetTooltip("足場を列車（台車＋機関車）にして、ガイドを線路（枕木とレール）にする。\n"
 					"駅＝ガイドの区間の両はし。足場を置いた所に近い方が元の駅。\n"
 					"乗ると少しして発車し、向こうの駅で止まる。走っている間は降りられない・乗れない。\n"
-					"降りてだれも乗らないと、しばらくして元の駅へ戻る（ミスしてやり直す時に乗れるように）。\n"
+					"降りてだれも乗らないと、しばらくして元の駅へ戻る（下の「動き方」が「片道」の時は、着いた駅に止まったまま）。\n"
+					"落ちてやり直す時は、どちらでも元の駅へ戻る。\n"
 					"ガイドの高さ＝台車の上の面（歩く高さ）。線路はその 1.1m 下に描く。\n"
 					"駅の道は、止まった台車の真ん中の線まで重ねて置く（端から台車へ乗れる・乗り換えキーで降りられる）");
 			}
@@ -4334,7 +4355,10 @@ void RailEditor::DrawRailMotionSection(){
 					train.departSec = ( std::max )( train.departSec, 0.0f );
 					motionChanged = true;
 				}
-				bool trainReturns = ( train.returnSec >= 0.0f );
+				// 動き方が「片道（到着したら止まる）」の列車は戻らない（この設定は使わないので、押せない形で見せる）
+				const bool trainOneWay = ( data_->railGuideModes[currentEditRailIndex_] == SplineRail::kGuideOneWay );
+				bool trainReturns = ( train.returnSec >= 0.0f ) && !trainOneWay;
+				ImGui::BeginDisabled(trainOneWay);
 				if ( ImGui::Checkbox("だれも乗らないと元の駅へ戻る##trainReturn", &trainReturns) ) {
 					train.returnSec = trainReturns ? 4.0f : -1.0f;
 					motionChanged = true;
@@ -4346,6 +4370,11 @@ void RailEditor::DrawRailMotionSection(){
 						train.returnSec = ( std::max )( train.returnSec, 0.0f );
 						motionChanged = true;
 					}
+				}
+				ImGui::EndDisabled();
+				if ( trainOneWay ) {
+					ImGui::TextDisabled("動き方が「片道」なので、着いた駅に止まったままです（落ちてやり直す時は元の駅へ戻る）。\n"
+						"自分で戻る列車にしたい時は、下の「動き方」を「往復」にします");
 				}
 				bool trainEngine = ( train.engine != 0 );
 				if ( ImGui::Checkbox("先頭に機関車##trainEngine", &trainEngine) ) {
@@ -4383,6 +4412,14 @@ void RailEditor::DrawRailMotionSection(){
 						ImGui::TreePop();
 					}
 				}
+				DrawTrainPreviewControls(currentEditRailIndex_);
+				DrawStationTools(currentEditRailIndex_);
+				if ( ImGui::Button("機関車のそばに折り紙の板を置く##foldNearEngine") ) { PlaceFoldNearEngine(currentEditRailIndex_); }
+				if ( ImGui::IsItemHovered() ) {
+					ImGui::SetTooltip("この列車の機関車（元の駅に止まっている時）の横に、渡し板「折り紙」を新しく 1 本置く。\n"
+						"機関車の側が根元で、表のカメラ側（手前）へ 3 枚の板が広がる（畳んだ形は板 1 枚に重ねる）。高さは列車の屋根の上。\n"
+						"置いた後は、ふつうのレールと同じように点を動かして、渡したい所へ合わせる");
+				}
 				ImGui::Unindent();
 			}
 
@@ -4395,7 +4432,9 @@ void RailEditor::DrawRailMotionSection(){
 			if ( guideMode == 2 && ImGui::IsItemHovered() ) {
 				ImGui::SetTooltip("終点に着いたらその場で停車する（出発・到着は緩急つきで滑らか）。\n"
 					"「乗ったら動き出す」と組み合わせると、乗って出発→目的地で停車する列車になる。\n"
-					"落下でミスすると列車は駅へ戻ってやり直せる");
+					"落下でミスすると列車は駅へ戻ってやり直せる。\n"
+					"「列車にする」の時：着いた駅に止まったまま（だれも乗らなくても、自分では戻らない）。\n"
+					"　一周ループ・往復の時は、「だれも乗らないと元の駅へ戻る」の秒で戻る");
 			}
 			// 停車時間：往復=両端で停まる秒数 / 片道=出発までの待ち秒数
 			data_->railGuideDwells.resize(data_->railLines.size(), 0.0f);
@@ -4497,12 +4536,22 @@ void RailEditor::DrawRailMotionSection(){
 			int& boardMode = data_->railTrains[currentEditRailIndex_].boardMode;
 			auto boardLabel = [&](int mode, int r) -> std::string {
 				if ( mode == 1 ) { return "ころころ：卵を当てると広がる"; }
+				if ( mode == 2 ) { return "折り紙：折り目で広がる（卵を当てる / 列車が止まる）"; }
 				return r < 0 ? std::string("しない") : "ぱたん：路線" + std::to_string(r) + " の列車が止まったら開く";
 			};
 			ImGui::SetNextItemWidth(260.0f);
 			if ( ImGui::BeginCombo("渡し板##board", boardLabel(boardMode, boardFor).c_str()) ) {
 				if ( ImGui::Selectable("しない", boardMode == 0 && boardFor < 0) ) { boardFor = -1; boardMode = 0; motionChanged = true; }
 				if ( ImGui::Selectable(boardLabel(1, -1).c_str(), boardMode == 1) ) { boardFor = -1; boardMode = 1; motionChanged = true; }
+				if ( ImGui::Selectable(boardLabel(2, -1).c_str(), boardMode == 2) ) {
+					boardFor = -1;
+					boardMode = 2;
+					data_->railLineModes.resize(data_->railLines.size(), 0);
+					data_->railLineModes[currentEditRailIndex_] = 1; // 折り紙は直線（曲線だと板とレールがずれる）
+					if ( data_->railTrains[currentEditRailIndex_].foldAngles.empty() ) { ApplyFoldPreset(currentEditRailIndex_, FoldLayout::kPresetStack); }
+					foldPreviewOpen_ = 0.0f;
+					motionChanged = true;
+				}
 				for ( int r = 0; r < ( int ) data_->railTrains.size(); ++r ) {
 					if ( r == currentEditRailIndex_ || data_->railTrains[r].enabled == 0 ) continue; // 列車にしたレールだけ
 					if ( ImGui::Selectable(boardLabel(0, r).c_str(), boardMode == 0 && boardFor == r) ) { boardFor = r; boardMode = 0; motionChanged = true; }
@@ -4516,14 +4565,861 @@ void RailEditor::DrawRailMotionSection(){
 					"・ころころ：巻いた草のマットが置いてあり、卵を当てると転がって広がる。一度広げたらそのまま\n"
 					"　（落ちて戻っても広がったまま。やり直し・ゲームオーバー・エディタへ戻ると巻き直す）。\n"
 					"　ほかの道とつながっている方のはしから転がり出す。\n"
+					"・折り紙：レールを開いた形で引き、ノードを折り目に畳んでおく。卵を当てると折り目で広がる（一度開いたらそのまま）。\n"
+					"　きっかけを「列車が駅に止まったら」にすると、列車が着いた時に開いて、発車すると畳む。\n"
 					"引き方：駅の道のはしから、止まった列車の真ん中の線（または向こう岸）まで、まっすぐ1本");
 			}
+			if ( boardMode == 2 ) { DrawFoldBoardSection(motionChanged); }
 		}
 
 		if ( motionChanged ) { ++railVersion_; } // ゲーム側へ即反映
 		ImGui::TextDisabled("例: 振幅(0,0,3) 周期2 → 奥行き±3mを2秒で往復 / 位相0.5=半周期ずれ");
 		}
 #endif
+}
+
+// =====================================================================
+//  渡し板「折り紙」（折り畳みレール展開ギミック 企画書）
+// =====================================================================
+namespace {
+	constexpr float kFoldStraightTolerance = 0.15f; // 上から見てまっすぐとみなす、線からのずれ(m)
+	constexpr float kFoldEngineGap = 1.4f;      // 機関車の真ん中から、置く板の根元までの横の距離(m)
+	constexpr float kFoldPlankLength = 1.5f;    // 機関車のそばに置く板 1 枚の長さ(m)
+	constexpr int   kFoldPlankCount = 3;        // 機関車のそばに置く板の数
+	constexpr float kFoldMinPlankLength = 0.5f; // 板を分ける長さの下限(m)
+	constexpr float kTrainPreviewMinRun = 1.0f;   // ためしに走らせる時の、道のりの下限(m)
+	constexpr float kStationEngineSpan = 3.75f;   // 足場のはしから機関車の先まで(m)（連結 0.3 ＋ 機関車 3.45）
+	constexpr float kStationMargin = 2.5f;        // 駅の、列車の前後の余白(m)
+	constexpr float kStationLead = 4.0f;          // 駅のまっすぐの手前に、同じ向きで足す長さ(m)（曲がりが駅の中へ入らないように）
+	constexpr float kStationClearance = 2.0f;     // まっすぐにする所の近くの点を消す時の余白(m)
+	constexpr float kStationMoveSlack = 0.5f;     // 「駅を動かす」で一緒に動かす点の範囲の余白(m)
+	constexpr float kTrainPreviewMinSpeed = 0.5f; // ためしに走らせる時の、速さの下限(m/秒)
+	constexpr float kFoldOverlapEndMargin = 0.5f; // 別の路線のはしからこれ以上離れていたら「途中」(m)
+	constexpr float kFoldOverlapReach = 0.4f;   // 別の路線の線にこれより近ければ「重なっている」(m)
+	constexpr float kFoldParallelCos = 0.866f;  // 上から見てこれより向きが近い（30° 以内）と「ほぼ同じ向き」
+	constexpr float kTrainEngineOffset = 2.0f;  // 列車の足場のはしから機関車の真ん中まで(m)（連結 0.3 ＋ 機関車の半分 1.7）
+	constexpr float kFoldStationReach = 12.0f;  // 「この駅に折り紙の板を置く」で、道を探す範囲(m)
+	constexpr float kFoldStationMinLength = 1.0f; // 屋根のふちから道までがこれより短い道は、板を掛けない(m)（もう列車に届いている）
+	constexpr int   kFoldStationPlanks = 4;     // 駅に置く板の数（偶数＝畳んだ時に一番上が草の緑）
+	constexpr float kFoldDeckReach = 1.0f;      // 板のはしが、止まった足場の真ん中の線からこれ以内なら「届いている」(m)（乗り移りは 1.2m まで）
+	constexpr int   kFoldTriggerTrain = 1;      // RailTrain::foldTrigger：列車が駅に止まったら
+
+	// 点 p から線分 a→b までの、上から見た距離
+	float HorizontalDistanceToSegment(const Vector3& p, const Vector3& a, const Vector3& b){
+		const float sx = b.x - a.x, sz = b.z - a.z;
+		const float length2 = sx * sx + sz * sz;
+		const float t = length2 > 0.0f ? std::clamp(( ( p.x - a.x ) * sx + ( p.z - a.z ) * sz ) / length2, 0.0f, 1.0f) : 0.0f;
+		return std::hypot(a.x + sx * t - p.x, a.z + sz * t - p.z);
+	}
+}
+
+// =====================================================================
+//  列車をためしに動かす（編集中だけ。プレイには関係しない）
+// =====================================================================
+bool RailEditor::GetTrainPreview(int& outRail, float& outPosition) const{
+	const int rail = trainPreviewRail_;
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railTrains.size() || data_->railTrains[rail].enabled == 0 ) { return false; }
+	outRail = rail;
+	outPosition = trainPreviewPosition_;
+	return true;
+}
+
+// 走らせている間：列車の速さで、線路の区間の長さに対して位置を進める。駅に着いたら止まる
+void RailEditor::TickTrainPreview(float deltaTime){
+	const int rail = trainPreviewRail_;
+	if ( trainPreviewDirection_ == 0 || rail < 0 || rail >= ( int ) data_->railTrains.size() || rail >= ( int ) data_->railLines.size() ) { return; }
+	const int guideIndex = ( rail < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[rail] : -1;
+	if ( data_->railTrains[rail].enabled == 0 || guideIndex < 0 || guideIndex >= ( int ) data_->railLines.size() || data_->railLines[guideIndex].size() < 2 ) {
+		trainPreviewDirection_ = 0;
+		return;
+	}
+	// 走る道のりの目安：線路の点をつないだ長さ（区間の指定があればその分）
+	float length = 0.0f;
+	const std::vector<Vector3>& guide = data_->railLines[guideIndex];
+	for ( size_t i = 1; i < guide.size(); ++i ) {
+		const float dx = guide[i].x - guide[i - 1].x, dy = guide[i].y - guide[i - 1].y, dz = guide[i].z - guide[i - 1].z;
+		length += std::sqrt(dx * dx + dy * dy + dz * dz);
+	}
+	const float start = ( rail < ( int ) data_->railGuideStarts.size() ) ? ( std::max )( data_->railGuideStarts[rail], 0.0f ) : 0.0f;
+	const float end = ( rail < ( int ) data_->railGuideEnds.size() && data_->railGuideEnds[rail] >= 0.0f ) ? ( std::min )( data_->railGuideEnds[rail], length ) : length;
+	const float run = ( std::max )( end - start, kTrainPreviewMinRun );
+	const float speed = ( std::max )( data_->railTrains[rail].speed, kTrainPreviewMinSpeed );
+	trainPreviewPosition_ += ( float ) trainPreviewDirection_ * speed * deltaTime / run;
+	if ( trainPreviewPosition_ >= 1.0f ) { trainPreviewPosition_ = 1.0f; trainPreviewDirection_ = 0; }
+	if ( trainPreviewPosition_ <= 0.0f ) { trainPreviewPosition_ = 0.0f; trainPreviewDirection_ = 0; }
+}
+
+void RailEditor::DrawTrainPreviewControls(int rail){
+#ifdef USE_IMGUI
+	ImGui::PushID("trainPreview");
+	ImGui::SeparatorText("ためしに動かす（編集中だけ）");
+	const bool mine = ( trainPreviewRail_ == rail );
+	float position = mine ? trainPreviewPosition_ : 0.0f;
+	auto take = [&](float newPosition, int direction){
+		trainPreviewRail_ = rail;
+		trainPreviewPosition_ = newPosition;
+		trainPreviewDirection_ = direction;
+	};
+	ImGui::SetNextItemWidth(220.0f);
+	if ( ImGui::SliderFloat("線路の上の位置", &position, 0.0f, 1.0f, "%.2f") ) { take(position, 0); }
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("0＝元の駅（列車を置いた所に近い駅）→ 1＝向こうの駅。つまみで好きな所に止められる"); }
+	if ( ImGui::Button("◀ 戻る") ) { take(position, -1); }
+	ImGui::SameLine();
+	if ( ImGui::Button("■ 止める") ) { take(position, 0); }
+	ImGui::SameLine();
+	if ( ImGui::Button("▶ 発車") ) { take(position, 1); }
+	ImGui::SameLine();
+	if ( ImGui::Button("元の駅") ) { take(0.0f, 0); }
+	ImGui::SameLine();
+	if ( ImGui::Button("向こうの駅") ) { take(1.0f, 0); }
+	const char* state = !mine ? "元の駅に止まっている" : ( trainPreviewDirection_ > 0 ) ? "向こうの駅へ走っている" : ( trainPreviewDirection_ < 0 ) ? "元の駅へ戻っている"
+		: ( trainPreviewPosition_ <= 0.0f ) ? "元の駅に止まっている" : ( trainPreviewPosition_ >= 1.0f ) ? "向こうの駅に止まっている" : "途中で止まっている";
+	ImGui::TextDisabled("%s（ほかのレールを選んでも、列車はその場に残る。Play を押すと元の駅から始まる）", state);
+	ImGui::PopID();
+#else
+	( void ) rail;
+#endif
+}
+
+// =====================================================================
+//  駅をまっすぐにする・動かす：列車の線路（ガイド）の、駅の側のはしの点を置き直す。
+//   駅で列車が斜めに止まるのは、線路のはしの向きが斜めだから。はしから「列車の長さ＋余白」をまっすぐにすると、
+//   止まった列車が横（または縦）にそろい、となりの道へ渡し板を掛けやすくなる
+// =====================================================================
+// 駅の側の、線路のはし。元の駅＝列車の足場を置いた所に近い方のはし
+bool RailEditor::FindStationEnd(int trainRail, bool farStation, int& outGuide, bool& outAtBack) const{
+	if ( trainRail < 0 || trainRail >= ( int ) data_->railLines.size() || data_->railLines[trainRail].size() < 2 ) { return false; }
+	const int guide = ( trainRail < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[trainRail] : -1;
+	if ( guide < 0 || guide >= ( int ) data_->railLines.size() || data_->railLines[guide].size() < 2 ) { return false; }
+	const std::vector<Vector3>& deck = data_->railLines[trainRail];
+	const std::vector<Vector3>& line = data_->railLines[guide];
+	const Vector3 center { ( deck.front().x + deck.back().x ) * 0.5f, 0.0f, ( deck.front().z + deck.back().z ) * 0.5f };
+	const float toFront = std::hypot(line.front().x - center.x, line.front().z - center.z);
+	const float toBack = std::hypot(line.back().x - center.x, line.back().z - center.z);
+	const bool homeAtBack = toBack < toFront;
+	outGuide = guide;
+	outAtBack = farStation ? !homeAtBack : homeAtBack;
+	return true;
+}
+
+bool RailEditor::StationDeck(int trainRail, bool farStation, Vector3& outA, Vector3& outB) const{
+	if ( !data_ || trainRail < 0 || trainRail >= ( int ) data_->railLines.size() || data_->railLines[trainRail].size() < 2 ) { return false; }
+	if ( trainRail >= ( int ) data_->railTrains.size() || data_->railTrains[trainRail].enabled == 0 ) { return false; }
+	const int guideIndex = ( trainRail < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[trainRail] : -1;
+	if ( guideIndex < 0 || guideIndex >= ( int ) data_->railLines.size() || data_->railLines[guideIndex].size() < 2 ) { return false; }
+	SplineRail guide;
+	guide.SetNodes(data_->railLines[guideIndex]);
+	guide.SetLineMode(( guideIndex < ( int ) data_->railLineModes.size() ) ? data_->railLineModes[guideIndex] : 0);
+	guide.BuildDistanceTable();
+	const std::vector<Vector3>& deck = data_->railLines[trainRail];
+	const Vector3 center { ( deck.front().x + deck.back().x ) * 0.5f, ( deck.front().y + deck.back().y ) * 0.5f, ( deck.front().z + deck.back().z ) * 0.5f };
+	const float half = std::hypot(deck.back().x - deck.front().x, deck.back().z - deck.front().z) * 0.5f;
+	const float start = ( std::max )( 0.0f, ( trainRail < ( int ) data_->railGuideStarts.size() ) ? data_->railGuideStarts[trainRail] : 0.0f );
+	const float endSetting = ( trainRail < ( int ) data_->railGuideEnds.size() ) ? data_->railGuideEnds[trainRail] : -1.0f;
+	const float end = ( endSetting < 0.0f ) ? guide.GetLength() : ( std::min )( endSetting, guide.GetLength() );
+	// 元の駅＝足場を置いた所に近い方。機関車は、元の駅から向こうの駅の側（駅では、機関車の分だけはしから離れて止まる）
+	const float here = guide.GetClosestDistance(center);
+	const bool homeAtStart = ( here - start <= end - here );
+	const float withEngine = half + ( data_->railTrains[trainRail].engine != 0 ? kStationEngineSpan : 0.0f );
+	float station[2] = { start + ( homeAtStart ? half : withEngine ), end - ( homeAtStart ? withEngine : half ) };
+	if ( station[1] < station[0] ) { station[0] = station[1] = ( station[0] + station[1] ) * 0.5f; } // 区間が列車より短い
+	const float at = station[( homeAtStart == farStation ) ? 1 : 0];
+	const Vector3 p = guide.GetPositionByDistance(at);
+	const Vector3 tangent = guide.GetTangentByDistance(at);
+	const float horizontal = std::hypot(tangent.x, tangent.z);
+	if ( horizontal <= 0.0f ) { return false; }
+	const Vector3 along { tangent.x / horizontal * half, 0.0f, tangent.z / horizontal * half };
+	outA = { p.x - along.x, p.y, p.z - along.z };
+	outB = { p.x + along.x, p.y, p.z + along.z };
+	return true;
+}
+
+float RailEditor::FoldTrim(int rail, bool front) const{
+	float trim = FoldLayout::TrimAtTrain(data_->railLines, data_->railTrains, rail, front);
+	const RailTrain& train = data_->railTrains[rail];
+	if ( train.boardMode == 2 && train.foldTrigger == kFoldTriggerTrain ) {
+		for ( bool farStation : { false, true } ) {
+			Vector3 a {}, b {};
+			if ( StationDeck(train.boardFor, farStation, a, b) ) { trim = ( std::max )( trim, FoldLayout::TrimAtDeck(data_->railLines[rail], a, b, front) ); }
+		}
+	}
+	return trim;
+}
+
+// 駅に止まった列車の足場の真ん中から、いちばん近い「歩ける道」へ、折り紙の板を 1 本掛ける。
+//   根元は道の側（列車がいない間は、道のはしに畳んで置いてある）。列車が止まると、列車へ向かって開く
+int RailEditor::PlaceFoldAtStation(int trainRail, bool farStation){
+	Vector3 deckA {}, deckB {};
+	if ( !StationDeck(trainRail, farStation, deckA, deckB) ) { return -1; }
+	const Vector3 center { ( deckA.x + deckB.x ) * 0.5f, ( deckA.y + deckB.y ) * 0.5f, ( deckA.z + deckB.z ) * 0.5f };
+	const int railCount = ( int ) data_->railLines.size();
+	data_->railTrains.resize(data_->railLines.size());
+	auto valueAt = [](const std::vector<int>& values, int index, int fallback){ return index < ( int ) values.size() ? values[index] : fallback; };
+	// 線路（どれかの列車のガイド）
+	std::vector<char> isTrack(railCount, 0);
+	for ( int r = 0; r < railCount; ++r ) {
+		const int guide = valueAt(data_->railGuideRails, r, -1);
+		if ( data_->railTrains[r].enabled != 0 && guide >= 0 && guide < railCount ) { isTrack[guide] = 1; }
+	}
+	int best = -1;
+	Vector3 bestPoint {};
+	float bestDistance = kFoldStationReach;
+	for ( int r = 0; r < railCount; ++r ) {
+		const RailTrain& other = data_->railTrains[r];
+		// 歩ける、止まっている道だけ（列車・線路・渡し板・動く足場・見えない道は除く）
+		if ( r == trainRail || isTrack[r] || data_->railLines[r].size() < 2 || other.enabled != 0 || other.boardMode != 0 || other.boardFor >= 0 ) { continue; }
+		if ( valueAt(data_->railGuideRails, r, -1) >= 0 || valueAt(data_->railMotionTypes, r, 0) != 0 || valueAt(data_->railVisible, r, 1) == 0 ) { continue; }
+		SplineRail road;
+		road.SetNodes(data_->railLines[r]);
+		road.SetLineMode(valueAt(data_->railLineModes, r, 0));
+		road.BuildDistanceTable();
+		const Vector3 p = road.GetPositionByDistance(road.GetClosestDistance(center));
+		if ( HorizontalDistanceToSegment(p, deckA, deckB) < FoldLayout::kRoofHalfWidth + kFoldStationMinLength ) { continue; } // もう列車に届いている道
+		const float distance = std::hypot(std::hypot(p.x - center.x, p.y - center.y), p.z - center.z);
+		if ( distance < bestDistance ) { bestDistance = distance; best = r; bestPoint = p; }
+	}
+	if ( best < 0 ) { return -1; }
+	const int rail = AppendRail({ bestPoint, center }, "折り紙");
+	data_->railLineModes[rail] = 1;           // 直線
+	data_->railTypes[rail] = -1;
+	data_->railTrains.resize(data_->railLines.size());
+	RailTrain& train = data_->railTrains[rail];
+	train.boardMode = 2;
+	train.foldRoot = 0;                       // 道の側が根元
+	train.foldTrigger = kFoldTriggerTrain;    // 列車が止まったら開く
+	train.boardFor = trainRail;
+	ApplyFoldPreset(rail, FoldLayout::kPresetStack); // 重ね（畳むと板 1 枚）
+	EvenFoldPlanks(rail, kFoldStationPlanks);
+	SelectWholeRail(rail);
+	RebuildRailPoints();
+	return rail;
+}
+
+float RailEditor::StationLength(int trainRail) const{
+	const std::vector<Vector3>& deck = data_->railLines[trainRail];
+	const float deckLength = std::hypot(deck.back().x - deck.front().x, deck.back().z - deck.front().z);
+	return deckLength + kStationEngineSpan + kStationMargin;
+}
+
+void RailEditor::StraightenStation(int trainRail, bool farStation, int axis){
+	int guide = -1; bool atBack = true;
+	if ( !FindStationEnd(trainRail, farStation, guide, atBack) ) { return; }
+	std::vector<Vector3>& line = data_->railLines[guide];
+	// はしから内側へ並べ直して考える（inward[0]＝はし）
+	std::vector<Vector3> inward = line;
+	if ( atBack ) { std::reverse(inward.begin(), inward.end()); }
+	const Vector3 end = inward.front();
+	const float length = StationLength(trainRail);
+	// 今の向き：はしから「駅の長さ」だけ内側の点 → はし
+	std::vector<float> arcs { 0.0f };
+	for ( size_t i = 1; i < inward.size(); ++i ) {
+		arcs.push_back(arcs.back() + std::hypot(std::hypot(inward[i].x - inward[i - 1].x, inward[i].y - inward[i - 1].y), inward[i].z - inward[i - 1].z));
+	}
+	Vector3 reference = inward.back();
+	for ( size_t i = 1; i < inward.size(); ++i ) {
+		if ( arcs[i] >= length ) {
+			const float t = ( length - arcs[i - 1] ) / ( std::max )( arcs[i] - arcs[i - 1], 1e-4f );
+			reference = { inward[i - 1].x + ( inward[i].x - inward[i - 1].x ) * t, 0.0f, inward[i - 1].z + ( inward[i].z - inward[i - 1].z ) * t };
+			break;
+		}
+	}
+	float dirX = end.x - reference.x, dirZ = end.z - reference.z;
+	if ( axis == 0 ) { dirX = ( dirX >= 0.0f ) ? 1.0f : -1.0f; dirZ = 0.0f; }       // 横（X）
+	else if ( axis == 1 ) { dirZ = ( dirZ >= 0.0f ) ? 1.0f : -1.0f; dirX = 0.0f; }  // 縦（Z）
+	const float dirLength = std::hypot(dirX, dirZ);
+	if ( dirLength < 1e-4f ) { return; }
+	dirX /= dirLength; dirZ /= dirLength;
+	// まっすぐにする所と、その手前の余白にある点は消す（残すと駅の中で曲がる）。はしと、いちばん内側の点は残す
+	std::vector<Vector3> kept { end };
+	std::vector<int> removed; // 消した点（inward の番号）
+	for ( size_t i = 1; i < inward.size(); ++i ) {
+		const bool last = ( i + 1 == inward.size() );
+		if ( !last && arcs[i] < length + kStationLead + kStationClearance ) { removed.push_back(( int ) i); continue; }
+		kept.push_back(inward[i]);
+	}
+	// 駅のまっすぐ：はし ← N2（駅の長さだけ内側）← N1（さらに手前）。
+	//   高さは、今の線路の同じ道のりの所の高さのまま（線路の下の地面は線路の高さに合わせて掘ってあるので、高さを変えると浮く）
+	auto heightAt = [&](float distance){
+		for ( size_t i = 1; i < inward.size(); ++i ) {
+			if ( arcs[i] >= distance ) {
+				const float t = ( distance - arcs[i - 1] ) / ( std::max )( arcs[i] - arcs[i - 1], 1e-4f );
+				return inward[i - 1].y + ( inward[i].y - inward[i - 1].y ) * t;
+			}
+		}
+		return inward.back().y;
+	};
+	const Vector3 n2 { end.x - dirX * length, heightAt(length), end.z - dirZ * length };
+	const Vector3 n1 { end.x - dirX * ( length + kStationLead ), heightAt(length + kStationLead), end.z - dirZ * ( length + kStationLead ) };
+	kept.insert(kept.begin() + 1, { n2, n1 });
+	if ( atBack ) { std::reverse(kept.begin(), kept.end()); }
+	line = kept;
+	data_->railNodeHoles.resize(data_->railLines.size());
+	data_->railNodeHoles[guide].assign(line.size(), 0);
+	// 線路の点ごとの速さの倍率は、点の数が変わったので 1 に戻す（どの点の倍率か分からなくなるため）
+	if ( trainRail < ( int ) data_->railTrains.size() && !data_->railTrains[trainRail].speedMuls.empty() ) {
+		data_->railTrains[trainRail].speedMuls.assign(line.size(), 1.0f);
+	}
+	ClearMultiSelection();
+	selectedRailNode_ = -1;
+	RebuildRailPoints();
+}
+
+void RailEditor::MoveStation(int trainRail, bool farStation, const Vector3& delta){
+	int guide = -1; bool atBack = true;
+	if ( !FindStationEnd(trainRail, farStation, guide, atBack) ) { return; }
+	std::vector<Vector3>& line = data_->railLines[guide];
+	const float reach = StationLength(trainRail) + kStationLead + kStationMoveSlack;
+	// はしから道のり reach までの点を、まとめて動かす（いちばん内側の点は動かさない）。先に道のりを測ってから動かす
+	const int count = ( int ) line.size();
+	std::vector<int> targets;
+	float walked = 0.0f;
+	for ( int k = 0; k + 1 < count; ++k ) {
+		const int index = atBack ? count - 1 - k : k;
+		if ( k > 0 ) {
+			const Vector3& previous = line[atBack ? index + 1 : index - 1];
+			walked += std::hypot(std::hypot(line[index].x - previous.x, line[index].y - previous.y), line[index].z - previous.z);
+		}
+		if ( walked > reach ) { break; }
+		targets.push_back(index);
+	}
+	for ( int index : targets ) { line[index] = { line[index].x + delta.x, line[index].y + delta.y, line[index].z + delta.z }; }
+	RebuildRailPoints();
+}
+
+void RailEditor::DrawStationTools(int trainRail){
+#ifdef USE_IMGUI
+	int guide = -1; bool atBack = true;
+	if ( !FindStationEnd(trainRail, stationSide_ == 1, guide, atBack) ) { return; }
+	ImGui::PushID("station");
+	ImGui::SeparatorText("駅をまっすぐにする・動かす");
+	ImGui::RadioButton("元の駅", &stationSide_, 0);
+	ImGui::SameLine();
+	ImGui::RadioButton("向こうの駅", &stationSide_, 1);
+	ImGui::SameLine();
+	ImGui::TextDisabled("（線路＝路線 %d の%s）", guide, atBack ? "終点" : "始点");
+	const bool farStation = ( stationSide_ == 1 );
+	const char* labels[] = { "横（X）にまっすぐ", "縦（Z）にまっすぐ", "今の向きでまっすぐ" };
+	for ( int axis = 0; axis < 3; ++axis ) {
+		if ( axis > 0 ) { ImGui::SameLine(); }
+		if ( ImGui::Button(labels[axis]) ) {
+			StraightenStation(trainRail, farStation, axis);
+			// 止まった列車を見ながら直せるように、その駅へ列車を置く
+			trainPreviewRail_ = trainRail;
+			trainPreviewPosition_ = farStation ? 1.0f : 0.0f;
+			trainPreviewDirection_ = 0;
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip("線路のはしから %.1fm（列車＋機関車＋余白）を、まっすぐに置き直す（高さは今の線路のまま）。\n"
+				"駅で止まった列車が斜めにならず、となりの道と平行にそろう。はしの点の場所と高さは変えない。\n"
+				"その近くにあった線路の点は消える。Ctrl+Z で戻せる", StationLength(trainRail));
+		}
+	}
+	// 駅を動かす：はしのあたりの点をまとめて動かす（ドラッグしている間、動かした分だけ足す）
+	Vector3 nudge = stationNudge_;
+	ImGui::SetNextItemWidth(240.0f);
+	if ( ImGui::DragFloat3("駅を動かす(m)", &nudge.x, 0.05f, -50.0f, 50.0f, "%.2f") ) {
+		MoveStation(trainRail, farStation, { nudge.x - stationNudge_.x, nudge.y - stationNudge_.y, nudge.z - stationNudge_.z });
+		stationNudge_ = nudge;
+	}
+	if ( !ImGui::IsItemActive() ) { stationNudge_ = {}; } // 離したら 0 に戻す（次のドラッグは、そこからの量）
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("駅のあたりの線路の点（はしから %.1fm）をまとめて動かす：X＝左右 / Y＝高さ / Z＝奥・手前。\n"
+			"となりの道との間を詰めたり、高さを合わせたりする時に使う", StationLength(trainRail) + kStationLead);
+	}
+	ImGui::TextDisabled("線路を動かした後は、背景エディタの「足りない地面を足す」で、線路の下の地面を直せます");
+	// この駅に、列車が止まると開く折り紙の板を置く
+	if ( ImGui::Button("この駅に折り紙の板を置く（列車が止まると開く）") ) {
+		const int placed = PlaceFoldAtStation(trainRail, farStation);
+		if ( placed >= 0 ) {
+			// 止まった列車とつながった形を見られるように、その駅へ列車を置き、板は開いた形にする
+			stationFoldMessage_.clear();
+			trainPreviewRail_ = trainRail;
+			trainPreviewPosition_ = farStation ? 1.0f : 0.0f;
+			trainPreviewDirection_ = 0;
+			foldPreviewOpen_ = 1.0f;
+			foldPreviewPlaying_ = false;
+		} else {
+			stationFoldMessage_ = "置けません：止まった列車から " + std::to_string(( int ) kFoldStationReach) + "m 以内に、板を掛ける道がありません（先に、降りた先の道を引いてください）";
+		}
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("選んだ駅に止まった列車の足場の真ん中から、いちばん近い道へ、渡し板「折り紙」を新しく 1 本掛ける。\n"
+			"根元は道の側：列車がいない間は、道のはしに板 1 枚に畳んで置いてある。\n"
+			"列車が駅に止まると列車へ向かって開いてつながり、発車すると畳む（卵では開かない）。\n"
+			"置いた後は、ふつうのレールと同じように点を動かせる。きっかけは、板の設定の「きっかけ」で変えられる");
+	}
+	if ( !stationFoldMessage_.empty() ) { ImGui::TextColored({ 1.0f, 0.7f, 0.3f, 1.0f }, "%s", stationFoldMessage_.c_str()); }
+	ImGui::PopID();
+#else
+	( void ) trainRail;
+#endif
+}
+
+bool RailEditor::GetFoldPreview(int& outRail, float& outOpen) const{
+	const int rail = currentEditRailIndex_;
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railTrains.size() || data_->railTrains[rail].boardMode != 2 ) { return false; }
+	outRail = rail;
+	outOpen = foldPreviewOpen_;
+	return true;
+}
+
+void RailEditor::ShiftFoldAngles(int rail, int at, bool insert){
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railTrains.size() || rail >= ( int ) data_->railLines.size() ) { return; }
+	RailTrain& train = data_->railTrains[rail];
+	if ( train.foldPreset >= 0 ) {
+		// 見本を選んである：今の点の数で角度を入れ直す（呼ぶのは点を足した・消した後）
+		train.foldAngles = FoldLayout::PresetAngles(train.foldPreset, ( int ) data_->railLines[rail].size(), train.foldRoot == 0);
+		return;
+	}
+	std::vector<float>& angles = train.foldAngles;
+	if ( angles.empty() || at < 0 ) { return; }
+	if ( insert ) {
+		if ( at <= ( int ) angles.size() ) { angles.insert(angles.begin() + at, 0.0f); } // 足した折り目は折らない（角度 0）
+	} else if ( at < ( int ) angles.size() ) {
+		angles.erase(angles.begin() + at);
+	}
+}
+
+// 同じ長さの板 planks 枚にそろえる：今の折れ線の道のりを planks 等分した所に点を置き直す（はしの点はそのまま）
+void RailEditor::EvenFoldPlanks(int rail, int planks){
+	if ( rail < 0 || rail >= ( int ) data_->railLines.size() || planks < 1 ) { return; }
+	std::vector<Vector3>& line = data_->railLines[rail];
+	if ( line.size() < 2 ) { return; }
+	data_->railTrains.resize(data_->railLines.size());
+	std::vector<float> arcs { 0.0f };
+	for ( size_t i = 1; i < line.size(); ++i ) {
+		const float dx = line[i].x - line[i - 1].x, dy = line[i].y - line[i - 1].y, dz = line[i].z - line[i - 1].z;
+		arcs.push_back(arcs.back() + std::sqrt(dx * dx + dy * dy + dz * dz));
+	}
+	// 列車の屋根に載っている分は板を描かないので、見える長さ（屋根のふちから）を同じにする
+	const float total = arcs.back();
+	float trimFront = FoldTrim(rail, true);
+	float trimBack = FoldTrim(rail, false);
+	if ( trimFront + trimBack >= total ) { trimFront = trimBack = 0.0f; }
+	const float piece = ( total - trimFront - trimBack ) / ( float ) planks;
+	std::vector<Vector3> even;
+	size_t segment = 1;
+	for ( int k = 0; k <= planks; ++k ) {
+		const float target = ( k == 0 ) ? 0.0f : ( k == planks ) ? total : trimFront + piece * ( float ) k;
+		while ( segment + 1 < line.size() && arcs[segment] < target ) { ++segment; }
+		const float span = arcs[segment] - arcs[segment - 1];
+		const float t = span > 0.0f ? std::clamp(( target - arcs[segment - 1] ) / span, 0.0f, 1.0f) : 0.0f;
+		const Vector3& a = line[segment - 1];
+		const Vector3& b = line[segment];
+		even.push_back({ a.x + ( b.x - a.x ) * t, a.y + ( b.y - a.y ) * t, a.z + ( b.z - a.z ) * t });
+	}
+	even.front() = line.front();
+	even.back() = line.back();
+	line = even;
+	data_->railNodeHoles.resize(data_->railLines.size());
+	data_->railNodeHoles[rail].assign(line.size(), 0);
+	// 角度は見本で入れ直す（手で決めた角度だった時は「重ね」にする）
+	const int preset = data_->railTrains[rail].foldPreset;
+	ApplyFoldPreset(rail, preset >= 0 ? preset : FoldLayout::kPresetStack);
+	ClearMultiSelection();
+	selectedRailNode_ = -1;
+	RebuildRailPoints();
+}
+
+// 折り紙のはし front が、別の路線の途中（はしから 0.5m 以上離れた所）に、ほぼ同じ向き（上から見て 30° 以内）で重なっているか。
+//   ゲームはこの形を分かれ道にできない（分かれ道のキーの向きが決まらない）ので、つながらずに乗れない
+int RailEditor::FoldEndOverlapRail(int rail, bool front) const{
+	const std::vector<Vector3>& line = data_->railLines[rail];
+	if ( line.size() < 2 ) { return -1; }
+	const Vector3 end = front ? line.front() : line.back();
+	const Vector3 into = front ? line[1] : line[line.size() - 2];
+	float dirX = into.x - end.x, dirZ = into.z - end.z;
+	const float dirLength = std::sqrt(dirX * dirX + dirZ * dirZ);
+	if ( dirLength < 1e-3f ) { return -1; }
+	dirX /= dirLength; dirZ /= dirLength;
+	for ( int other = 0; other < ( int ) data_->railLines.size(); ++other ) {
+		const std::vector<Vector3>& path = data_->railLines[other];
+		if ( other == rail || path.size() < 2 ) { continue; }
+		const float toFront = std::hypot(path.front().x - end.x, path.front().z - end.z);
+		const float toBack = std::hypot(path.back().x - end.x, path.back().z - end.z);
+		if ( toFront < kFoldOverlapEndMargin || toBack < kFoldOverlapEndMargin ) { continue; } // はしどうし＝ふつうにつながる
+		for ( size_t i = 0; i + 1 < path.size(); ++i ) {
+			const Vector3& a = path[i];
+			const Vector3& b = path[i + 1];
+			const float sx = b.x - a.x, sy = b.y - a.y, sz = b.z - a.z;
+			const float length2 = sx * sx + sy * sy + sz * sz;
+			if ( length2 < 1e-6f ) { continue; }
+			const float t = std::clamp(( ( end.x - a.x ) * sx + ( end.y - a.y ) * sy + ( end.z - a.z ) * sz ) / length2, 0.0f, 1.0f);
+			const float gx = a.x + sx * t - end.x, gy = a.y + sy * t - end.y, gz = a.z + sz * t - end.z;
+			if ( std::sqrt(gx * gx + gy * gy + gz * gz) > kFoldOverlapReach ) { continue; }
+			const float horizontal = std::sqrt(sx * sx + sz * sz);
+			if ( horizontal < 1e-3f ) { continue; }
+			if ( std::abs(( sx * dirX + sz * dirZ ) / horizontal) >= kFoldParallelCos ) { return other; }
+		}
+	}
+	return -1;
+}
+
+// 路線 rail を at の所で終える：at に一番近い所で切り、awayFrom（折り紙の中の点）に近い側を捨てる
+void RailEditor::TrimRailAt(int rail, const Vector3& at, const Vector3& awayFrom){
+	if ( rail < 0 || rail >= ( int ) data_->railLines.size() ) { return; }
+	std::vector<Vector3>& path = data_->railLines[rail];
+	if ( path.size() < 2 ) { return; }
+	// at に一番近い区間と、その中の位置
+	size_t best = 0; float bestT = 0.0f, bestGap = 1e9f;
+	for ( size_t i = 0; i + 1 < path.size(); ++i ) {
+		const Vector3& a = path[i];
+		const Vector3& b = path[i + 1];
+		const float sx = b.x - a.x, sy = b.y - a.y, sz = b.z - a.z;
+		const float length2 = ( std::max )( sx * sx + sy * sy + sz * sz, 1e-6f );
+		const float t = std::clamp(( ( at.x - a.x ) * sx + ( at.y - a.y ) * sy + ( at.z - a.z ) * sz ) / length2, 0.0f, 1.0f);
+		const float gx = a.x + sx * t - at.x, gy = a.y + sy * t - at.y, gz = a.z + sz * t - at.z;
+		const float gap = gx * gx + gy * gy + gz * gz;
+		if ( gap < bestGap ) { bestGap = gap; best = i; bestT = t; }
+	}
+	// 捨てる側：awayFrom に近い方のはし
+	const auto distance2 = [&](const Vector3& p){ return ( p.x - awayFrom.x ) * ( p.x - awayFrom.x ) + ( p.z - awayFrom.z ) * ( p.z - awayFrom.z ); };
+	const bool cutBack = distance2(path.back()) < distance2(path.front());
+	data_->railNodeHoles.resize(data_->railLines.size());
+	std::vector<int>& holes = data_->railNodeHoles[rail];
+	holes.resize(path.size(), 0);
+	if ( cutBack ) {
+		// best の区間の中で切る：best＋1 から後ろを捨てて、at を新しい終点にする
+		path.erase(path.begin() + best + 1, path.end());
+		holes.erase(holes.begin() + best + 1, holes.end());
+		if ( bestT > 0.0f ) { path.push_back(at); holes.push_back(0); }
+		else { path.back() = at; }
+	} else {
+		path.erase(path.begin(), path.begin() + best + 1);
+		holes.erase(holes.begin(), holes.begin() + best + 1);
+		if ( bestT < 1.0f ) { path.insert(path.begin(), at); holes.insert(holes.begin(), 0); }
+		else { path.front() = at; }
+	}
+	if ( rail < ( int ) data_->railTrains.size() ) { data_->railTrains[rail].foldAngles.clear(); }
+	RebuildRailPoints();
+}
+
+// 長い板を maxLength ごとに分ける：長い区間の中に、同じ間隔でノードを足す（後ろの区間から足すので、番号がずれない）
+int RailEditor::SplitFoldPlanks(int rail, float maxLength){
+	if ( rail < 0 || rail >= ( int ) data_->railLines.size() ) { return 0; }
+	maxLength = ( std::max )( maxLength, kFoldMinPlankLength );
+	std::vector<Vector3>& line = data_->railLines[rail];
+	data_->railNodeHoles.resize(data_->railLines.size());
+	std::vector<int>& holes = data_->railNodeHoles[rail];
+	holes.resize(line.size(), 0);
+	int added = 0;
+	for ( int i = ( int ) line.size() - 2; i >= 0; --i ) {
+		const Vector3 a = line[i], b = line[i + 1];
+		const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+		const int pieces = ( int ) std::ceil(std::sqrt(dx * dx + dy * dy + dz * dz) / maxLength);
+		for ( int k = pieces - 1; k >= 1; --k ) {
+			const float t = ( float ) k / ( float ) pieces;
+			line.insert(line.begin() + i + 1, Vector3 { a.x + dx * t, a.y + dy * t, a.z + dz * t });
+			holes.insert(holes.begin() + i + 1, 0);
+			ShiftFoldAngles(rail, i + 1, true);
+			++added;
+		}
+	}
+	if ( added > 0 ) {
+		ClearMultiSelection();
+		selectedRailNode_ = -1;
+		RebuildRailPoints();
+	}
+	return added;
+}
+
+// 見本：根元から数えた折り目の角度を決める（0＝立て板 / 1＝かぶせ / 2＝じゃばら）
+void RailEditor::ApplyFoldPreset(int rail, int preset){
+	if ( rail < 0 || rail >= ( int ) data_->railLines.size() ) { return; }
+	data_->railTrains.resize(data_->railLines.size());
+	RailTrain& train = data_->railTrains[rail];
+	train.foldPreset = preset; // 覚えておく：点を足す・消す・根元を入れ替えた時に、同じ見本で入れ直す
+	train.foldAngles = FoldLayout::PresetAngles(preset, ( int ) data_->railLines[rail].size(), train.foldRoot == 0);
+}
+
+void RailEditor::DrawFoldBoardSection(bool& changed){
+#ifdef USE_IMGUI
+	const int rail = currentEditRailIndex_;
+	RailTrain& train = data_->railTrains[rail];
+	const std::vector<Vector3>& line = data_->railLines[rail];
+	const int count = ( int ) line.size();
+	ImGui::PushID("fold");
+	ImGui::Indent();
+	if ( ImGui::TreeNode("使い方") ) {
+		ImGui::TextWrapped("1. レールを、開いた後に歩きたい形で引く（上から見てまっすぐ。高さは変えてよい）\n"
+			"2. 折りたい所にノードを足す（ノードが折り目、ノードの間が 1 枚の板）\n"
+			"3. 「渡し板」で「折り紙」を選び、見本を押す\n"
+			"4. 開き具合のつまみを動かし、畳んだ形を確かめる（Game View の青い球が根元・矢印が開く向き）\n"
+			"5. 逆向きに開いたら、根元の側を入れ替える\n"
+			"プレイ中は、畳んだ板に卵を当てると開く。開き具合が 0.95 を超えたら歩ける。一度開いたらそのまま（落ちて戻っても）\n"
+			"きっかけを「列車が駅に止まったら」にすると、列車が着いた時に開いて、発車すると畳む（卵では開かない）");
+		ImGui::TreePop();
+	}
+
+	// 見本
+	ImGui::TextUnformatted("見本");
+	ImGui::SameLine();
+	const char* presets[] = { "立て板", "かぶせ", "じゃばら", "重ね（板1枚）" };
+	const char* presetTips[] = { "プレイヤー側に立つ板が、向こうへ倒れる（根元で 90°）",
+	                             "向こう岸に伏せた板が、手前へ裏返る（根元で 175°。根元は向こう岸の側に）",
+	                             "重ねた板が、根元から順に伸びる（根元 90°・あとは下 175°/上 175° を交互に）",
+	                             "根元の 1 枚は寝かせたまま、残りの板をその上に折り返して重ねる（畳むと板 1 枚に見える）。\n"
+	                             "板の長さがそろっていないと、重ねた時にはみ出す（下の「同じ長さの板にそろえる」）" };
+	for ( int p = 0; p < 4; ++p ) {
+		if ( p > 0 ) { ImGui::SameLine(); }
+		const bool current = ( train.foldPreset == p );
+		if ( current ) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.5f, 0.9f, 1.0f)); }
+		if ( ImGui::Button(presets[p]) ) { ApplyFoldPreset(rail, p); foldPreviewOpen_ = 0.0f; changed = true; }
+		if ( current ) { ImGui::PopStyleColor(); }
+		if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("%s", presetTips[p]); }
+	}
+	bool wings = train.foldWings != 0;
+	ImGui::SameLine();
+	if ( ImGui::Checkbox("羽（左右の飾り）", &wings) ) { train.foldWings = wings ? 1 : 0; changed = true; }
+
+	// 根元の側
+	ImGui::TextUnformatted("根元の側");
+	ImGui::SameLine();
+	int root = train.foldRoot;
+	ImGui::RadioButton("始点", &root, 0);
+	ImGui::SameLine();
+	ImGui::RadioButton("終点", &root, 1);
+	if ( root != train.foldRoot ) {
+		train.foldRoot = root;
+		if ( train.foldPreset >= 0 ) { ApplyFoldPreset(rail, train.foldPreset); } // 根元が変わったので、見本の角度を入れ直す
+		changed = true;
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled("(反対側へ伸びる)");
+
+	// 折り目ごとの向きと角度（根元から数えた順）
+	if ( train.foldPreset >= 0 ) { train.foldAngles = FoldLayout::PresetAngles(train.foldPreset, count, train.foldRoot == 0); }
+	ImGui::TextDisabled(train.foldPreset >= 0 ? "見本の角度（点を足す・消す・動かしても、自動で入れ直す）。下の表を直すと「手で決めた角度」になる"
+	                                          : "手で決めた角度（見本を押すと、見本の角度に戻る）");
+	train.foldAngles.resize(count, 0.0f);
+	if ( ImGui::BeginTable("folds", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingFixedFit) ) {
+		ImGui::TableSetupColumn("折り目");
+		ImGui::TableSetupColumn("折る向き");
+		ImGui::TableSetupColumn("角度");
+		ImGui::TableHeadersRow();
+		const char* directions[] = { "上へ", "下へ" };
+		for ( int k = 0; k + 1 < count; ++k ) {
+			const int node = ( train.foldRoot == 0 ) ? k : count - 1 - k;
+			float& angle = train.foldAngles[node];
+			ImGui::PushID(k);
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			if ( k == 0 ) { ImGui::Text("根元（点 %d）", node); } else { ImGui::Text("点 %d", node); }
+			ImGui::TableNextColumn();
+			int direction = ( angle < 0.0f ) ? 1 : 0;
+			ImGui::SetNextItemWidth(80.0f);
+			if ( ImGui::Combo("##dir", &direction, directions, 2) ) {
+				angle = ( direction == 1 ? -1.0f : 1.0f ) * std::abs(angle);
+				train.foldPreset = FoldLayout::kPresetCustom;
+				changed = true;
+			}
+			ImGui::TableNextColumn();
+			float magnitude = std::abs(angle);
+			ImGui::SetNextItemWidth(110.0f);
+			if ( ImGui::SliderFloat("##angle", &magnitude, 0.0f, 180.0f, "%.0f°") ) {
+				angle = ( direction == 1 ? -magnitude : magnitude );
+				train.foldPreset = FoldLayout::kPresetCustom;
+				changed = true;
+			}
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+
+	// 板の長さ：長い板は折った時に大きな壁になるので、同じくらいの長さに分ける（ノードを足す。線は直線なので形は変わらない）
+	float longest = 0.0f;
+	for ( int i = 0; i + 1 < count; ++i ) {
+		const float dx = line[i + 1].x - line[i].x, dy = line[i + 1].y - line[i].y, dz = line[i + 1].z - line[i].z;
+		longest = ( std::max )( longest, std::sqrt(dx * dx + dy * dy + dz * dz) );
+	}
+	ImGui::Text("板 %d 枚・いちばん長い板 %.1fm", count - 1, longest);
+	ImGui::SetNextItemWidth(90.0f);
+	ImGui::DragFloat("##plankLength", &foldPlankLength_, 0.05f, kFoldMinPlankLength, 10.0f, "%.1fm");
+	ImGui::SameLine();
+	if ( ImGui::Button("ごとに板を分ける") ) {
+		if ( SplitFoldPlanks(rail, foldPlankLength_) > 0 ) { changed = true; }
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("この長さより長い板の間にノードを足して、同じくらいの長さの板に分ける。\n"
+			"足した折り目の角度は 0（折らない）。見本を押し直すと、全部の折り目に角度が入る");
+	}
+
+	ImGui::SetNextItemWidth(90.0f);
+	ImGui::SliderInt("##evenCount", &foldEvenCount_, 1, 12, "%d 枚");
+	ImGui::SameLine();
+	if ( ImGui::Button("同じ長さの板にそろえる") ) { EvenFoldPlanks(rail, foldEvenCount_); changed = true; }
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("はしからはしまでの道のりを、同じ長さの板 n 枚に分け直す（点を同じ間隔に置き直す）。\n"
+			"重ねて畳む時に、板がはみ出さなくなる。途中の点の高さは、道のりに沿って引き直す。今の見本を入れ直す。\n"
+			"「重ね」は偶数枚にすると、畳んだ時に一番上が草の緑（裏）になる");
+	}
+
+	// 開く順番・時間
+	const char* orders[] = { "根元から順に", "いっしょに" };
+	ImGui::SetNextItemWidth(130.0f);
+	if ( ImGui::Combo("開く順番", &train.foldOrder, orders, 2) ) { changed = true; }
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(90.0f);
+	if ( ImGui::DragFloat("時間(秒)", &train.foldTime, 0.01f, 0.1f, 3.0f, "%.2f") ) { train.foldTime = ( std::max )( train.foldTime, 0.1f ); changed = true; }
+	// きっかけ：卵が当たったら / 列車が駅に止まったら
+	const char* triggers[] = { "卵が当たったら（一度開いたら閉じない）", "列車が駅に止まったら（発車すると畳む）" };
+	ImGui::SetNextItemWidth(300.0f);
+	if ( ImGui::Combo("きっかけ", &train.foldTrigger, triggers, 2) ) { changed = true; }
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("・卵が当たったら：畳んだ板に卵を当てると開く。一度開いたらそのまま\n"
+			"・列車が駅に止まったら：列車がいない間は畳んだまま。列車が、板のはしに近い方の駅に止まると開いてつながり、\n"
+			"　発車を待つ間に畳む（上に乗っている間は畳まない）。卵では開かない。\n"
+			"　列車が後から着く駅（向こうの駅）に、はじめから道がつながっていると変に見える時に使う");
+	}
+	if ( train.foldTrigger == kFoldTriggerTrain ) {
+		// どの列車か（列車にしたレールから選ぶ。決まっていなければ、はじめの列車）
+		const int trainCount = ( int ) data_->railTrains.size();
+		auto isTrain = [&](int r){ return r >= 0 && r < trainCount && r != rail && data_->railTrains[r].enabled != 0; };
+		if ( !isTrain(train.boardFor) ) {
+			train.boardFor = -1;
+			for ( int r = 0; r < trainCount; ++r ) { if ( isTrain(r) ) { train.boardFor = r; changed = true; break; } }
+		}
+		const ImVec4 triggerWarn { 1.0f, 0.7f, 0.3f, 1.0f };
+		if ( train.boardFor < 0 ) {
+			ImGui::TextColored(triggerWarn, "列車にしたレールがありません：今は、卵が当たったら開きます");
+		} else {
+			const std::string label = "路線 " + std::to_string(train.boardFor) + " の列車";
+			ImGui::SetNextItemWidth(160.0f);
+			if ( ImGui::BeginCombo("列車##foldTrain", label.c_str()) ) {
+				for ( int r = 0; r < trainCount; ++r ) {
+					if ( !isTrain(r) ) { continue; }
+					const std::string item = "路線 " + std::to_string(r) + " の列車";
+					if ( ImGui::Selectable(item.c_str(), train.boardFor == r) ) { train.boardFor = r; changed = true; }
+				}
+				ImGui::EndCombo();
+			}
+			// どちらの駅で開くか：板のはしが、止まった足場の真ん中の線に近い方
+			float reach[2] = { kFoldStationReach, kFoldStationReach };
+			for ( int side = 0; side < 2 && count >= 2; ++side ) {
+				Vector3 a {}, b {};
+				if ( !StationDeck(train.boardFor, side == 1, a, b) ) { continue; }
+				reach[side] = ( std::min )( HorizontalDistanceToSegment(line.front(), a, b), HorizontalDistanceToSegment(line.back(), a, b) );
+			}
+			const int side = ( reach[1] < reach[0] ) ? 1 : 0;
+			ImGui::SameLine();
+			ImGui::TextDisabled("→ %sに止まると開く", side == 1 ? "向こうの駅" : "元の駅");
+			if ( reach[side] > kFoldDeckReach ) {
+				ImGui::TextColored(triggerWarn, "板のはしが、止まった列車の足場の真ん中まで届いていません（あと %.1fm）：列車から乗り移れません", reach[side]);
+			}
+		}
+	}
+
+	// 開き具合のつまみ（Play を押さなくても、畳んだ形と開いた形を行き来できる）
+	if ( foldPreviewPlaying_ ) {
+		foldPreviewOpen_ += Time::GetInstance()->GetUnscaledDeltaTime() / ( std::max )( train.foldTime, 0.1f );
+		if ( foldPreviewOpen_ >= 1.0f ) { foldPreviewOpen_ = 1.0f; foldPreviewPlaying_ = false; }
+	}
+	ImGui::SetNextItemWidth(200.0f);
+	if ( ImGui::SliderFloat("開き具合", &foldPreviewOpen_, 0.0f, 1.0f, "%.2f") ) { foldPreviewPlaying_ = false; }
+	if ( ImGui::Button("▶ 再生") ) { foldPreviewOpen_ = 0.0f; foldPreviewPlaying_ = true; }
+	ImGui::SameLine();
+	if ( ImGui::Button("畳む") ) { foldPreviewOpen_ = 0.0f; foldPreviewPlaying_ = false; }
+	ImGui::SameLine();
+	if ( ImGui::Button("開く") ) { foldPreviewOpen_ = 1.0f; foldPreviewPlaying_ = false; }
+	ImGui::SameLine();
+	if ( foldPreviewOpen_ >= 0.95f ) { ImGui::TextColored({ 0.55f, 1.0f, 0.55f, 1.0f }, "乗れる"); }
+	else { ImGui::TextDisabled("まだ乗れない"); }
+
+	// 警告
+	const ImVec4 warn { 1.0f, 0.7f, 0.3f, 1.0f };
+	data_->railLineModes.resize(data_->railLines.size(), 0);
+	if ( data_->railLineModes[rail] != 1 ) {
+		ImGui::TextColored(warn, "線が曲線です：板とレールがずれます");
+		ImGui::SameLine();
+		if ( ImGui::SmallButton("直線にする") ) { data_->railLineModes[rail] = 1; changed = true; }
+	}
+	bool straight = true;
+	if ( count >= 2 ) {
+		const Vector3& a = line.front();
+		const Vector3& b = line.back();
+		const float dx = b.x - a.x, dz = b.z - a.z;
+		const float length = std::sqrt(dx * dx + dz * dz);
+		for ( const Vector3& p : line ) {
+			const float off = length > 0.0f ? std::abs(( p.x - a.x ) * dz - ( p.z - a.z ) * dx) / length : 0.0f;
+			if ( off > kFoldStraightTolerance ) { straight = false; break; }
+		}
+	}
+	if ( !straight ) { ImGui::TextDisabled("上から見て曲がっています：曲がった所の折り目は、その板の向きで折れます"); }
+	for ( bool front : { true, false } ) {
+		const int other = FoldEndOverlapRail(rail, front);
+		if ( other < 0 ) { continue; }
+		ImGui::PushID(front ? "overlapFront" : "overlapBack");
+		ImGui::TextColored(warn, "%sのはしが路線 %d の途中に、ほぼ同じ向きで重なっています：つながらず、乗れません", front ? "始点" : "終点", other);
+		ImGui::SameLine();
+		if ( ImGui::SmallButton("その路線をここで終える") ) {
+			const Vector3 at = front ? line.front() : line.back();
+			const Vector3 into = front ? line[1] : line[count - 2];
+			TrimRailAt(other, at, into);
+			changed = true;
+		}
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip("路線 %d を、このはしの所で終える（折り紙の下へ続いている側を切る）。\n"
+				"はしどうしがつながるので、路線 %d から歩いて折り紙へ乗れる", other, other);
+		}
+		ImGui::PopID();
+	}
+	if ( count >= 2 && !IsRailEndConnected(rail, true) && !IsRailEndConnected(rail, false) ) {
+		ImGui::TextColored(warn, "どちらの端もつながっていません：開いても渡れません");
+	}
+	data_->railAppearTriggers.resize(data_->railLines.size(), -1);
+	if ( data_->railAppearTriggers[rail] >= 0 ) {
+		ImGui::TextColored(warn, "出現する道にもなっています：出現する道とは一緒に使えません");
+		ImGui::SameLine();
+		if ( ImGui::SmallButton("出現を外す") ) { data_->railAppearTriggers[rail] = -1; changed = true; }
+	}
+	ImGui::Unindent();
+	ImGui::PopID();
+#else
+	( void ) changed;
+#endif
+}
+
+// 列車の機関車（元の駅に止まっている時）の横に、折り紙の板を新しく置く。
+//   機関車の位置は、ゲームと同じ決め方（足場のはしから、向こうの駅の側へ 2m）をレールの形から求める
+int RailEditor::PlaceFoldNearEngine(int trainRail){
+	if ( trainRail < 0 || trainRail >= ( int ) data_->railLines.size() || data_->railLines[trainRail].size() < 2 ) { return -1; }
+	const int guideIndex = ( trainRail < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[trainRail] : -1;
+	if ( guideIndex < 0 || guideIndex >= ( int ) data_->railLines.size() || data_->railLines[guideIndex].size() < 2 ) { return -1; }
+	SplineRail guide;
+	guide.SetNodes(data_->railLines[guideIndex]);
+	guide.SetLineMode(( guideIndex < ( int ) data_->railLineModes.size() ) ? data_->railLineModes[guideIndex] : 0);
+	guide.BuildDistanceTable();
+	const std::vector<Vector3>& deck = data_->railLines[trainRail];
+	const Vector3 center { ( deck.front().x + deck.back().x ) * 0.5f, ( deck.front().y + deck.back().y ) * 0.5f, ( deck.front().z + deck.back().z ) * 0.5f };
+	const float dx = deck.back().x - deck.front().x, dz = deck.back().z - deck.front().z;
+	const float deckLength = std::sqrt(dx * dx + dz * dz);
+	const float start = ( std::max )( 0.0f, ( trainRail < ( int ) data_->railGuideStarts.size() ) ? data_->railGuideStarts[trainRail] : 0.0f );
+	const float endSetting = ( trainRail < ( int ) data_->railGuideEnds.size() ) ? data_->railGuideEnds[trainRail] : -1.0f;
+	const float end = ( endSetting < 0.0f ) ? guide.GetLength() : ( std::min )( endSetting, guide.GetLength() );
+	const float here = guide.GetClosestDistance(center);
+	const float sign = ( here - start <= end - here ) ? 1.0f : -1.0f; // 元の駅から、向こうの駅の側に機関車
+	const float engineDist = std::clamp(here + sign * ( deckLength * 0.5f + kTrainEngineOffset ), 0.0f, guide.GetLength());
+	const Vector3 engine = guide.GetPositionByDistance(engineDist);
+	const Vector3 tangent = guide.GetTangentByDistance(engineDist);
+	const float h = std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
+	if ( h < 1e-4f ) { return -1; }
+	Vector3 side { tangent.z / h, 0.0f, -tangent.x / h };
+	if ( side.z > 0.0f ) { side = { -side.x, 0.0f, -side.z }; } // 表のカメラ側（手前・−z）へ
+	std::vector<Vector3> fold;
+	for ( int i = 0; i <= kFoldPlankCount; ++i ) {
+		const float out = kFoldEngineGap + kFoldPlankLength * ( float ) i;
+		fold.push_back({ engine.x + side.x * out, center.y, engine.z + side.z * out });
+	}
+	const int rail = AppendRail(fold, "折り紙");
+	data_->railLineModes[rail] = 1;           // 直線
+	data_->railTypes[rail] = -1;
+	RailTrain& train = data_->railTrains[rail];
+	train.boardMode = 2;
+	train.foldRoot = 0;                       // 機関車の側が根元
+	ApplyFoldPreset(rail, FoldLayout::kPresetStack); // 重ね（畳むと板 1 枚）
+	SelectWholeRail(rail);
+	RebuildRailPoints();
+	return rail;
 }
 
 // 動きタブ：グループをまとめて動かす（同じグループの足場を一度にリフトにする）
@@ -5290,6 +6186,13 @@ void RailEditor::DrawCameraWindow(){
 }
 
 // 「この画角をプレビュー」の要求をシーンが受け取る（1回で消費）
+bool RailEditor::ConsumeRailFocusRequest(int& outRail){
+	if ( railFocusRequest_ < 0 ) { return false; }
+	outRail = railFocusRequest_;
+	railFocusRequest_ = -1;
+	return true;
+}
+
 bool RailEditor::ConsumeCameraPreviewRequest(Vector3& outPos, Vector3& outRot){
 	if ( !camPreviewPending_ ) return false;
 	outPos = camPreviewPos_;

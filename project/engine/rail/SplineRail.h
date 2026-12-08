@@ -185,12 +185,20 @@ public:
 
     // 渡し板（列車が駅に止まっている時だけ開く板・卵で広がる板）の設定と、今の状態。RailMotion が開け閉めする
     struct BoardData {
-        int   boardKind    = 0;      // 0＝渡し板ではない / 1＝ぱたん（列車が止まったら開く）/ 2＝ころころ（卵で広がる）
+        int   boardKind    = 0;      // 0＝渡し板ではない / 1＝ぱたん（列車が止まったら開く）/ 2＝ころころ（卵で広がる）/ 3＝折り紙（卵で開く）
         bool  boardTriggered = false; // ころころ：卵が当たった（広がり始めた。一度当たったらそのまま）
         int   boardTrain   = -1;     // ぱたん：つなぐ列車のレール番号
         int   boardStation = 0;      // 列車のどちらの駅の板か（0＝区間のはじめ側）
         bool  boardHingeFront = true; // ちょうつがい（駅の側）が始点側か
         float boardOpen    = 1.0f;   // 開き具合（0＝起き上がって閉じている → 1＝倒れて開いている）
+        // 折り紙（boardKind 3）：レールの開いた形を、ノードを折り目に畳む（game/rail/FoldBoard）
+        bool  foldRootFront = true;  // 根元が始点側か
+        int   foldOrder = 0;         // 0＝根元から順に開く / 1＝いっしょに開く
+        float foldTime = 0.6f;       // 開く時間(秒)
+        bool  foldWings = false;     // 左右の羽（飾り）
+        std::vector<float> foldAngles; // ノードごとの畳んだ角度(ラジアン。＋＝板の先を上へ)。ノードと同じ並び
+        float foldTrimFront = 0.0f;  // 始点のはしから、板を描かない道のり(m)（列車の屋根と重なる分）
+        float foldTrimBack = 0.0f;   // 終点のはしから
     };
 
     // ============================================================
@@ -297,6 +305,11 @@ public:
     void SetBoardStation(int value) { board_.boardStation = value; }
     void SetBoardHingeFront(bool value) { board_.boardHingeFront = value; }
     void SetBoardOpen(float value) { board_.boardOpen = value; }
+    // 折り紙の設定（anglesRad＝ノードごとの畳んだ角度・ラジアン）
+    void SetFold(bool rootFront, int order, float time, bool wings, std::vector<float> anglesRad) {
+        board_.foldRootFront = rootFront; board_.foldOrder = order; board_.foldTime = time;
+        board_.foldWings = wings; board_.foldAngles = std::move(anglesRad);
+    }
 
     // front→back ベクトルの主軸からタイプを自動判定（|X|>=|Z|→横／それ以外→縦）
     void AutoDetectType();
@@ -389,7 +402,15 @@ public:
     bool HasAppear() const { return motion_.appearTrigger >= 0 || motion_.gated; }
     bool IsRideBlocked() const { return ( HasAppear() && !motion_.appeared ) || ( board_.boardKind != 0 && board_.boardOpen < kBoardRideOpen ); }
     bool IsBoard() const { return board_.boardKind != 0; }
+    void SetFoldTrim(float front, float back) { board_.foldTrimFront = front; board_.foldTrimBack = back; }
     bool IsRollBoard() const { return board_.boardKind == 2; }
+    static constexpr int kBoardFold = 3; // boardKind：折り紙
+    bool IsFoldBoard() const { return board_.boardKind == kBoardFold; }
+    static constexpr int kGuideOneWay = 2; // guideMode：片道（到着で停車）
+    // 列車が、だれも乗らないと元の駅へ戻るか（動き方が「片道」の時は、着いた駅に止まったまま。ミスした時は Reset で戻る）
+    bool TrainReturnsHome() const { return train_.trainReturn >= 0.0f && motion_.guideMode != kGuideOneWay; }
+    // 折り紙のうち、列車が駅に止まると開く板（卵では開かない。列車が出ると畳む）
+    bool IsTrainFoldBoard() const { return IsFoldBoard() && board_.boardTrain >= 0; }
     bool IsTrain() const { return train_.train != 0 && motion_.motionType == kMotionGuideFollow && motion_.guideRail >= 0; }
     // この上でジャンプした時の動き方（自動＝列車はついて行く・ほかの動く足場はその場で跳ぶ。動かないレールは関係ない）
     JumpCarry JumpCarryMode() const {

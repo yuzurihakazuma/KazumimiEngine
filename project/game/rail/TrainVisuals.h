@@ -40,6 +40,8 @@ public:
     //   playerRail＝プレイヤーのレール（その列車・渡し板に乗っている間は矢印を出さない）
     void Update(const std::vector<KazumimiEngine::SplineRail>& rails, const KazumimiEngine::Camera* camera, float deltaTime, int playerRail = -1);
     void Draw(const KazumimiEngine::Camera* camera); // 一括描画（BaseScene::OnDrawInstanced から）
+    // プレイ中か（編集中は、開き具合のつまみを動かしても音・土ぼこりを出さない）
+    void SetPlaying(bool playing){ playing_ = playing; }
 
 private:
     // 同じモデルの一括描画 1 組（動かない線路の行列と、毎フレーム詰め直す列車の行列）
@@ -71,6 +73,8 @@ private:
     void AddBoard(const std::vector<KazumimiEngine::SplineRail>& rails, BoardState& state, const KazumimiEngine::Camera* camera, float deltaTime, int playerRail, bool countAll = false);
     void AddTrain(const std::vector<KazumimiEngine::SplineRail>& rails, TrainState& state);
     void AddBoardPlanks(const KazumimiEngine::Matrix4x4& frame, float length, float visible); // 草の板を 1m ずつ並べる（visible で切る）
+    // 折り紙：折り目ごとに回した板（表＝道の色・裏＝草の緑）と左右の羽。折り目が着くたびに「ぱたん」
+    void AddFoldBoard(const KazumimiEngine::SplineRail& rail, BoardState& state, float open, bool events);
     void Push(const std::string& model, const KazumimiEngine::Matrix4x4& world, bool isStatic);
 
     std::map<std::string, Batch> batches_;
@@ -78,5 +82,6 @@ private:
     std::vector<BoardState> boards_;
     uint32_t noiseSrv_ = 0;
     PaperFx  smoke_;              // 煙突の綿のけむり
+    bool     playing_ = true;     // プレイ中か（SetPlaying）
     bool     smokeReady_ = false;
 };

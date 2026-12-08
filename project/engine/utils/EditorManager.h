@@ -177,6 +177,10 @@ public:
 	void AddEditorBlock(int rail, float dist, int level, float side, int type);
 	void RemoveEditorBlock(int rail, float dist, int level, float side);
 	bool GetEditorRailMotionPreview() const; // 動くレールをエディタ中も再生するか
+	// 列車をためしに動かす（編集中）：動かしている列車のレール番号と、線路の上の位置（0＝元の駅 → 1＝向こうの駅）
+	bool GetEditorTrainPreview(int& outRail, float& outPosition) const;
+	// 渡し板「折り紙」の開き具合のつまみ（選んでいるレールが折り紙の時だけ true）
+	bool GetEditorFoldPreview(int& outRail, float& outOpen) const;
 	void SetEditorRailMotionPreview(bool v); // 同（ゲームビュー右クリックメニューからの切替用）
 	// ゲーム側から Play モードを開始する（右クリック「ここからテストプレイ」用。Playボタンと同じ処理）
 	void RequestPlay();

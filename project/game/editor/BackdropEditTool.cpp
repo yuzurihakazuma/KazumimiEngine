@@ -412,6 +412,11 @@ void BackdropEditTool::DrawPanel(const SceneEditContext& context){
     if ( ImGui::Button(dirty_ ? "手直しを保存 (Ctrl+S) *##bd" : "手直しを保存 (Ctrl+S)##bd") ) { Save(context); }
     ImGui::SameLine();
     if ( ImGui::Button("自動配置をやり直す##bd") ) { Regenerate(context); }
+    if ( ImGui::Button("足りない地面を足す（線路の下も掘り直す）##bd") ) { ExtendGround(context); }
+    if ( ImGui::IsItemHovered() ) {
+        ImGui::SetTooltip("今の地面や飾りは動かさずに、あとから足した道・動かした線路のまわりの「地面が無い所」にだけ地面を足し、\n"
+            "列車の線路の下を線路の高さまで掘り直す。先にマップを保存する（保存した道の形で作るため）。数十秒かかる");
+    }
     if ( ImGui::IsItemHovered() ) {
         ImGui::SetTooltip("道（マップ）に合わせて自動配置を作り直す（make_stage_backdrop.py）。\n手で直した所はそのまま残る（同じ所にある物に当て直す）");
     }
@@ -1366,10 +1371,22 @@ void BackdropEditTool::Save(const SceneEditContext& context){
 
 // 自動配置を作り直す（python で make_stage_backdrop.py を流して、手直しを重ね直す）
 void BackdropEditTool::Regenerate(const SceneEditContext& context){
-    if ( !context.backdrop || !context.stageName ) return;
+    RunBackdropScript(context, "make_stage_backdrop.py", "自動配置を作り直した", "自動配置の作り直しに失敗しました（make_stage_backdrop.py のエラー）");
+}
+
+// 足りない地面を足す：道を足した・線路を動かした後に。python は保存してあるマップを読むので、先にマップを保存する
+void BackdropEditTool::ExtendGround(const SceneEditContext& context){
+    if ( context.levelEditor ) { context.levelEditor->QuickSave(); }
+    RunBackdropScript(context, "extend_backdrop.py", "足りない地面を足した（線路の下も掘り直した）", "地面を足せませんでした（extend_backdrop.py のエラー）");
+}
+
+namespace { constexpr unsigned long kScriptTimeoutMs = 180000; } // 背景を作る python を待つ時間の上限（3 分）
+
+bool BackdropEditTool::RunBackdropScript(const SceneEditContext& context, const char* script, const char* doneText, const char* failText){
+    if ( !context.backdrop || !context.stageName ) return false;
     StageBackdrop& backdrop = *context.backdrop;
     const nlohmann::json edits = backdrop.MakeEdits();
-    std::string command = std::string("python ../tools/stage_intro/make_stage_backdrop.py ") + context.stageName;
+    std::string command = std::string("python ../tools/stage_intro/") + script + " " + context.stageName;
     STARTUPINFOA startup {};
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESHOWWINDOW;
@@ -1379,16 +1396,16 @@ void BackdropEditTool::Regenerate(const SceneEditContext& context){
     line.push_back('\0');
     if ( !CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process) ) {
         status_ = "python を起動できませんでした（python が PATH にあるか確認）";
-        return;
+        return false;
     }
-    WaitForSingleObject(process.hProcess, 60000);
+    WaitForSingleObject(process.hProcess, kScriptTimeoutMs);
     DWORD exitCode = 1;
     GetExitCodeProcess(process.hProcess, &exitCode);
     CloseHandle(process.hProcess);
     CloseHandle(process.hThread);
     if ( exitCode != 0 ) {
-        status_ = "自動配置の作り直しに失敗しました（make_stage_backdrop.py のエラー）";
-        return;
+        status_ = failText;
+        return false;
     }
     PushUndo(backdrop);
     int missed = 0;
@@ -1396,7 +1413,8 @@ void BackdropEditTool::Regenerate(const SceneEditContext& context){
     history_.Clear(); // 自動配置が変わったので、前の状態へは戻さない（番号が合わない）
     selection_.clear();
     Changed();
-    status_ = "自動配置を作り直した" + ( missed ? "（手直しのうち " + std::to_string(missed) + " 個は、元の物が無くなったので当たらなかった）" : std::string() );
+    status_ = std::string(doneText) + ( missed ? "（手直しのうち " + std::to_string(missed) + " 個は、元の物が無くなったので当たらなかった）" : std::string() );
+    return true;
 }
 
 // ===== 見た目 =====

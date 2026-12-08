@@ -48,6 +48,7 @@
 
 #include "engine/utils/ScreenCapture.h"
 #include "game/stage/StageRecords.h"
+#include "game/rail/FoldBoard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -603,6 +604,11 @@ void GamePlayScene::HandleCameraRequests(){
 	// カメラエディタからの「この画角をプレビュー」要求（Blenderからのカメラ要求は BaseScene が受け持つ）
 	Vector3 requestPos, requestRot;
 	if ( LevelEditor* levelEditor = editorManager->GetLevelEditor() ) {
+		// 路線リストの行をダブルクリック：その路線の真ん中が画面の中央に来るように、カメラを飛ばす
+		int listRail = -1;
+		if ( levelEditor->GetRailEditor()->ConsumeRailFocusRequest(listRail) && listRail < ( int ) rails.size() && rails[listRail].GetLength() > 0.0f ) {
+			EditorCameraUtil::FocusOnRail(*GetCamera(), rails, listRail, rails[listRail].GetLength() * 0.5f, 0.0f);
+		}
 		if ( levelEditor->GetRailEditor()->ConsumeCameraPreviewRequest(requestPos, requestRot) ) {
 			GetCamera()->SetTranslation(requestPos);
 			GetCamera()->SetRotation(requestRot);
@@ -837,6 +843,12 @@ void GamePlayScene::UpdatePlayMode(){
 	{
 		std::vector<Vector3> centers; std::vector<float> radii;
 		flip_.GetSwitchSpheres(centers, radii);
+		// まだ開いていない渡し板「折り紙」も狙える（当てると開く）。列車で開く板は狙わない
+		for ( const SplineRail& rail : railField_.GetRails() ) {
+			if ( !rail.IsFoldBoard() || rail.IsTrainFoldBoard() || rail.Board().boardTriggered ) { continue; }
+			Vector3 center {}; float radius = 0.0f;
+			if ( FoldBoard::LockSphere(rail, center, radius) ) { centers.push_back(center); radii.push_back(radius); }
+		}
 		std::vector<EggCombo::Blocker> blockers;
 		for ( size_t i = 0; i < centers.size(); ++i ) { blockers.push_back({ centers[i], radii[i] }); }
 		eggCombo_.SetAimBlockers(blockers);
@@ -922,7 +934,12 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	railField_.UpdateMarkers(); // レール緑線（カメラ移動に追従）
 	roadMesh_.SetJointVisible(editorManager->GetEditorJointVisible());
 	// 動くレールのエディタプレビュー：Playを押さなくても動きを再生して組み方を確認できる
-	if ( mode == EngineMode::Edit ) { railField_.UpdateEditorPreview(editorManager->GetEditorRailMotionPreview()); }
+	if ( mode == EngineMode::Edit ) {
+		railField_.UpdateEditorPreview(editorManager->GetEditorRailMotionPreview());
+		// 列車をためしに動かす（動きタブの列車の設定）：つまみ・発車・戻るの位置に置く
+		int trainRail = -1; float trainPosition = 0.0f;
+		if ( editorManager->GetEditorTrainPreview(trainRail, trainPosition) ) { railField_.SetTrainPreview(trainRail, trainPosition); }
+	}
 	// 布ロードの展開：ステージ開始の演出の間だけ、ロールが転がった所まで布を敷く（それ以外は全部）
 	roadMesh_.SetUnroll(railField_.GetStartRail(), railField_.GetStartDistance(),
 	                    ( playing && intro_.IsUnrolling() ) ? intro_.UnrollFront() : -1.0f);
@@ -972,6 +989,15 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	hud_.SetComboFlowers(eggCombo_.ComboFlowersFound(), eggCombo_.ComboFlowersTotal(), eggCombo_.ComboFlowerPop());
 	if ( playing ) { StageRecords::GetInstance()->NoteCoins(kStageName, coinSystem_.CollectedCount()); } // ワールドマップの「コイン」
 	backdrop_.Update(GetCamera());
+	// 渡し板「折り紙」：編集中は、選んでいる折り紙を開き具合のつまみの形にして、根元の印と開く向きを出す
+	if ( !playing ) {
+		int foldRail = -1; float foldOpen = 0.0f;
+		if ( editorManager->GetEditorFoldPreview(foldRail, foldOpen) && foldRail < ( int ) railField_.GetRails().size() ) {
+			railField_.SetBoardPreview(foldRail, foldOpen);
+			FoldBoard::DrawGuide(railField_.GetRails()[foldRail]);
+		}
+	}
+	trainVisuals_.SetPlaying(playing); // 編集中はつまみを動かしても音・土ぼこりを出さない
 	trainVisuals_.Update(railField_.GetRails(), GetCamera(), Time::GetInstance()->GetDeltaTime(), player_->GetCurrentRail()); // 列車・渡し板（動くレールを進めた後）・けむり
 	eggCombo_.UpdateVisuals(); // 光る物・飛ぶ物の代役（カメラが決まった後）
 	coinFlight_.UpdateVisuals(); // 浮いている 3D のコイン（カメラが決まった後）

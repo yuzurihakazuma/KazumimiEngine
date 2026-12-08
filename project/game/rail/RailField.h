@@ -38,6 +38,10 @@ public:
     void ResetMotion(bool keepRolls = false);
     // 卵 × 渡し板「ころころ」の巻いたマット。当たったら広がり始めて true（卵を割る）
     bool HitRoll(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float radius);
+    // エディタ：列車を、元の駅（0）と向こうの駅（1）の間の好きな所に置く（編集中の確かめ用）
+    void SetTrainPreview(int rail, float t);
+    // エディタ：折り紙の開き具合をつまみの値にする（編集中だけ。プレイ中は卵で開く）
+    void SetBoardPreview(int rail, float open);
     bool HasRolls() const;
     // 動くレールのエディタプレビュー：Playを押さなくても動きを再生して組み方を確認できる。
     //   enabled が false に変わった瞬間に基準位置へ戻す（編集と表示がずれないように）。Edit中に毎フレーム呼ぶ

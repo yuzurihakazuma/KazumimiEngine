@@ -45,6 +45,11 @@ namespace {
         const SplineRail::RailFrame f = rail.GetFrameAtDistance(s);
         return { f.position, f.right, f.up, f.tangent, s * RoadClothBuilder::kUvPerMeter };
     }
+    // このレールが、道（土台）か布を描くか
+    bool DrawsRoad(const SplineRail& rail){
+        const RailSkin& skin = rail.Config().skin;
+        return rail.Config().visible && ( skin.HasCloth() || ( rail.Config().roadMode == 0 && skin.HasBase() ) );
+    }
     Vector3 At(const Ring& ring, float lat, float h){
         return Add(ring.pos, Add(Multiply(ring.right, lat), Multiply(ring.up, h)));
     }
@@ -55,6 +60,10 @@ RoadClothBuilder::EndInfo RoadClothBuilder::EndOf(const std::vector<SplineRail>&
     EndInfo info { false, ( rail.Config().endPlaza & ( front ? 1 : 2 ) ) != 0, false };
     if ( rail.Links().isLoop ) { info.connected = true; return info; }
     const int partner = front ? rail.Links().frontConnIndex : rail.Links().backConnIndex;
+    // 相手が道も布も描かないレール（渡し板・列車・線路・見せないレール）の時は、つながっていない端として終える
+    //   （丸く、丸広場の指定があれば円く）。前は相手の線に沿って布を半幅ぶん伸ばしていたので、坂になった渡し板
+    //   （折り紙）とつなぐと、布の切れ端が板に沿って立ち上がっていた
+    if ( partner >= 0 && partner < ( int ) rails.size() && !DrawsRoad(rails[partner]) ) { return info; }
     if ( partner >= 0 ) {
         info.connected = true;
         // 曲がり角か：この道がつなぎ目へ入る向きと、相手がつなぎ目から出ていく向き

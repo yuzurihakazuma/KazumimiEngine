@@ -1,5 +1,6 @@
 #include "game/rail/TrainVisuals.h"
 #include "game/rail/RailMotion.h"
+#include "game/rail/FoldBoard.h"
 #include "game/rail/ToyTrain.h"
 
 #include "engine/audio/AudioManager.h"
@@ -73,6 +74,12 @@ namespace {
     constexpr float kArrowHeadTilt    = Math::kPi * 0.25f; // V の傾き(ラジアン)
     constexpr float kTrainPuffLift    = 0.2f;  // 発車・停車のけむりを出す、線路の上の面からの高さ(m)
     constexpr float kTrainPuffSize    = 0.35f; // 発車・停車のけむりの大きさ
+    // 折り紙の板：表＝道の色（開くと見える）・裏＝草の緑（畳むと見える）。表は薄く、裏は厚く
+    const Vector3   kFoldTopColor { 0.97f, 0.82f, 0.42f };
+    const Vector3   kFoldBottomColor { 0.42f, 0.66f, 0.3f };
+    constexpr float kFoldTopThick    = 0.04f;
+    constexpr float kFoldBottomThick = FoldBoard::kThick - kFoldTopThick; // 合わせて板の厚み（FoldBoard の折り目の軸と同じ）
+    constexpr float kFoldSeam        = 0.02f; // 板どうしが重ならないよう、板の長さを両はしで縮める量(m)
 
     Matrix4x4 Place(const Vector3& scale, const Vector3& rotate, const Vector3& translate){
         return MatrixMath::MakeAffine(scale, rotate, translate);
@@ -236,6 +243,49 @@ void TrainVisuals::AddBoardPlanks(const Matrix4x4& frame, float length, float vi
     }
 }
 
+// 折り紙：折り目ごとに回した板。表（道の色）と裏（草の緑）を重ねた 2 枚の箱で、畳むと緑・開くと道の色に見える。
+//   羽（飾り）は板の左右の辺を軸に、畳んでいる間は板の上に重なり、開くと外へ垂れる
+void TrainVisuals::AddFoldBoard(const SplineRail& rail, BoardState& state, float open, bool events){
+    std::vector<FoldBoard::Plank> planks;
+    if ( !FoldBoard::Pose(rail, open, planks) ) { return; }
+    const std::string top = ToyTrain::FeltModel("box", kFoldTopColor);
+    const std::string bottom = ToyTrain::FeltModel("box", kFoldBottomColor);
+    // centerX＝板の幅の真ん中（板は 0、羽はちょうつがいから羽の幅の半分だけ外）
+    auto addLayers = [&](const Matrix4x4& frame, float width, float length, float centerX){
+        const float body = ( std::max )( length - kFoldSeam * 2.0f, 0.0f );
+        Push(top, MatrixMath::Multiply(Place({ width, kFoldTopThick, body }, { 0.0f, 0.0f, 0.0f }, { centerX, -kFoldTopThick * 0.5f, length * 0.5f }), frame), false);
+        Push(bottom, MatrixMath::Multiply(Place({ width, kFoldBottomThick, body }, { 0.0f, 0.0f, 0.0f },
+                                                { centerX, -kFoldTopThick - kFoldBottomThick * 0.5f, length * 0.5f }), frame), false);
+    };
+    for ( const FoldBoard::Plank& plank : planks ) {
+        addLayers(plank.world, FoldBoard::kWidth, plank.length, 0.0f);
+        if ( rail.Board().foldWings ) {
+            for ( bool right : { true, false } ) {
+                addLayers(MatrixMath::Multiply(FoldBoard::WingFrame(right, plank.progress, plank.length), plank.world), FoldBoard::kWingWidth, plank.length, FoldBoard::kWingWidth * 0.5f);
+            }
+        }
+    }
+    if ( events ) {
+        // 卵が当たって開き始めた：ぽん（根元で）
+        if ( state.lastOpen <= 0.0f && open > 0.0f ) {
+            AudioManager::GetInstance()->PlayWave(kRollSe, false, kSeVolume);
+            if ( smokeReady_ ) { smoke_.PuffRing(MatrixMath::Transforms({ 0.0f, 0.0f, 0.0f }, planks.front().world), kPuffRingCount, 1.0f, kRollHitPuffSize, PaperFx::PuffColor::White); }
+        }
+        // 折り目ごとに、板が初めて着いた瞬間：ぱたん・土ぼこり（板の先で）
+        const int count = ( int ) planks.size();
+        for ( int k = 0; k < count; ++k ) {
+            const float before = FoldBoard::Progress(rail, k, count, state.lastOpen);
+            const float now = FoldBoard::Progress(rail, k, count, open);
+            if ( before < FoldBoard::kLandProgress && now >= FoldBoard::kLandProgress ) {
+                AudioManager::GetInstance()->PlayWave(kBoardSe, false, kSeVolume);
+                const Vector3 tip = MatrixMath::Transforms({ 0.0f, 0.0f, planks[k].length }, planks[k].world);
+                if ( smokeReady_ ) { smoke_.PuffRing(tip, kPuffRingCount, kBoardPuffSpeed, kBoardPuffSize, PaperFx::PuffColor::Kraft); }
+            }
+        }
+    }
+    state.lastOpen = open;
+}
+
 // 渡し板。ぱたん：駅の側（ちょうつがい）を軸に、起き上がった所（閉）から倒れた所（開）まで。倒れる時はぽよんと弾む。
 //   ころころ：巻いた草のマットが転がりながら、後ろに草の板が伸びる
 void TrainVisuals::AddBoard(const std::vector<SplineRail>& rails, BoardState& state, const Camera* camera, float deltaTime, int playerRail, bool countAll){
@@ -244,6 +294,10 @@ void TrainVisuals::AddBoard(const std::vector<SplineRail>& rails, BoardState& st
     const float open = countAll ? 1.0f : std::clamp(rail.Board().boardOpen, 0.0f, 1.0f);
     const bool events = !countAll && deltaTime > 0.0f;
 
+    if ( rail.IsFoldBoard() ) {
+        AddFoldBoard(rail, state, open, events && playing_);
+        return;
+    }
     if ( rail.IsRollBoard() ) {
         RailMotion::RollPose pose;
         if ( !RailMotion::GetRollPose(rail, pose) ) { return; }

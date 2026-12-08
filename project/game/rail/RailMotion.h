@@ -39,9 +39,15 @@ namespace RailMotion {
     TrainLayout MakeTrainLayout(const KazumimiEngine::SplineRail& train, const std::vector<KazumimiEngine::SplineRail>& rails);
     // 列車の元の駅と向きを決める（Sync の後に1回。ガイドが決まってから）
     void SetupTrain(KazumimiEngine::SplineRail& train, const std::vector<KazumimiEngine::SplineRail>& rails);
-    // 渡し板のちょうつがいの側と、どちらの駅の板かを決める（SetupTrain の後に1回）
+    // エディタ：列車を、元の駅（t＝0）と向こうの駅（t＝1）の間の好きな所に置く（編集中の確かめ用）。
+    //   駅に着いている時は「待ち」、途中は「走っている」扱いにし、その列車の渡し板（ぱたん）も合わせて開け閉めする。
+    //   置けた（列車で、線路と駅が決まっている）時は true
+    bool PreviewTrain(std::vector<KazumimiEngine::SplineRail>& rails, int trainRail, float t);
+    // 列車が駅 station（0＝区間のはじめ側）に止まった時の、足場のはしからはし。列車でない・線路が無い時は false
+    bool StationDeck(const std::vector<KazumimiEngine::SplineRail>& rails, int trainRail, int station, KazumimiEngine::Vector3& outA, KazumimiEngine::Vector3& outB);
+    // 渡し板のちょうつがいの側と、どちらの駅の板かを決める（SetupTrain の後に1回）。列車で開く折り紙も、どちらの駅かを決める
     void SetupBoard(KazumimiEngine::SplineRail& board, const std::vector<KazumimiEngine::SplineRail>& rails);
-    // 渡し板が開いているべきか（列車がその駅に止まっている）
+    // 渡し板が開いているべきか（列車がその駅に止まっている。ぱたんと、列車で開く折り紙）
     bool BoardShouldOpen(const KazumimiEngine::SplineRail& board, const std::vector<KazumimiEngine::SplineRail>& rails);
     // 渡し板「ころころ」：転がり出すはしを決める（ほかの道とつながっている方。RailConnections の後に1回）
     void SetupRollBoard(KazumimiEngine::SplineRail& board);

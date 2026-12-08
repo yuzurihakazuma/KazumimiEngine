@@ -99,6 +99,10 @@ private:
     void SnapSelectionToGround(StageBackdrop& backdrop);
     void Save(const SceneEditContext& context);
     void Regenerate(const SceneEditContext& context);
+    // 足りない地面を足す（今の自動配置は動かさず、あとから足した道・動かした線路のまわりにだけ足し、線路の下を掘り直す）
+    void ExtendGround(const SceneEditContext& context);
+    // 背景を作る python（tools/stage_intro の script）を流して、自動配置を読み直す。失敗したら false
+    bool RunBackdropScript(const SceneEditContext& context, const char* script, const char* doneText, const char* failText);
 
     // --- 置く物 ---
     BackdropItem MakeItem(const std::string& model, const KazumimiEngine::Vector3& at);

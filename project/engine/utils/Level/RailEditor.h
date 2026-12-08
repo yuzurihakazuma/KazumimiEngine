@@ -40,6 +40,8 @@ public:
     // 「この画角をプレビュー」の要求をシーンが受け取る（BlenderImporter と同じパターン）。
     //   要求があれば true を返し、メインカメラに設定すべき位置・回転を出す（1回で消費）。
     bool ConsumeCameraPreviewRequest(Vector3& outPos, Vector3& outRot);
+    // 路線リストの行をダブルクリックした：その路線へカメラを飛ばす頼み（読むと消える。シーンがカメラを動かす）
+    bool ConsumeRailFocusRequest(int& outRail);
 
     // --- ゲーム側へ公開（EditorManager 経由で GamePlayScene が参照）---
     int GetVersion() const{ return railVersion_; }
@@ -320,6 +322,10 @@ public:
     bool  IsEndGuideVisible() const{ return railEndGuide_; }        // 選択レールの端点に足元ガイドを出す
     bool  IsReachLinesVisible() const{ return railReachLines_; }    // ジャンプ予測線を出す
     bool  IsMotionPreview() const{ return railMotionPreview_; }     // 動くレールをエディタ中も再生する
+    // 列車をためしに動かす（編集中だけ）：動かしている列車のレール番号と、線路の上の位置（0＝元の駅 → 1＝向こうの駅）
+    bool  GetTrainPreview(int& outRail, float& outPosition) const;
+    // 渡し板「折り紙」の開き具合のつまみ：選んでいるレールが折り紙なら、その番号と開き具合（エディタ中だけ使う）
+    bool  GetFoldPreview(int& outRail, float& outOpen) const;
     void  SetMotionPreview(bool v){ railMotionPreview_ = v; }       // ゲームビュー右クリックメニューからの切替用
     bool  IsGuidePanelDragging() const{ return guidePanelDragging_; } // リフト経路エディタでドラッグ中か（同期間引き用）
     // 編集対象の固定：ONの間は Game View のクリックで編集対象レールが切り替わらない
@@ -395,6 +401,29 @@ private:
     bool  railSnapMatchHeight_ = true; // 真上から見て近ければ高さを相手に合わせて接続（OFF=立体交差用）
     bool  railEndGuide_        = true; // 選択レールの端点から地面へ縦線＋Y値を表示（高さの目視用）
     bool  railMotionPreview_   = false; // 動くレール（親子付け含む）をエディタ中も再生して確認する
+    float foldPreviewOpen_     = 0.0f;  // 折り紙の開き具合のつまみ（0＝畳んだ形 → 1＝開いた形）
+    int   railFocusRequest_    = -1;    // カメラを飛ばしてほしい路線（-1＝頼んでいない）
+    int   trainPreviewRail_    = -1;    // ためしに動かしている列車のレール（-1＝動かしていない）
+    float trainPreviewPosition_ = 0.0f; // 線路の上の位置（0＝元の駅 → 1＝向こうの駅）
+    int   trainPreviewDirection_ = 0;   // 走らせている向き（+1＝向こうの駅へ / -1＝元の駅へ / 0＝止まっている）
+    void  TickTrainPreview(float deltaTime);   // 走らせている間、位置を進める（毎フレーム）
+    void  DrawTrainPreviewControls(int rail);  // 列車の設定の中の「ためしに動かす」
+    // --- 駅をまっすぐにする・動かす（列車 trainRail の線路のはし。farStation＝向こうの駅）---
+    void  DrawStationTools(int trainRail);
+    bool  FindStationEnd(int trainRail, bool farStation, int& outGuide, bool& outAtBack) const; // 駅の側の、線路のはし
+    float StationLength(int trainRail) const;  // 駅に止まった列車が使う線路の長さ（足場＋機関車＋余白）
+    void  StraightenStation(int trainRail, bool farStation, int axis); // axis：0＝横（X）/ 1＝縦（Z）/ 2＝今の向き
+    void  MoveStation(int trainRail, bool farStation, const Vector3& delta); // 駅のあたりの線路の点をまとめて動かす
+    // 駅に止まった列車の足場（はしからはし）。ゲーム（RailMotion）と同じ決め方を、レールの形から求める
+    bool  StationDeck(int trainRail, bool farStation, Vector3& outA, Vector3& outB) const;
+    // その駅に、列車が止まると開く折り紙の板を新しく置く（いちばん近い道から、止まった足場の真ん中まで）。置いたレールの番号（-1＝置けない）
+    int   PlaceFoldAtStation(int trainRail, bool farStation);
+    // 折り紙 rail のはしが列車の屋根に載っている分（列車で開く板は、その列車の両方の駅で測る）
+    float FoldTrim(int rail, bool front) const;
+    std::string stationFoldMessage_;           // 「この駅に折り紙の板を置く」が置けなかった時の説明
+    int   stationSide_ = 1;                    // 0＝元の駅 / 1＝向こうの駅
+    Vector3 stationNudge_ {};                  // 「駅を動かす」で、ドラッグを始めてから動かした量
+    bool  foldPreviewPlaying_  = false; // 「再生」で開いている途中
     bool  railReachLines_      = false; // ジャンプ予測の弾道線（Gapが多いと密になるので既定OFF。見たい時だけON）
 
     // 2D形状エディタ（ETOS風。作成タブ=選択路線 / 動きタブ=ガイドレール の点をつかんで編集する）
@@ -435,6 +464,17 @@ private:
     void DrawShapeToolsSection();    //   形を整える（直線にする・カーブにする・なめらかにする）
     void DrawMotionTab();            // 「動き」タブ：下の 2 つ＋出現する道・親子付け
     void DrawRailMotionSection();    //   このレールの動き（揺れ・波形・ガイド追従）
+    void DrawFoldBoardSection(bool& changed); //   渡し板「折り紙」の設定（見本・根元・折り目の角度・開き具合のつまみ・警告）
+    void ApplyFoldPreset(int rail, int preset); // 折り紙の見本（0＝立て板 / 1＝かぶせ / 2＝じゃばら / 3＝重ね）
+    void EvenFoldPlanks(int rail, int planks);  // 同じ長さの板 planks 枚にそろえる（点を同じ間隔に置き直す）
+    // 折り紙のはし front が、別の路線の途中（はしでない所）にほぼ同じ向きで重なっているか（つながらない）。重なっている路線（-1＝無い）
+    int  FoldEndOverlapRail(int rail, bool front) const;
+    void TrimRailAt(int rail, const Vector3& at, const Vector3& awayFrom); // 路線を at の所で終える（awayFrom の側を切る）
+    void ShiftFoldAngles(int rail, int at, bool insert); // ノードを足す・消した時に、折り目の角度を同じ位置でずらす
+    int  SplitFoldPlanks(int rail, float maxLength); // 長い板を maxLength ごとに分ける（ノードを足す）。足した数
+    float foldPlankLength_ = 1.5f;                   // 「板の長さをそろえる」の長さ(m)
+    int   foldEvenCount_ = 4;                        // 「同じ長さの板 n 枚にそろえる」の枚数（偶数＝重ねた時に一番上が草の緑）
+    int  PlaceFoldNearEngine(int trainRail); // 列車の機関車のそばに、折り紙の板を新しく置く（置いたレールの番号）
     void DrawGroupMotionSection();   //   グループをまとめて動かす
     void DrawItemsTab();             // 「配置物」タブ：穴（落ちる区間）
     void DrawJointsTab();            // 「接続」タブ：つなぐ道具・つながりの一覧と切断・つながっていない端の一覧

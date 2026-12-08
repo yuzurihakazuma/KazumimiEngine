@@ -19,6 +19,8 @@ namespace {
     constexpr float kTinyTrainRun        = 1e-4f; // 列車の走る区間がないとみなす長さ(m)
     constexpr float kMinRollBoardLength  = 0.05f; // ころころ板として扱える長さの下限(m)
     constexpr float kRollSpeed           = 3.5f;  // ころころ板が広がる速さ(m/秒)
+    constexpr float kMinFoldTime         = 0.05f; // 折り紙の開く時間の下限(秒)
+    constexpr float kFoldCloseRatio      = 0.5f;  // 列車で開く折り紙：畳む時間は、開く時間のこの割合（発車を待つ間に畳み終える）
     constexpr float kMinMotionPeriod     = 0.1f;  // 動く道の周期の下限(秒)
 
     Vector3 Scaled(const Vector3& amp, float w){ return { amp.x * w, amp.y * w, amp.z * w }; }
@@ -150,6 +152,7 @@ namespace {
     }
 
     // 列車の1フレーム：駅で待つ → 乗ると発車 → 次の駅で止まる。だれも乗らないまま待つと元の駅へ戻る
+    //   （動き方が「片道」の列車は戻らない。着いた駅に止まったまま）
     void AdvanceTrain(SplineRail& rail, const std::vector<SplineRail>& rails, float dt, bool riding, bool aboard, bool preview){
         const SplineRail* guide = GuideOf(rail, rails);
         const RailMotion::TrainLayout layout = RailMotion::MakeTrainLayout(rail, rails);
@@ -161,7 +164,7 @@ namespace {
             if ( preview || ( riding && !rail.Train().trainNeedsLeave ) ) {
                 rail.SetTrainState(State::Depart); // 乗った：少し待って発車
                 rail.SetTrainTimer(0.0f);
-            } else if ( !aboard && rail.Train().trainAt != rail.Train().trainHome && rail.Train().trainReturn >= 0.0f ) {
+            } else if ( !aboard && rail.Train().trainAt != rail.Train().trainHome && rail.TrainReturnsHome() ) {
                 rail.SetTrainTimer(rail.Train().trainTimer + ( dt )); // だれも乗っていない：しばらく待ったら元の駅へ戻る（戻らないと、ミスしてやり直す時に乗れない）
                 if ( rail.Train().trainTimer >= rail.Train().trainReturn ) {
                     rail.SetTrainFrom(rail.Train().trainAt);
@@ -254,12 +257,55 @@ void RailMotion::SetupTrain(SplineRail& train, const std::vector<SplineRail>& ra
     train.SetTrainFlip(( rest[0] * tangent.x + rest[1] * tangent.z < 0.0f ) ? kPi : 0.0f);
 }
 
+bool RailMotion::PreviewTrain(std::vector<SplineRail>& rails, int trainRail, float t){
+    if ( trainRail < 0 || trainRail >= ( int ) rails.size() || !rails[trainRail].IsTrain() ) { return false; }
+    SplineRail& train = rails[trainRail];
+    const SplineRail* guide = GuideOf(train, rails);
+    const TrainLayout layout = MakeTrainLayout(train, rails);
+    if ( !guide || !layout.valid ) { return false; }
+    t = std::clamp(t, 0.0f, 1.0f);
+    const int home = train.Train().trainHome, away = 1 - home;
+    PlaceTrain(train, *guide, layout.station[home] + ( layout.station[away] - layout.station[home] ) * t);
+    // 駅に着いていれば待ち（その駅の渡し板が開く）、途中は走っている
+    const bool atHome = t <= 0.0f, atAway = t >= 1.0f;
+    train.SetTrainState(( atHome || atAway ) ? SplineRail::TrainState::Wait : SplineRail::TrainState::Run);
+    train.SetTrainFrom(home);
+    train.SetTrainAt(atHome ? home : away);
+    train.SetTrainProgress(t);
+    for ( SplineRail& board : rails ) {
+        const bool byTrain = board.Board().boardKind == 1 || board.IsTrainFoldBoard();
+        if ( byTrain && board.Board().boardTrain == trainRail ) { board.SetBoardOpen(BoardShouldOpen(board, rails) ? 1.0f : 0.0f); }
+    }
+    return true;
+}
+
+bool RailMotion::StationDeck(const std::vector<SplineRail>& rails, int trainRail, int station, Vector3& outA, Vector3& outB){
+    if ( trainRail < 0 || trainRail >= ( int ) rails.size() || !rails[trainRail].IsTrain() || station < 0 || station > 1 ) { return false; }
+    const SplineRail& train = rails[trainRail];
+    const SplineRail* guide = GuideOf(train, rails);
+    const TrainLayout layout = MakeTrainLayout(train, rails);
+    if ( !guide || !layout.valid ) { return false; }
+    // 止まった足場は、真ん中が線路の上・向きが線路の向き（PlaceTrain と同じ）
+    const Vector3 center = guide->GetPositionByDistance(layout.station[station]);
+    const Vector3 tangent = guide->GetTangentByDistance(layout.station[station]);
+    const float horizontal = std::sqrt(tangent.x * tangent.x + tangent.z * tangent.z);
+    if ( horizontal <= kMinHorizontalForYaw ) { return false; }
+    const float half = train.GetLength() * 0.5f;
+    const Vector3 along { tangent.x / horizontal * half, 0.0f, tangent.z / horizontal * half };
+    outA = { center.x - along.x, center.y, center.z - along.z };
+    outB = { center.x + along.x, center.y, center.z + along.z };
+    return true;
+}
+
 void RailMotion::SetupBoard(SplineRail& board, const std::vector<SplineRail>& rails){
-    if ( board.Board().boardKind != 1 ) { return; } // ころころは SetupRollBoard（つながりが決まってから）
-    if ( board.Board().boardTrain < 0 || board.Board().boardTrain >= ( int ) rails.size() || board.Nodes().size() < 2 ) { board.SetBoardKind(0); return; }
+    const bool fold = board.IsFoldBoard();
+    if ( board.Board().boardKind != 1 && !board.IsTrainFoldBoard() ) { return; } // ころころは SetupRollBoard（つながりが決まってから）
+    // 列車が決まらない時：ぱたんは板をやめる。折り紙は、卵で開く板に戻す
+    auto giveUp = [&]{ if ( fold ) { board.SetBoardTrain(-1); } else { board.SetBoardKind(0); } };
+    if ( board.Board().boardTrain < 0 || board.Board().boardTrain >= ( int ) rails.size() || board.Nodes().size() < 2 ) { giveUp(); return; }
     const SplineRail& train = rails[board.Board().boardTrain];
     const SplineRail* guide = GuideOf(train, rails);
-    if ( !train.IsTrain() || !guide ) { board.SetBoardKind(0); return; }
+    if ( !train.IsTrain() || !guide ) { giveUp(); return; }
     // 線路に遠い方のはしが、ちょうつがい（駅の側）。近い方のはしの所の駅の板
     auto offTrack = [&](const Vector3& p, float& outDist){
         outDist = guide->GetClosestDistance(p);
@@ -269,8 +315,8 @@ void RailMotion::SetupBoard(SplineRail& board, const std::vector<SplineRail>& ra
     float frontDist = 0.0f, backDist = 0.0f;
     const float front = offTrack(board.Nodes().front(), frontDist);
     const float back = offTrack(board.Nodes().back(), backDist);
-    board.SetBoardHingeFront(( front >= back ));
-    const float trackDist = board.Board().boardHingeFront ? backDist : frontDist;
+    if ( !fold ) { board.SetBoardHingeFront(( front >= back )); } // 折り紙の根元は、自分の設定（foldRootFront）
+    const float trackDist = ( front >= back ) ? backDist : frontDist;
     const TrainLayout layout = MakeTrainLayout(train, rails);
     board.SetBoardStation(( std::abs(trackDist - layout.station[0]) <= std::abs(trackDist - layout.station[1]) ) ? 0 : 1);
 }
@@ -301,7 +347,8 @@ bool RailMotion::GetRollPose(const SplineRail& board, RollPose& out){
 }
 
 bool RailMotion::BoardShouldOpen(const SplineRail& board, const std::vector<SplineRail>& rails){
-    if ( board.Board().boardKind != 1 || board.Board().boardTrain < 0 || board.Board().boardTrain >= ( int ) rails.size() ) { return false; }
+    const bool byTrain = board.Board().boardKind == 1 || board.IsTrainFoldBoard();
+    if ( !byTrain || board.Board().boardTrain < 0 || board.Board().boardTrain >= ( int ) rails.size() ) { return false; }
     const SplineRail& train = rails[board.Board().boardTrain];
     return train.IsTrain() && train.Train().trainState == SplineRail::TrainState::Wait && train.Train().trainAt == board.Board().boardStation;
 }
@@ -370,6 +417,22 @@ bool RailMotion::Advance(std::vector<SplineRail>& rails, float dt, int ridingRai
     for ( size_t railIndex = 0; railIndex < rails.size(); ++railIndex ) {
         SplineRail& board = rails[railIndex];
         if ( !board.IsBoard() ) { continue; }
+        if ( board.IsTrainFoldBoard() ) {
+            // 列車で開く折り紙：列車がその駅に止まっている間だけ開く（発車を待つ間に畳む）。上に乗っている間は畳まない
+            const bool keep = ( playerRail == ( int ) railIndex ) && board.Board().boardOpen > 0.0f;
+            const float time = ( std::max )( board.Board().foldTime, kMinFoldTime );
+            board.SetBoardOpen(( keep || BoardShouldOpen(board, rails) ) ? ( std::min )( 1.0f, board.Board().boardOpen + dt / time )
+                                                                         : ( std::max )( 0.0f, board.Board().boardOpen - dt / ( time * kFoldCloseRatio ) ));
+            continue;
+        }
+        if ( board.IsFoldBoard() ) {
+            // 折り紙：卵が当たったら、foldTime 秒で開く（開いたらそのまま）。エディタのプレビューでは当てなくても開く
+            if ( ridingRail == kStartAll ) { board.SetBoardTriggered(true); }
+            if ( board.Board().boardTriggered ) {
+                board.SetBoardOpen(( std::min )( 1.0f, board.Board().boardOpen + dt / ( std::max )( board.Board().foldTime, kMinFoldTime ) ));
+            }
+            continue;
+        }
         if ( board.IsRollBoard() ) {
             // ころころ：卵が当たったら、転がって広がる（3.5m/秒・短くても 0.5 秒）。広がったらそのまま。
             //   エディタのプレビューでは当てなくても広がる（どう広がるかを見る）
@@ -439,7 +502,10 @@ void RailMotion::Reset(std::vector<SplineRail>& rails, bool keepRolls){
     }
     // 渡し板：列車が止まっている駅の板は開いて、ほかは閉じて始める。ころころは巻き直す（落ちて戻った時はそのまま）
     for ( auto& rail : rails ) {
-        if ( rail.IsRollBoard() ) {
+        if ( rail.IsTrainFoldBoard() ) { // 列車で開く折り紙は、ぱたんと同じ（列車のいる駅だけ開いて始める）
+            rail.SetBoardOpen(BoardShouldOpen(rail, rails) ? 1.0f : 0.0f);
+            rail.SetBoardTriggered(false);
+        } else if ( rail.IsRollBoard() || rail.IsFoldBoard() ) { // 折り紙も、落ちて戻った時は開いたまま
             if ( !keepRolls ) { rail.SetBoardOpen(0.0f); rail.SetBoardTriggered(false); }
         } else if ( rail.IsBoard() ) {
             rail.SetBoardOpen(BoardShouldOpen(rail, rails) ? 1.0f : 0.0f);

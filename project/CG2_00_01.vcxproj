@@ -392,6 +392,9 @@ exit 0</Command>
     <ClCompile Include="engine\sdf\SDFMeshBuffers.cpp" />
     <ClCompile Include="engine\sdf\SDFRaymarchCommon.cpp" />
     <ClCompile Include="game\ui\CoinFlight.cpp" />
+    <ClCompile Include="game\rail\FoldBoard.cpp" />
+    <ClCompile Include="game\rail\FoldBoardGuide.cpp" />
+    <ClCompile Include="engine\utils\Level\FoldLayout.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -630,6 +633,8 @@ exit 0</Command>
     <ClInclude Include="engine\sdf\SDFMeshBuffers.h" />
     <ClInclude Include="engine\sdf\SDFRaymarchCommon.h" />
     <ClInclude Include="game\ui\CoinFlight.h" />
+    <ClInclude Include="game\rail\FoldBoard.h" />
+    <ClInclude Include="engine\utils\Level\FoldLayout.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

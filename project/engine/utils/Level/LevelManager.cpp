@@ -206,7 +206,10 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
         const RailTrain train = ( i < levelData.railTrains.size() ) ? levelData.railTrains[i] : RailTrain {};
         trainArray.push_back({ { "use", train.enabled }, { "depart", train.departSec }, { "return", train.returnSec },
                                { "engine", train.engine }, { "board", train.boardFor }, { "boardMode", train.boardMode },
-                               { "speed", train.speed }, { "speedMuls", train.speedMuls } });
+                               { "speed", train.speed }, { "speedMuls", train.speedMuls },
+                               { "foldRoot", train.foldRoot }, { "foldOrder", train.foldOrder }, { "foldTime", train.foldTime },
+                               { "foldWings", train.foldWings }, { "foldAngles", train.foldAngles }, { "foldPreset", train.foldPreset },
+                               { "foldTrigger", train.foldTrigger } });
     }
     rootJson["railTrains"] = trainArray;
 
@@ -514,6 +517,15 @@ LevelData LevelManager::Load(const std::string& fileName){
                 train.engine    = trainJson.value("engine", train.engine);
                 train.boardFor  = trainJson.value("board", train.boardFor);
                 train.boardMode = trainJson.value("boardMode", train.boardMode);
+                train.foldRoot  = trainJson.value("foldRoot", train.foldRoot);
+                train.foldOrder = trainJson.value("foldOrder", train.foldOrder);
+                train.foldTime  = trainJson.value("foldTime", train.foldTime);
+                train.foldWings = trainJson.value("foldWings", train.foldWings);
+                train.foldPreset = trainJson.value("foldPreset", train.foldPreset);
+                train.foldTrigger = trainJson.value("foldTrigger", train.foldTrigger);
+                if ( trainJson.contains("foldAngles") && trainJson["foldAngles"].is_array() ) {
+                    train.foldAngles = trainJson["foldAngles"].get<std::vector<float>>();
+                }
                 train.speed     = trainJson.value("speed", train.speed);
                 if ( trainJson.contains("speedMuls") && trainJson["speedMuls"].is_array() ) {
                     train.speedMuls = trainJson["speedMuls"].get<std::vector<float>>();

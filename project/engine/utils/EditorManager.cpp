@@ -2126,6 +2126,12 @@ bool EditorManager::GetEditorSelectedNode(int& outRail, Vector3& outPos) const{
 bool EditorManager::GetEditorRailMotionPreview() const{
     return levelEditor_ ? levelEditor_->GetRailEditor()->IsMotionPreview() : false;
 }
+bool EditorManager::GetEditorTrainPreview(int& outRail, float& outPosition) const{
+    return levelEditor_ && levelEditor_->GetRailEditor()->GetTrainPreview(outRail, outPosition);
+}
+bool EditorManager::GetEditorFoldPreview(int& outRail, float& outOpen) const{
+    return levelEditor_ && levelEditor_->GetRailEditor()->GetFoldPreview(outRail, outOpen);
+}
 void EditorManager::SetEditorRailMotionPreview(bool v){
     if ( levelEditor_ ) { levelEditor_->GetRailEditor()->SetMotionPreview(v); }
 }

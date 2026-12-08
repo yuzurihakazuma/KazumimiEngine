@@ -176,6 +176,9 @@ std::string SplitBlockReason(const LevelData& data, int rail, int node){
     const int guideUser = GuideUser(data, rail);
     if ( guideUser >= 0 ) return Format("動く足場（路線 %d）の通り道になっているので分けられません", guideUser);
     if ( ValueAt(data.railTrains, rail, RailTrain {}).enabled ) return "列車のレールは分けられません";
+    if ( ValueAt(data.railTrains, rail, RailTrain {}).boardMode != 0 || ValueAt(data.railTrains, rail, RailTrain {}).boardFor >= 0 ) {
+        return "渡し板は分けられません";
+    }
     if ( ValueAt(data.railMotionTypes, rail, 0) == kGuideMotion ) return "ガイドに沿って動く足場は分けられません";
     const int nodeCount = ( int ) data.railLines[rail].size();
     if ( nodeCount < kMinSplitNodes ) return "点が 3 つ以上あるレールだけ分けられます";
@@ -320,6 +323,9 @@ std::string MergeBlockReason(const LevelData& data, int a, int b){
             return buffer;
         }
         if ( ValueAt(data.railTrains, rail, RailTrain {}).enabled ) return Format("路線 %d は列車なのでまとめられません", rail);
+        if ( ValueAt(data.railTrains, rail, RailTrain {}).boardMode != 0 || ValueAt(data.railTrains, rail, RailTrain {}).boardFor >= 0 ) {
+            return Format("路線 %d は渡し板なのでまとめられません", rail);
+        }
         if ( ValueAt(data.railMotionTypes, rail, 0) == kGuideMotion ) return Format("路線 %d はガイドに沿って動く足場なのでまとめられません", rail);
     }
     if ( ValueAt(data.railGuideRails, a, -1) == b || ValueAt(data.railGuideRails, b, -1) == a ) return "片方がもう片方の通り道なのでまとめられません";
