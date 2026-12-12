@@ -80,6 +80,14 @@ namespace {
     constexpr float kFoldTopThick    = 0.04f;
     constexpr float kFoldBottomThick = FoldBoard::kThick - kFoldTopThick; // 合わせて板の厚み（FoldBoard の折り目の軸と同じ）
     constexpr float kFoldSeam        = 0.02f; // 板どうしが重ならないよう、板の長さを両はしで縮める量(m)
+    // 転がって敷かれる道：巻いた道の筒（敷くほど細くなる）と、回っているのが分かる筋
+    constexpr float kAppearRollMaxRadius = 0.42f; // 敷き始めの筒の半径(m)
+    constexpr float kAppearRollMinRadius = 0.14f; // 敷き終わりの筒の半径(m)
+    constexpr int   kAppearRollStripes   = 3;     // 筒の筋の数
+    constexpr float kAppearRollStripe    = 0.06f; // 筋の太さ(m)
+    constexpr float kAppearRollOverhang  = 0.04f; // 筋を筒の両はしからはみ出させる長さ(左右の合計 m)
+    constexpr float kAppearRollShade     = 0.62f; // 筋の色（道の色にこれを掛ける）
+    constexpr float kAppearRollPuffSize  = 0.45f; // 始まり・敷き終わりのけむりの大きさ
 
     Matrix4x4 Place(const Vector3& scale, const Vector3& rotate, const Vector3& translate){
         return MatrixMath::MakeAffine(scale, rotate, translate);
@@ -125,7 +133,9 @@ void TrainVisuals::Build(const std::vector<SplineRail>& rails, uint32_t noiseSrv
     for ( auto& [name, batch] : batches_ ) { batch.statics.clear(); batch.dynamics.clear(); }
     trains_.clear();
     boards_.clear();
+    appearRolls_.clear();
     for ( int i = 0; i < ( int ) rails.size(); ++i ) {
+        if ( rails[i].AppearRolls() ) { AppearRollState state; state.rail = i; state.lastAnim = rails[i].Motion().appearAnim; appearRolls_.push_back(state); }
         if ( rails[i].Train().isTrack ) { AddTrack(rails[i]); }
         if ( rails[i].IsTrain() ) { TrainState state; state.rail = i; trains_.push_back(state); }
         if ( rails[i].IsBoard() ) { BoardState state; state.rail = i; state.lastOpen = rails[i].Board().boardOpen; boards_.push_back(state); }
@@ -133,6 +143,7 @@ void TrainVisuals::Build(const std::vector<SplineRail>& rails, uint32_t noiseSrv
     // 列車・渡し板の部品の数を数えて、入れ物の大きさを決める（1回置いてみる。矢印も出した形で）
     for ( TrainState& state : trains_ ) { AddTrain(rails, state); }
     for ( const BoardState& state : boards_ ) { BoardState counting = state; AddBoard(rails, counting, nullptr, 0.0f, -1, true); }
+    for ( const AppearRollState& state : appearRolls_ ) { AppearRollState counting = state; AddAppearRoll(rails[state.rail], counting, true, false); }
     for ( auto& [name, batch] : batches_ ) {
         const uint32_t needed = static_cast< uint32_t >( batch.statics.size() + batch.dynamics.size() );
         batch.dynamics.clear();
@@ -229,6 +240,61 @@ void TrainVisuals::AddTrain(const std::vector<SplineRail>& rails, TrainState& st
     const Vector3 chimney { ToyTrain::kChimneyTop.x, ToyTrain::kChimneyTop.y - kRoofTop, ToyTrain::kChimneyTop.z };
     state.chimney = MatrixMath::Transforms(chimney, engine);
     state.hasChimney = true;
+}
+
+// 巻いた道の筒：敷けた所のはしに筒を置き、敷いた長さぶん転がす（筒の太さは、残りの道の長さに合わせて細くなる）
+void TrainVisuals::AddAppearRoll(const SplineRail& rail, AppearRollState& state, bool countAll, bool events){
+    const float len = rail.GetLength();
+    if ( rail.Nodes().size() < 2 || len <= 0.0f ) { return; }
+    const float anim = countAll ? 0.5f : std::clamp(rail.Motion().appearAnim, 0.0f, 1.0f);
+    const bool fromEnd = rail.AppearRollsFromEnd();
+    const Vector3& offset = rail.Motion().animOffset;
+    auto pointAt = [&](float d){ const Vector3 p = rail.GetPositionByDistance(d); return Vector3 { p.x + offset.x, p.y + offset.y, p.z + offset.z }; };
+    if ( events && smokeReady_ ) {
+        // 転がり始め：ぽん（はしで）。敷き終わり：ぱたん・土ぼこり（反対のはしで）
+        if ( state.lastAnim <= 0.0f && anim > 0.0f ) {
+            AudioManager::GetInstance()->PlayWave(kRollSe, false, kSeVolume);
+            smoke_.PuffRing(pointAt(fromEnd ? len : 0.0f), kPuffRingCount, 1.0f, kAppearRollPuffSize, PaperFx::PuffColor::White);
+        }
+        if ( state.lastAnim < 1.0f && anim >= 1.0f ) {
+            AudioManager::GetInstance()->PlayWave(kBoardSe, false, kSeVolume);
+            smoke_.PuffRing(pointAt(fromEnd ? 0.0f : len), kPuffRingCount, kBoardPuffSpeed, kAppearRollPuffSize, PaperFx::PuffColor::Kraft);
+        }
+    }
+    state.lastAnim = anim;
+    if ( !countAll && ( !playing_ || !rail.HasAppear() || anim <= 0.0f || anim >= 1.0f ) ) { return; }
+
+    const float rolled = anim * len;
+    const float dist = fromEnd ? len - rolled : rolled;
+    const SplineRail::RailFrame frame = rail.GetFrameAtDistance(dist);
+    const float minSq = kAppearRollMinRadius * kAppearRollMinRadius;
+    const float maxSq = kAppearRollMaxRadius * kAppearRollMaxRadius;
+    const float radius = std::sqrt(minSq + ( maxSq - minSq ) * ( 1.0f - anim ));
+    const bool cloth = rail.Config().skin.HasCloth();
+    const float width = cloth ? rail.Config().skin.width : kBoardWidth;
+    const Vector3 color = cloth ? rail.Config().skin.color : kFoldTopColor;
+    const Vector3 stripeColor { color.x * kAppearRollShade, color.y * kAppearRollShade, color.z * kAppearRollShade };
+    // 転がる向き（敷いていく向き）を前にした枠。筒の真ん中は、道の面から半径ぶん上
+    const float sign = fromEnd ? -1.0f : 1.0f;
+    const Vector3 ahead { frame.tangent.x * sign, frame.tangent.y * sign, frame.tangent.z * sign };
+    const Vector3 center { frame.position.x + offset.x + frame.up.x * radius,
+                           frame.position.y + offset.y + frame.up.y * radius,
+                           frame.position.z + offset.z + frame.up.z * radius };
+    const Matrix4x4 place = Place({ 1.0f, 1.0f, 1.0f }, { PitchOf(ahead), YawOf(ahead), 0.0f }, center);
+    // 地面の上を滑らず転がる：敷いた長さ ÷ 半径 だけ回る（前の上が前へ進む向き）
+    const float spin = rolled / radius;
+    const Matrix4x4 spun = MatrixMath::Multiply(Place({ 1.0f, 1.0f, 1.0f }, { spin, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }), place);
+    // 筒（直径 1・高さ 1 の筒を、軸が横になるように寝かせる）
+    Push(ToyTrain::FeltModel("tube", color),
+         MatrixMath::Multiply(Place({ radius * 2.0f, width, radius * 2.0f }, { 0.0f, 0.0f, Math::kPi * 0.5f }, { 0.0f, 0.0f, 0.0f }), spun), false);
+    // 筋：筒の表に横向きの細い帯を等間隔に（回っているのが見える）
+    const std::string stripe = ToyTrain::FeltModel("box", stripeColor);
+    for ( int k = 0; k < kAppearRollStripes; ++k ) {
+        const float angle = Math::kPi * 2.0f * ( float ) k / ( float ) kAppearRollStripes;
+        const Matrix4x4 local = MatrixMath::Multiply(Place({ width + kAppearRollOverhang, kAppearRollStripe, kAppearRollStripe }, { 0.0f, 0.0f, 0.0f }, { 0.0f, radius, 0.0f }),
+                                                     Place({ 1.0f, 1.0f, 1.0f }, { angle, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }));
+        Push(stripe, MatrixMath::Multiply(local, spun), false);
+    }
 }
 
 // 草の板を hinge から along の向きへ length だけ並べる（1m ずつ。最後は visible で切る）
@@ -360,6 +426,10 @@ void TrainVisuals::Update(const std::vector<SplineRail>& rails, const Camera* ca
     for ( BoardState& state : boards_ ) {
         if ( state.rail < 0 || state.rail >= ( int ) rails.size() || !rails[state.rail].IsBoard() ) { continue; }
         AddBoard(rails, state, camera, deltaTime, playerRail);
+    }
+    for ( AppearRollState& state : appearRolls_ ) {
+        if ( state.rail < 0 || state.rail >= ( int ) rails.size() || !rails[state.rail].AppearRolls() ) { continue; }
+        AddAppearRoll(rails[state.rail], state, false, deltaTime > 0.0f && playing_);
     }
     for ( TrainState& state : trains_ ) {
         if ( state.rail < 0 || state.rail >= ( int ) rails.size() || !rails[state.rail].IsTrain() ) { continue; }

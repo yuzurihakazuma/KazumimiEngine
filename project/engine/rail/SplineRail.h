@@ -153,6 +153,7 @@ public:
         int   appearTrigger = -1;    // -1=最初からある / >=0 = そのレール番号に乗ったら出現
         bool  appeared      = true;  // 出現済みか（実行時状態。トリガー無しなら常にtrue）
         float appearAnim    = 1.0f;  // 出現アニメ（0=隠れている → 1=完全に出現。下からせり上がる）
+        int   appearStyle   = 0;     // 現れ方：0＝下からせり上がる / 1＝始点から転がって敷かれる / 2＝終点から（kAppearRoll〜）
         // ゲームの出来事で出し入れする道（反転スイッチの「出す道・隠す道」）。appeared をゲーム側が決める（SetGate）
         bool  gated         = false;
     };
@@ -187,6 +188,7 @@ public:
     struct BoardData {
         int   boardKind    = 0;      // 0＝渡し板ではない / 1＝ぱたん（列車が止まったら開く）/ 2＝ころころ（卵で広がる）/ 3＝折り紙（卵で開く）
         bool  boardTriggered = false; // ころころ：卵が当たった（広がり始めた。一度当たったらそのまま）
+        bool  boardByLever = false;   // 折り紙：レバーが倒れたら開く（卵では開かない。game/gimmick/LeverSystem が開く）
         int   boardTrain   = -1;     // ぱたん：つなぐ列車のレール番号
         int   boardStation = 0;      // 列車のどちらの駅の板か（0＝区間のはじめ側）
         bool  boardHingeFront = true; // ちょうつがい（駅の側）が始点側か
@@ -272,6 +274,7 @@ public:
     void SetAppearTrigger(int value) { motion_.appearTrigger = value; }
     void SetAppeared(bool value) { motion_.appeared = value; }
     void SetAppearAnim(float value) { motion_.appearAnim = value; }
+    void SetAppearStyle(int value) { motion_.appearStyle = value; }
     // ゲームの出来事で出し入れする：open＝出す（下からせり上がる）/ 隠す（沈んで消える・乗れない）。instant＝動きなしで今すぐ
     void SetGate(bool open, bool instant) {
         motion_.gated = true;
@@ -301,6 +304,7 @@ public:
     // --- 渡し板（BoardData）の書き換え ---
     void SetBoardKind(int value) { board_.boardKind = value; }
     void SetBoardTriggered(bool value) { board_.boardTriggered = value; }
+    void SetBoardByLever(bool value) { board_.boardByLever = value; }
     void SetBoardTrain(int value) { board_.boardTrain = value; }
     void SetBoardStation(int value) { board_.boardStation = value; }
     void SetBoardHingeFront(bool value) { board_.boardHingeFront = value; }
@@ -400,7 +404,16 @@ public:
     //   渡し板は、開ききるまで乗れない
     // 出たり消えたりする道か（後から出現する道・ゲームが出し入れする道）
     bool HasAppear() const { return motion_.appearTrigger >= 0 || motion_.gated; }
-    bool IsRideBlocked() const { return ( HasAppear() && !motion_.appeared ) || ( board_.boardKind != 0 && board_.boardOpen < kBoardRideOpen ); }
+    // 出現する道の現れ方（appearStyle）
+    static constexpr int kAppearRollFromStart = 1; // 始点から、巻いた道がくるくる転がって敷かれる
+    static constexpr int kAppearRollFromEnd = 2;   // 終点から
+    bool AppearRolls() const { return motion_.appearStyle == kAppearRollFromStart || motion_.appearStyle == kAppearRollFromEnd; }
+    bool AppearRollsFromEnd() const { return motion_.appearStyle == kAppearRollFromEnd; }
+    // 乗れない：まだ出ていない道（転がって敷かれる道は、端まで敷き終わるまで）・開ききっていない渡し板
+    bool IsRideBlocked() const {
+        return ( HasAppear() && ( !motion_.appeared || ( AppearRolls() && motion_.appearAnim < 1.0f ) ) )
+            || ( board_.boardKind != 0 && board_.boardOpen < kBoardRideOpen );
+    }
     bool IsBoard() const { return board_.boardKind != 0; }
     void SetFoldTrim(float front, float back) { board_.foldTrimFront = front; board_.foldTrimBack = back; }
     bool IsRollBoard() const { return board_.boardKind == 2; }
@@ -411,6 +424,7 @@ public:
     bool TrainReturnsHome() const { return train_.trainReturn >= 0.0f && motion_.guideMode != kGuideOneWay; }
     // 折り紙のうち、列車が駅に止まると開く板（卵では開かない。列車が出ると畳む）
     bool IsTrainFoldBoard() const { return IsFoldBoard() && board_.boardTrain >= 0; }
+    bool IsLeverFoldBoard() const { return IsFoldBoard() && board_.boardByLever && board_.boardTrain < 0; } // レバーで開く折り紙（跳ね橋）
     bool IsTrain() const { return train_.train != 0 && motion_.motionType == kMotionGuideFollow && motion_.guideRail >= 0; }
     // この上でジャンプした時の動き方（自動＝列車はついて行く・ほかの動く足場はその場で跳ぶ。動かないレールは関係ない）
     JumpCarry JumpCarryMode() const {

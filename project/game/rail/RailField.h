@@ -42,6 +42,12 @@ public:
     void SetTrainPreview(int rail, float t);
     // エディタ：折り紙の開き具合をつまみの値にする（編集中だけ。プレイ中は卵で開く）
     void SetBoardPreview(int rail, float open);
+    // レバーで開く折り紙（跳ね橋）を開き始める。まだ開いていなくて開き始めた時は true（何度呼んでもよい）
+    bool OpenLeverBoard(int rail);
+    // レバーで開き始めた板だけを dt 秒ぶん開き進める（橋を見せる間はゲームの時間が止まっているので、こちらで進める）
+    void AdvanceLeverBoards(float dt);
+    // 出す道の出現の動きを dt 秒ぶん進める（橋を見せる間はゲームの時間が止まっているので、こちらで進める）
+    void AdvanceAppear(int rail, float dt);
     bool HasRolls() const;
     // 動くレールのエディタプレビュー：Playを押さなくても動きを再生して組み方を確認できる。
     //   enabled が false に変わった瞬間に基準位置へ戻す（編集と表示がずれないように）。Edit中に毎フレーム呼ぶ

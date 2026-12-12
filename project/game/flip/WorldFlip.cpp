@@ -1,6 +1,7 @@
 ﻿#include "game/flip/WorldFlip.h"
 #include "engine/utils/JsonFile.h"
 #include "engine/math/MathUtil.h"
+#include "engine/math/VectorMath.h"
 
 #include "engine/3d/model/Model.h"
 #include "engine/3d/model/ModelManager.h"
@@ -42,7 +43,6 @@ namespace {
     constexpr float kBobAmp = 0.15f;      // スイッチが上下に揺れる幅(m)
     constexpr const char* kEveningSkyModel = "flipEveningSkyDome";
     constexpr float kDialHalfDepth = 1.6f; // スイッチ（文字盤と雲）の奥行きの半分(m)。隠すかどうかの判定に使う
-    constexpr float kMinSegmentLength2 = 1e-8f; // 線分の長さの 2 乗がこれ以下なら点とみなす(m^2)
     constexpr int kSkySubdivision = 48;         // 夕焼けの空の筒の分割数
     constexpr float kHitSeVolume = 0.8f;        // スイッチに当たった音の大きさ
     constexpr float kFlipSeVolume = 0.6f;       // カメラが回り込む音の大きさ
@@ -85,17 +85,6 @@ namespace {
         if ( name == "front" ) { return WorldFlip::Side::Front; }
         if ( name == "back" ) { return WorldFlip::Side::Back; }
         return WorldFlip::Side::Both;
-    }
-
-    // 線分 from→to と球が触れるか
-    bool SegmentHitsSphere(const Vector3& from, const Vector3& to, const Vector3& center, float radius){
-        const Vector3 d { to.x - from.x, to.y - from.y, to.z - from.z };
-        const Vector3 m { center.x - from.x, center.y - from.y, center.z - from.z };
-        const float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
-        float t = len2 > kMinSegmentLength2 ? ( m.x * d.x + m.y * d.y + m.z * d.z ) / len2 : 0.0f;
-        t = Easing::Clamp01(t);
-        const Vector3 p { from.x + d.x * t - center.x, from.y + d.y * t - center.y, from.z + d.z * t - center.z };
-        return p.x * p.x + p.y * p.y + p.z * p.z <= radius * radius;
     }
 
     using JsonFile::ToJson; // Vector3 → [x, y, z]
@@ -433,7 +422,7 @@ void WorldFlip::CheckEggHits(){
         for ( int i = 0; i < ( int ) switches_.size(); ++i ) {
             const Switch& sw = switches_[i];
             const Vector3 center { sw.pos.x, sw.pos.y + FlipDial::kCenterAbove, sw.pos.z };
-            if ( !SegmentHitsSphere(from, to, center, sw.hitRadius + radius) ) { continue; }
+            if ( !VectorMath::SegmentHitsSphere(from, to, center, sw.hitRadius + radius) ) { continue; }
             if ( phase_ == Phase::None && cooldown_ <= 0.0f ) { BeginTurn(true, i); } // 使えない間は割れるだけ
             return true;
         }

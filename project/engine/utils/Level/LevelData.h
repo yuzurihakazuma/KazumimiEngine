@@ -88,6 +88,8 @@ struct RailTrain {
     float returnSec = 4.0f;  // 降りてから、だれも乗らなければ元の駅へ戻るまでの秒（負＝戻らない）
     int   engine   = 1;      // 1＝先頭に機関車を付ける（見た目。駅の位置も機関車のぶん内側になる）
     float speed    = 5.0f;   // 走る速さ(m/秒)。出発・到着はなめらかに加速・減速する
+    // 後から出現する道（乗ったら出る・レバーで出す）の現れ方：0＝下からせり上がる / 1＝始点から転がって敷かれる / 2＝終点から
+    int   appearStyle = 0;
     // 線路（ガイド）の点ごとの速さの倍率（1＝そのまま。点と点の間はなめらかにつなぐ。足りない点は 1）
     std::vector<float> speedMuls;
     // 渡し板（列車ではないレールの設定）：このレールを、列車 boardFor の駅の渡し板にする（-1＝しない）。
@@ -102,7 +104,7 @@ struct RailTrain {
     float foldTime  = 0.6f;  // 開く時間(秒)
     int   foldWings = 0;     // 1＝左右の羽（飾り。乗れない）
     // きっかけ：0＝卵が当たったら（開いたらそのまま） / 1＝列車 boardFor が、板のはしに近い方の駅に止まったら（発車すると畳む）
-    int   foldTrigger = 0;
+    int   foldTrigger = 0;     //   2＝レバー（スイッチ）が倒れたら（卵では開かない。パネル「レバー」でつなぐ）
     // 見本（FoldLayout：0＝立て板 / 1＝かぶせ / 2＝じゃばら / 3＝重ね。-1＝手で決めた角度）。0 以上なら、点の数が変わっても見本の角度を使う
     int   foldPreset = -1;
     // ノードごとの畳んだ角度(度)。＋＝板の先を上へ / −＝下へ。ノードと同じ並び（ノードを足す・消す時は同じ位置でずらす）
@@ -192,8 +194,10 @@ struct LevelData{
     //   0=最初から動く / 1=プレイヤーが乗ったら動き出す（ヨッシー式。以後動き続ける）
     std::vector<int> railMotionTriggers;
     // 各レールの「後から出現する道」設定（railLines と同じ並び）
-    //   -1=最初からある / >=0 = そのレール番号にプレイヤーが乗ったら出現する
+    //   -1=最初からある / >=0 = そのレール番号にプレイヤーが乗ったら出現する / kAppearByLever＝レバーが倒れたら出現する
     std::vector<int> railAppearTriggers;
+    // railAppearTriggers の「レバーで出す」（出し入れはパネル「レバー」の「出す道」がする。これは編集の目印）
+    static constexpr int kAppearByLever = -3;
 
     // 各レールの片方向設定（0=両方向 / 1=正方向のみ(front→back) / 2=逆方向のみ）
     std::vector<int> railOneWay;

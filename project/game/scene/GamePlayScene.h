@@ -30,6 +30,7 @@
 #include "game/editor/RailTransferDebugger.h"
 #include "game/gameover/GameOverFlow.h"
 #include "game/flip/WorldFlip.h"
+#include "game/gimmick/LeverSystem.h"
 #include "engine/2d/Sprite.h"
 
 #include <memory>
@@ -183,6 +184,8 @@ private:
 	GameOverFlow gameOver_;
 	// カメラ反転（レールの向き・「？」スイッチに卵を当てると、カメラが180°回り込んで裏から見る。game/flip/WorldFlip）
 	WorldFlip flip_;
+	// レバーで架かる橋（卵か踏むとレバーが倒れて、跳ね橋の板が倒れてくる。game/gimmick/LeverSystem）
+	LeverSystem lever_;
 	// 撮影のテイク（ScreenCapture）：記録を始めた所から、敵・コインなどを置き直して始める
 	void SetupCaptureTakes();
 	void RestartForTake(int rail, float dist);

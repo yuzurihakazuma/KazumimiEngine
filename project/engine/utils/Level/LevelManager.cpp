@@ -209,7 +209,7 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
                                { "speed", train.speed }, { "speedMuls", train.speedMuls },
                                { "foldRoot", train.foldRoot }, { "foldOrder", train.foldOrder }, { "foldTime", train.foldTime },
                                { "foldWings", train.foldWings }, { "foldAngles", train.foldAngles }, { "foldPreset", train.foldPreset },
-                               { "foldTrigger", train.foldTrigger } });
+                               { "foldTrigger", train.foldTrigger }, { "appearStyle", train.appearStyle } });
     }
     rootJson["railTrains"] = trainArray;
 
@@ -523,6 +523,7 @@ LevelData LevelManager::Load(const std::string& fileName){
                 train.foldWings = trainJson.value("foldWings", train.foldWings);
                 train.foldPreset = trainJson.value("foldPreset", train.foldPreset);
                 train.foldTrigger = trainJson.value("foldTrigger", train.foldTrigger);
+                train.appearStyle = trainJson.value("appearStyle", train.appearStyle);
                 if ( trainJson.contains("foldAngles") && trainJson["foldAngles"].is_array() ) {
                     train.foldAngles = trainJson["foldAngles"].get<std::vector<float>>();
                 }

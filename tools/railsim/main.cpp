@@ -931,11 +931,177 @@ namespace SplitMergeCheck {
     }
 }
 
+// 跳ね橋（レバーで開く 2 枚の折り紙）：岸 A → 板 1（根元＝始点）→ 板 2（根元＝終点）→ 岸 B。
+//   閉じている間は渡れない / 開くと真ん中でつながって渡れる / 落ちて戻っても開いたまま / やりなおしで閉じる
+static void Drawbridge(float arch, int planksPerHalf){
+    std::printf("##### 橋の山の高さ %.1fm・片側の板 %d 枚\n", arch, planksPerHalf);
+    auto line = [](std::vector<Vector3> points){ SplineRail rail; rail.SetNodes(points); rail.SetLineMode(1); rail.BuildDistanceTable(); return rail; };
+    // 岸 x=6 → 真ん中 x=9 → 岸 x=12。高さは sin の半周（RailEditor::MakeDrawbridge と同じ）
+    auto half = [&](float s0, float s1){
+        std::vector<Vector3> points;
+        for ( int i = 0; i <= planksPerHalf; ++i ) {
+            const float s = s0 + ( s1 - s0 ) * ( float ) i / ( float ) planksPerHalf;
+            points.push_back({ 6.0f + 6.0f * s, 1.0f + arch * std::sin(s * 3.14159265f), 0.0f });
+        }
+        return points;
+    };
+    std::vector<SplineRail> rails;
+    rails.push_back(line({ { 0.0f, 1.0f, 0.0f }, { 6.0f, 1.0f, 0.0f } }));
+    rails.push_back(line(half(0.0f, 0.5f)));
+    rails.push_back(line(half(0.5f, 1.0f)));
+    rails.push_back(line({ { 12.0f, 1.0f, 0.0f }, { 20.0f, 1.0f, 0.0f } }));
+    for ( auto& rail : rails ) { rail.SetType(SplineRail::RailType::Horizontal); rail.SetGroundType(SplineRail::GroundType::Safe); }
+    const float kRaise = 75.0f * 3.14159265f / 180.0f;
+    rails[1].SetBoardKind(SplineRail::kBoardFold);
+    rails[1].SetBoardByLever(true);
+    std::vector<float> anglesA(rails[1].Nodes().size(), 0.0f), anglesB(rails[2].Nodes().size(), 0.0f);
+    anglesA.front() = kRaise;
+    anglesB.back() = kRaise;
+    rails[1].SetFold(true, 0, 0.8f, false, anglesA);
+    rails[2].SetBoardKind(SplineRail::kBoardFold);
+    rails[2].SetBoardByLever(true);
+    rails[2].SetFold(false, 0, 0.8f, false, anglesB);
+    RailConnections::Build(rails);
+    RailMotion::Reset(rails);
+    std::printf("=== ① 閉じた形：板の先が岸の側で起き上がっているか\n");
+    for ( int r : { 1, 2 } ) {
+        std::vector<FoldBoard::Plank> planks;
+        FoldBoard::Pose(rails[r], 0.0f, planks);
+        const Vector3 a = MatrixMath::Transforms({ 0.0f, 0.0f, 0.0f }, planks[0].world);
+        const Vector3 b = MatrixMath::Transforms({ 0.0f, 0.0f, planks.back().length }, planks.back().world);
+        std::printf("  板%d 根元 (%.2f,%.2f) → 先 (%.2f,%.2f) %s  レバーの板=%d\n", r, a.x, a.y, b.x, b.y,
+            ( b.y > a.y + 1.5f && std::abs(b.x - a.x) < 2.0f ) ? "OK" : "NG", rails[r].IsLeverFoldBoard() ? 1 : 0);
+        // 開いた形が、点（歩く所）に重なるか
+        FoldBoard::Pose(rails[r], 1.0f, planks);
+        float worst = 0.0f;
+        for ( size_t j = 0; j < planks.size(); ++j ) {
+            const Vector3 tip = MatrixMath::Transforms({ 0.0f, 0.0f, planks[j].length }, planks[j].world);
+            const Vector3 node = FoldBoard::RootOrderedNodes(rails[r])[j + 1];
+            worst = ( std::max )( worst, std::sqrt(( tip.x - node.x ) * ( tip.x - node.x ) + ( tip.y - node.y ) * ( tip.y - node.y )) );
+        }
+        std::printf("  開いた形と点のずれ %.4f m %s\n", worst, worst < 1e-3f ? "OK" : "NG");
+    }
+    BlockSystem blocks;
+    blocks.Sync({}, &rails);
+    Player player;
+    player.SetBlocks(&blocks);
+    player.SetSpawn(0, 1.0f);
+    player.SetCameraYaw(0.0f);
+    player.Initialize();
+    const float dt = 1.0f / 60.0f;
+    Time::GetInstance()->deltaTime_ = dt;
+    auto run = [&](const char* title, float moveX, int frames){
+        for ( int f = 0; f < frames; ++f ) {
+            PlayerInput::AutoPilot pilot;
+            pilot.moveX = moveX;
+            const int riding = player.IsGrounded() ? player.GetCurrentRail() : -1;
+            RailMotion::Advance(rails, dt, riding, player.GetCurrentRail());
+            player.SetAutoPilot(true, pilot);
+            player.Update(rails);
+        }
+        const Vector3 p = player.GetPosition();
+        std::printf("  %s：x=%.2f y=%.2f rail=%d  開き具合 %.2f / %.2f\n", title, p.x, p.y, player.GetCurrentRail(),
+            rails[1].Board().boardOpen, rails[2].Board().boardOpen);
+    };
+    // てっぺんを越える間の高さ（足が道から離れていないか）
+    auto climb = [&](float moveX, int frames){
+        float top = -100.0f, worstGap = 0.0f;
+        for ( int f = 0; f < frames; ++f ) {
+            PlayerInput::AutoPilot pilot;
+            pilot.moveX = moveX;
+            const int riding = player.IsGrounded() ? player.GetCurrentRail() : -1;
+            RailMotion::Advance(rails, dt, riding, player.GetCurrentRail());
+            player.SetAutoPilot(true, pilot);
+            player.Update(rails);
+            const Vector3 p = player.GetPosition();
+            top = ( std::max )( top, p.y );
+            if ( p.x > 6.2f && p.x < 11.8f ) {
+                const float ground = 1.0f + arch * std::sin(( p.x - 6.0f ) / 6.0f * 3.14159265f);
+                worstGap = ( std::max )( worstGap, std::abs(p.y - ground) );
+            }
+        }
+        std::printf("  いちばん高い所 y=%.2f（山のてっぺん %.2f）・道からの離れ 最大 %.2fm\n", top, 1.0f + arch, worstGap);
+    };
+    std::printf("=== ② 閉じている間は渡れない\n");
+    run("右へ 2 秒", 1.0f, 120);
+    const bool blocked = player.GetCurrentRail() != 3 && player.GetPosition().x < 12.0f;
+    std::printf("  渡れなかった %s\n", blocked ? "OK" : "NG");
+    std::printf("=== ③ レバーが倒れた（RailField::OpenLeverBoard と同じ：SetBoardTriggered）\n");
+    player.Initialize();
+    rails[1].SetBoardTriggered(true);
+    rails[2].SetBoardTriggered(true);
+    run("待つ 1 秒", 0.0f, 60);
+    climb(1.0f, 180);
+    run("右へ 3 秒", 1.0f, 0);
+    std::printf("  向こう岸へ着いた %s\n", player.GetCurrentRail() == 3 ? "OK" : "NG");
+    run("左へ 3 秒（戻る）", -1.0f, 180);
+    std::printf("  戻れた %s\n", player.GetCurrentRail() == 0 ? "OK" : "NG");
+    std::printf("=== ④ 落ちて戻る（keepRolls）・やりなおし\n");
+    RailMotion::Reset(rails, true);
+    std::printf("  落ちて戻る：開き具合 %.2f %s\n", rails[1].Board().boardOpen, rails[1].Board().boardOpen >= 1.0f && rails[2].Board().boardOpen >= 1.0f ? "OK" : "NG");
+    RailMotion::Reset(rails, false);
+    std::printf("  やりなおし：開き具合 %.2f %s\n", rails[1].Board().boardOpen, rails[1].Board().boardOpen <= 0.0f && !rails[1].Board().boardTriggered ? "OK" : "NG");
+}
+
+// 出す道が「くるくる転がって敷かれる」：閉じている間は渡れない・敷き終わるまで乗れない・かかる時間・渡れる
+static void AppearRoll(bool fromEnd){
+    std::printf("##### 転がって敷かれる道（%s）\n", fromEnd ? "終点から" : "始点から");
+    auto line = [](std::vector<Vector3> points){ SplineRail rail; rail.SetNodes(points); rail.SetLineMode(1); rail.BuildDistanceTable(); return rail; };
+    std::vector<Vector3> arch;
+    for ( int i = 0; i <= 6; ++i ) { const float s = ( float ) i / 6.0f; arch.push_back({ 6.0f + 6.0f * s, 1.0f + 1.2f * std::sin(s * 3.14159265f), 0.0f }); }
+    std::vector<SplineRail> rails;
+    rails.push_back(line({ { 0.0f, 1.0f, 0.0f }, { 6.0f, 1.0f, 0.0f } }));
+    rails.push_back(line(arch));
+    rails.push_back(line({ { 12.0f, 1.0f, 0.0f }, { 20.0f, 1.0f, 0.0f } }));
+    for ( auto& rail : rails ) { rail.SetType(SplineRail::RailType::Horizontal); rail.SetGroundType(SplineRail::GroundType::Safe); }
+    rails[1].SetAppearStyle(fromEnd ? SplineRail::kAppearRollFromEnd : SplineRail::kAppearRollFromStart);
+    RailConnections::Build(rails);
+    RailMotion::Reset(rails);
+    rails[1].SetGate(false, true); // レバーの「出す道」（LeverSystem::ApplyGates と同じ）
+    BlockSystem blocks;
+    blocks.Sync({}, &rails);
+    Player player;
+    player.SetBlocks(&blocks);
+    player.SetSpawn(0, 1.0f);
+    player.SetCameraYaw(0.0f);
+    player.Initialize();
+    const float dt = 1.0f / 60.0f;
+    Time::GetInstance()->deltaTime_ = dt;
+    auto step = [&](float moveX){
+        PlayerInput::AutoPilot pilot;
+        pilot.moveX = moveX;
+        const int riding = player.IsGrounded() ? player.GetCurrentRail() : -1;
+        RailMotion::Advance(rails, dt, riding, player.GetCurrentRail());
+        player.SetAutoPilot(true, pilot);
+        player.Update(rails);
+    };
+    for ( int f = 0; f < 120; ++f ) { step(1.0f); }
+    std::printf("  閉じている間：x=%.2f rail=%d 渡れなかった %s\n", player.GetPosition().x, player.GetCurrentRail(),
+        player.GetCurrentRail() != 2 && player.GetPosition().x < 12.0f ? "OK" : "NG");
+    player.Initialize();
+    rails[1].SetGate(true, false); // レバーが倒れた
+    int frames = 0;
+    bool blockedWhileRolling = true;
+    while ( rails[1].Motion().appearAnim < 1.0f && frames < 600 ) {
+        step(0.0f);
+        ++frames;
+        if ( rails[1].Motion().appearAnim < 1.0f && !rails[1].IsRideBlocked() ) { blockedWhileRolling = false; }
+    }
+    const float expect = ( std::max )( rails[1].GetLength() / RailMotion::kAppearRollSpeed, RailMotion::kMinRollSeconds );
+    std::printf("  敷き終わるまで %.2f 秒（長さ %.1fm ÷ %.0fm/秒 = %.2f）%s・敷いている間は乗れない %s・敷き終わったら乗れる %s\n",
+        frames * dt, rails[1].GetLength(), RailMotion::kAppearRollSpeed, expect, std::abs(frames * dt - expect) < 0.05f ? "OK" : "NG",
+        blockedWhileRolling ? "OK" : "NG", !rails[1].IsRideBlocked() ? "OK" : "NG");
+    for ( int f = 0; f < 300 && player.GetCurrentRail() != 2; ++f ) { step(1.0f); }
+    std::printf("  渡れた：x=%.2f rail=%d %s\n", player.GetPosition().x, player.GetCurrentRail(), player.GetCurrentRail() == 2 ? "OK" : "NG");
+}
+
 int main(int argc, char** argv){
     if ( argc >= 2 && std::string(argv[1]) == "platform" ) { Platform(); return 0; }
     if ( argc >= 2 && std::string(argv[1]) == "splitmerge" ) { SplitMergeCheck::Run(); return 0; }
     if ( argc >= 2 && std::string(argv[1]) == "gate" ) { Gate(); return 0; }
     if ( argc >= 2 && std::string(argv[1]) == "fold" ) { Fold(); return 0; }
+    if ( argc >= 2 && std::string(argv[1]) == "drawbridge" ) { Drawbridge(0.0f, 1); Drawbridge(1.2f, 3); return 0; }
+    if ( argc >= 2 && std::string(argv[1]) == "appearroll" ) { AppearRoll(false); AppearRoll(true); return 0; }
     if ( argc >= 2 && std::string(argv[1]) == "foldstage" ) { FoldStage(false); FoldStage(true); return 0; }
     if ( argc >= 2 && std::string(argv[1]) == "foldstack" ) { FoldStack(); return 0; }
     if ( argc >= 2 && std::string(argv[1]) == "foldcloth" ) { FoldCloth(); return 0; }

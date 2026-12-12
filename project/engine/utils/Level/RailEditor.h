@@ -286,6 +286,21 @@ public:
     bool SplitRail(int rail, int node);        // node の所で 2 本に分ける
     bool SplitRailEqual(int rail, int pieces); // 同じ長さの pieces 本に分ける
     bool MergeRails(int keep, int other);      // 端でつながった other を keep へまとめて 1 本にする
+    // 跳ね橋にする：rail を元の道の形のまま、真ん中を archHeight(m) 持ち上げた山の形（両はしは動かさない）にして、
+    //   真ん中で 2 本に分ける。それぞれ板 planksPerHalf 枚・岸の側を根元にした折り紙（きっかけ＝レバー）にする。
+    //   閉じている時は、根元だけ raiseDegrees(度) 起こす（山の形のまま起き上がる）。
+    //   できた 2 本の番号を outFirst（元の番号）/ outSecond（新しい番号）へ。できない時は false と outReason
+    bool MakeDrawbridge(int rail, float raiseDegrees, float archHeight, int planksPerHalf, int& outFirst, int& outSecond, std::string& outReason);
+    // きれいな山の橋にする：両はし（ほかの道とのつなぎ目）はそのまま、間の点を作り直す。
+    //   height＝両はしを結ぶ線からてっぺんまでの高さ(m)・points＝点の数（両はし込み）・
+    //   smooth＝はしとてっぺんが平らな形（sin²。false は丸い山＝sin）・straight＝上から見て両はしを結ぶまっすぐな線に
+    //   （false は今の道の曲がりのまま）。できない時は false と outReason
+    bool MakeArchBridge(int rail, float height, int points, bool smooth, bool straight, std::string& outReason);
+    // 今の道のてっぺんが、両はしを結ぶ線からどれだけ高いか(m)
+    float MeasureArchHeight(int rail) const;
+    void  DrawArchBridgeTool(); // 「形を整える」の中の「きれいな山の橋にする」
+    // 出現する道の「きっかけ」をレバーにする（パネル「レバー」の「出す道」に入れた時。まだ出現する道でない時だけ）
+    void MarkAppearByLever(int rail);
 
     // 近いレール同士を連結する：各レールの端点が他レール「本体（途中含む）」の
     // すぐ近くにあれば、その最近点へ端点を寄せて相手にも共有ノードを挿入する。
@@ -428,6 +443,13 @@ private:
 
     // 2D形状エディタ（ETOS風。作成タブ=選択路線 / 動きタブ=ガイドレール の点をつかんで編集する）
     bool lockEditTarget_ = false;     // 編集対象の固定（動き/作成タブのチェックボックスで切替）
+    // 形を整える「きれいな山の橋にする」の設定（選んだ道が変わったら、高さを今の道に合わせ直す）
+    float archHeight_ = 2.0f;
+    int   archPoints_ = 9;
+    bool  archSmooth_ = true;
+    bool  archStraight_ = true;
+    int   archMeasuredRail_ = -1;
+    std::string archMessage_;
     int  guidePanelDragNode_ = -1;    // ドラッグ中のノード番号（-1=なし）
     int  guidePanelDragMark_ = 0;     // ドラッグ中の区間マーカー（0=なし/1=始点◆/2=終点◆）
     int  guidePanelDragRail_ = -1;    // ドラッグ対象のレール（タブ切替等で別レールに化けた時の安全弁）

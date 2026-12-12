@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/math/struct.h"
 #include "game/rail/road/RoadMeshBuilder.h"
+#include "game/rail/road/RoadJunction.h"
 #include "game/rail/road/RoadRenderSlots.h"
 #include <array>
 #include <vector>
@@ -55,6 +56,8 @@ public:
     }
     // 布の見た目の再生成（展開率が変わったレールだけ）。Update の前に呼ぶ
     void UpdateCloth(const std::vector<KazumimiEngine::SplineRail>& rails);
+    // 転がって敷かれる出現する道（appearStyle 1/2）：プレイ中は、敷けた所までの道に作り直す（土台・布とも）。Update から呼ぶ
+    void UpdateAppearRolls(const std::vector<KazumimiEngine::SplineRail>& rails, bool playMode);
 
     int  TileCount() const { return ( int ) slots_.TileCount(); }
 
@@ -100,6 +103,19 @@ private:
     void ComputePathDistances(const std::vector<KazumimiEngine::SplineRail>& rails);
     // レールの敷く範囲（展開率から）。全部なら {0,len}
     void ClothRanges(const std::vector<KazumimiEngine::SplineRail>& rails, int railIndex, std::vector<float>& out) const;
+    void ClothUnrollRanges(const std::vector<KazumimiEngine::SplineRail>& rails, int railIndex, std::vector<float>& out) const; // 布の展開だけで決まる範囲
+    // 転がって敷かれる道の、見せる範囲 [始め, 終わり]（kRevealAll＝全部）
+    static std::array<float, 2> AppearReveal(const KazumimiEngine::SplineRail& rail, bool playMode);
+    static constexpr float kRevealAll = -1.0f;
+    // 土台の掃引をやり直すための、Build の時の材料（レールごと）
+    struct SweepSource {
+        int  slot = -1;                 // 掃引メッシュのスロット（-1＝なし）
+        std::vector<RoadCut> cuts;      // ジャンクションに譲る区間
+        bool capFront = false, capBack = false;
+        std::array<float, 2> shown { kRevealAll, kRevealAll }; // 今のスロットの中身の範囲
+    };
+    std::vector<SweepSource> sweepSources_;
+    bool simpleBuild_ = false;
     RoadRenderSlots clothSlots_;
     std::vector<int>   clothSlotOfRail_;   // レール → 布のスロット（-1=布なし）
     std::vector<float> clothLift_;         // レールごとの重なりの高さ（つなぎ目で隣と同じ高さにならないように）

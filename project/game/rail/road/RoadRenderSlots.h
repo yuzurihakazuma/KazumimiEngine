@@ -28,7 +28,11 @@ public:
     void BeginBuild(KazumimiEngine::Camera* camera, uint32_t atlasSrv);
     // 生成済みメッシュを空きスロットへ書き込む（スロットが足りなければ1個だけ確保）。
     //   isJoint: ジョイントのベイクメッシュ（表示モードで描画を切替）
-    void EmitMesh(const KazumimiEngine::Model::ModelData& data, int followRail, bool isJoint = false);
+    //   戻り値＝スロット番号（メッシュが空で置かなかった時は kNoSlot）
+    size_t EmitMesh(const KazumimiEngine::Model::ModelData& data, int followRail, bool isJoint = false);
+    static constexpr size_t kNoSlot = static_cast<size_t>( -1 );
+    // 転がって敷かれる道の、途中まで作り直すスロットの印（出現中も隠さない。印の無いスロットは敷き終わるまで隠す）
+    void SetPartial(size_t slotIndex, bool partial){ if ( slotIndex < slotsUsed_ ) { slots_[slotIndex]->partial = partial; } }
     // 布ロード用：空でも必ずスロットを1つ取り、画像と色をスロットごとに決める（あとで ReplaceMesh で中身だけ差し替える）。
     //   color は掛ける色（リニア）。戻り値はスロット番号
     size_t EmitMeshSlot(const KazumimiEngine::Model::ModelData& data, int followRail, uint32_t textureSrv, const KazumimiEngine::Vector4& color);
@@ -65,6 +69,7 @@ private:
         int rail = -1;
         bool isJoint = false;   // ジョイントのベイクメッシュ（表示モードで描画を切替）
         bool hiddenNow = false; // 出現前の道（Update で毎フレーム判定 → Draw でスキップ）
+        bool partial = false;   // 転がって敷かれる道の本体（RoadMesh が途中まで作り直す。SetPartial）
     };
     // --- 動くレールのジョイント（road_joint）スロット。Obj3d を使い回す ---
     struct JointSlot {

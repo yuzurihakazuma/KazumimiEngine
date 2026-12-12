@@ -115,6 +115,9 @@
     <Filter Include="game\gameover">
       <UniqueIdentifier>{782a6ce2-e732-50c5-88e8-978f7bfb7d19}</UniqueIdentifier>
     </Filter>
+    <Filter Include="game\gimmick">
+      <UniqueIdentifier>{c26fcdf3-078e-53c2-9928-783da225b38e}</UniqueIdentifier>
+    </Filter>
     <Filter Include="game\player">
       <UniqueIdentifier>{05f5e220-d701-5f14-8655-8a9c6c3290a8}</UniqueIdentifier>
     </Filter>
@@ -599,6 +602,15 @@
     </ClCompile>
     <ClCompile Include="game\gameover\PaperSheet.cpp">
       <Filter>game\gameover</Filter>
+    </ClCompile>
+    <ClCompile Include="game\gimmick\LeverModel.cpp">
+      <Filter>game\gimmick</Filter>
+    </ClCompile>
+    <ClCompile Include="game\gimmick\LeverSystem.cpp">
+      <Filter>game\gimmick</Filter>
+    </ClCompile>
+    <ClCompile Include="game\gimmick\LeverSystemEditor.cpp">
+      <Filter>game\gimmick</Filter>
     </ClCompile>
     <ClCompile Include="game\player\AimThrowController.cpp">
       <Filter>game\player</Filter>
@@ -1300,6 +1312,12 @@
     </ClInclude>
     <ClInclude Include="game\gameover\PaperSheet.h">
       <Filter>game\gameover</Filter>
+    </ClInclude>
+    <ClInclude Include="game\gimmick\LeverModel.h">
+      <Filter>game\gimmick</Filter>
+    </ClInclude>
+    <ClInclude Include="game\gimmick\LeverSystem.h">
+      <Filter>game\gimmick</Filter>
     </ClInclude>
     <ClInclude Include="game\player\AimThrowController.h">
       <Filter>game\player</Filter>

@@ -33,10 +33,7 @@ namespace {
             && ( ridingRail == rail.Motion().appearTrigger || ridingRail == RailMotion::kStartAll ) ) {
             rail.SetAppeared(true);
         }
-        const float target = rail.Motion().appeared ? 1.0f : 0.0f;
-        const float anim = rail.Motion().appearAnim;
-        if ( anim < target ) { rail.SetAppearAnim(( std::min )( target, anim + dt / kAppearSeconds )); }
-        if ( anim > target ) { rail.SetAppearAnim(( std::max )( target, anim - dt / kAppearSeconds )); }
+        RailMotion::StepAppear(rail, dt);
     }
 
     // 1: 端で一時停止つき往復（各端で周期の15%停止。移動はコサインで滑らか）
@@ -475,6 +472,14 @@ bool RailMotion::Advance(std::vector<SplineRail>& rails, float dt, int ridingRai
         PathOf(rail.Motion().motionType).Apply(rail, rails, period, u); // 動き方ごとの式は MotionPath の派生が持つ
     }
     return anyMotion;
+}
+
+void RailMotion::StepAppear(SplineRail& rail, float dt){
+    const float seconds = rail.AppearRolls() ? ( std::max )( rail.GetLength() / kAppearRollSpeed, kMinRollSeconds ) : kAppearSeconds;
+    const float target = rail.Motion().appeared ? 1.0f : 0.0f;
+    const float anim = rail.Motion().appearAnim;
+    if ( anim < target ) { rail.SetAppearAnim(( std::min )( target, anim + dt / seconds )); }
+    if ( anim > target ) { rail.SetAppearAnim(( std::max )( target, anim - dt / seconds )); }
 }
 
 void RailMotion::Reset(std::vector<SplineRail>& rails, bool keepRolls){

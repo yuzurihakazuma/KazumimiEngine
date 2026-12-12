@@ -3061,6 +3061,13 @@ void RailEditor::DrawSelectedRailSection(){
 
 		DrawSplitMergeSection();
 
+		// --- きれいな山の橋にする（作成タブの「形を整える」と同じ道具。よく使うのでここにも）---
+		if ( ImGui::CollapsingHeader("きれいな山の橋にする", ImGuiTreeNodeFlags_DefaultOpen) ) {
+			ImGui::PushID("archManage");
+			DrawArchBridgeTool();
+			ImGui::PopID();
+		}
+
 		// --- 線のつなぎ方（ノードの位置は同じで「つなぎ方」だけが変わる）---
 		//   スプライン=置いた点を全部通るなめらかな曲線 / 直線=点をそのまま直線でつなぐ（カクカク）
 		data_->railLineModes.resize(data_->railLines.size(), 0);
@@ -4105,7 +4112,57 @@ void RailEditor::DrawShapeToolsSection(){
 		ImGui::PopItemWidth();
 		ImGui::TextDisabled("※カーブは中間ノードを曲げます。保存→Playでゲームに反映");
 		ImGui::Separator();
+		DrawArchBridgeTool();
 	}
+#endif
+}
+
+// きれいな山の橋にする：両はしはそのまま、間をそろった山の形の点で作り直す（Ctrl+Z で戻せる）
+void RailEditor::DrawArchBridgeTool(){
+#ifdef USE_IMGUI
+	const int rail = currentEditRailIndex_;
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railLines.size() || data_->railLines[rail].size() < 2 ) {
+		ImGui::TextDisabled("道（点が 2 つ以上のレール）を選ぶと使えます");
+		return;
+	}
+	ImGui::Text("きれいな山の橋にする（路線 %d）:", rail);
+	if ( archMeasuredRail_ != rail ) { // 道を選び直したら、高さを今の道に合わせる
+		archMeasuredRail_ = rail;
+		archHeight_ = MeasureArchHeight(rail);
+		archPoints_ = std::clamp(( int ) data_->railLines[rail].size(), 7, 15);
+		archMessage_.clear();
+	}
+	ImGui::PushItemWidth(140.0f);
+	ImGui::SliderFloat("てっぺんの高さ(m)##arch", &archHeight_, 0.0f, 8.0f, "%.2f");
+	ImGui::SameLine();
+	if ( ImGui::SmallButton("今の道に合わせる##arch") ) { archHeight_ = MeasureArchHeight(rail); }
+	ImGui::SliderInt("点の数##arch", &archPoints_, 5, 25);
+	ImGui::PopItemWidth();
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("両はし込みの点の数。多いほど形がなめらかに決まる（9〜13 くらいがおすすめ）"); }
+	ImGui::Checkbox("はしとてっぺんを平らに##arch", &archSmooth_);
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("ON：となりの平らな道へ角なしでつながり、てっぺんも平ら（なだらかな太鼓橋）\nOFF：丸い山（はしで少し角ができる）"); }
+	ImGui::SameLine();
+	ImGui::Checkbox("上から見てまっすぐ##arch", &archStraight_);
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("ON：上から見て両はしを結ぶまっすぐな線にそろえる\nOFF：今の道の曲がり（上から見た形）のまま、高さだけ作り直す"); }
+	// いちばん急な所の坂の目安（平ら＝sin² も 丸い山＝sin も、いちばん急な所は 高さ×π÷長さ）
+	const auto& line = data_->railLines[rail];
+	const float run = std::hypot(line.back().x - line.front().x, line.back().z - line.front().z);
+	if ( run > 0.0f ) {
+		const float slope = Math::ToDegrees(std::atan(archHeight_ * Math::kPi / run));
+		if ( slope > 40.0f ) { ImGui::TextColored({ 1.0f, 0.7f, 0.3f, 1.0f }, "いちばん急な所 約 %.0f°：急なので、低くしてください", slope); }
+		else { ImGui::TextDisabled("いちばん急な所 約 %.0f°（両はしの間 %.1fm）", slope, run); }
+	}
+	char label[64];
+	snprintf(label, sizeof(label), "路線 %d をきれいな山の橋にする", rail);
+	if ( ImGui::Button(label) ) {
+		archMessage_ = MakeArchBridge(rail, archHeight_, archPoints_, archSmooth_, archStraight_, archMessage_)
+			? "作り直しました（気に入らなければ Ctrl+Z で戻せます）" : archMessage_;
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("両はし（となりの道とのつなぎ目）は動かさず、間の点を、そろった間隔の山の形に置き直します。\n"
+			"道の見た目（段ボール・布の色など）の設定はそのままです");
+	}
+	if ( !archMessage_.empty() ) { ImGui::TextWrapped("%s", archMessage_.c_str()); }
 #endif
 }
 
@@ -4150,19 +4207,29 @@ void RailEditor::DrawMotionTab(){
 		// --- 後から出現する道（ヨッシー式：指定レールに乗るとこの道が現れる）---
 		if ( ImGui::CollapsingHeader("出現する道（後から現れる）") ) {
 			data_->railAppearTriggers.resize(data_->railLines.size(), -1);
+			data_->railTrains.resize(data_->railLines.size());
 			int appearSel = data_->railAppearTriggers[currentEditRailIndex_];
-			bool appearOn = ( appearSel >= 0 );
+			bool appearOn = ( appearSel >= 0 || appearSel == LevelData::kAppearByLever );
+			const int defaultTrigger = ( currentEditRailIndex_ == 0 && ( int ) data_->railLines.size() > 1 ) ? 1 : 0;
 			if ( ImGui::Checkbox("後から出現する道にする##appear", &appearOn) ) {
-				int defaultTrigger = ( currentEditRailIndex_ == 0 && ( int ) data_->railLines.size() > 1 ) ? 1 : 0;
 				data_->railAppearTriggers[currentEditRailIndex_] = appearOn ? defaultTrigger : -1;
 				appearSel = data_->railAppearTriggers[currentEditRailIndex_];
 				++railVersion_;
 			}
 			if ( ImGui::IsItemHovered() ) {
 				ImGui::SetTooltip("プレイ開始時はこの道が消えていて、乗ることも着地することもできない。\n"
-					"下で選んだ「発動レール」にプレイヤーが乗った瞬間、下からせり上がって出現する");
+					"下で選んだきっかけ（発動レールに乗る・レバーが倒れる）で、選んだ現れ方で出現する");
 			}
 			if ( appearOn ) {
+				// きっかけ：発動レールに乗ったら / レバーが倒れたら
+				int cause = ( appearSel == LevelData::kAppearByLever ) ? 1 : 0;
+				const char* causes[] = { "発動レールに乗ったら", "レバーが倒れたら" };
+				ImGui::SetNextItemWidth(220.0f);
+				if ( ImGui::Combo("きっかけ##appearCause", &cause, causes, IM_ARRAYSIZE(causes)) ) {
+					data_->railAppearTriggers[currentEditRailIndex_] = ( cause == 1 ) ? LevelData::kAppearByLever : defaultTrigger;
+					appearSel = data_->railAppearTriggers[currentEditRailIndex_];
+					++railVersion_;
+				}
 				auto appearLabel = [&](int r) -> std::string {
 					std::string label = "路線" + std::to_string(r);
 					if ( r >= 0 && r < ( int ) data_->railGroups.size() && !data_->railGroups[r].empty() ) {
@@ -4170,18 +4237,34 @@ void RailEditor::DrawMotionTab(){
 					}
 					return label;
 				};
-				ImGui::SetNextItemWidth(220.0f);
-				if ( ImGui::BeginCombo("発動レール（ここに乗ると出現）",
-					appearSel >= 0 ? appearLabel(appearSel).c_str() : "未設定") ) {
-					for ( int r = 0; r < ( int ) data_->railLines.size(); ++r ) {
-						if ( r == currentEditRailIndex_ ) continue; // 自分自身では発動できない（乗れないので）
-						if ( data_->railLines[r].size() < 2 ) continue;
-						if ( ImGui::Selectable(appearLabel(r).c_str(), appearSel == r) ) {
-							data_->railAppearTriggers[currentEditRailIndex_] = r;
-							++railVersion_;
+				if ( cause == 0 ) {
+					ImGui::SetNextItemWidth(220.0f);
+					if ( ImGui::BeginCombo("発動レール（ここに乗ると出現）",
+						appearSel >= 0 ? appearLabel(appearSel).c_str() : "未設定") ) {
+						for ( int r = 0; r < ( int ) data_->railLines.size(); ++r ) {
+							if ( r == currentEditRailIndex_ ) continue; // 自分自身では発動できない（乗れないので）
+							if ( data_->railLines[r].size() < 2 ) continue;
+							if ( ImGui::Selectable(appearLabel(r).c_str(), appearSel == r) ) {
+								data_->railAppearTriggers[currentEditRailIndex_] = r;
+								++railVersion_;
+							}
 						}
+						ImGui::EndCombo();
 					}
-					ImGui::EndCombo();
+				} else {
+					ImGui::TextColored({ 1.0f, 0.85f, 0.4f, 1.0f }, "パネル「レバー」で、レバーの「出す道」にこの道（路線 %d）を入れてください",
+						currentEditRailIndex_);
+					ImGui::TextDisabled("（パネル「レバー」→ レバーを選ぶ →「出す道」の「選んでいる路線を足す」）\n"
+						"どのレバーにもつないでいないと、プレイで最初から出ています");
+				}
+				// 現れ方：下からせり上がる / 巻いた道がくるくる転がって敷かれる（始点から・終点から）
+				int& style = data_->railTrains[currentEditRailIndex_].appearStyle;
+				const char* styles[] = { "下からせり上がる", "始点からくるくる転がって敷かれる", "終点からくるくる転がって敷かれる" };
+				ImGui::SetNextItemWidth(260.0f);
+				if ( ImGui::Combo("現れ方##appearStyle", &style, styles, IM_ARRAYSIZE(styles)) ) { ++railVersion_; }
+				if ( ImGui::IsItemHovered() ) {
+					ImGui::SetTooltip("くるくる転がって敷かれる：巻いた道が、道の点をたどって転がりながら広がっていく（山の形の道も上り下りする）。\n"
+						"筒が通った所から道が見え、端まで敷けたら乗れる（約 8m/秒。短い道でも 0.6 秒）");
 				}
 				ImGui::TextDisabled("エディタ中は普通に表示される（プレイで消える）\n"
 					"道の種類が「SDF溶け道」なら溶け演出つきで出現する\n"
@@ -4603,6 +4686,9 @@ namespace {
 	constexpr int   kFoldStationPlanks = 4;     // 駅に置く板の数（偶数＝畳んだ時に一番上が草の緑）
 	constexpr float kFoldDeckReach = 1.0f;      // 板のはしが、止まった足場の真ん中の線からこれ以内なら「届いている」(m)（乗り移りは 1.2m まで）
 	constexpr int   kFoldTriggerTrain = 1;      // RailTrain::foldTrigger：列車が駅に止まったら
+	constexpr int   kFoldTriggerLever = 2;      // RailTrain::foldTrigger：レバーが倒れたら
+	constexpr int   kFoldTriggerCount = 3;      // きっかけの種類の数
+	constexpr float kDrawbridgeTime = 0.8f;     // 跳ね橋の板が倒れてくる時間(秒)
 
 	// 点 p から線分 a→b までの、上から見た距離
 	float HorizontalDistanceToSegment(const Vector3& p, const Vector3& a, const Vector3& b){
@@ -4731,6 +4817,138 @@ bool RailEditor::StationDeck(int trainRail, bool farStation, Vector3& outA, Vect
 	const Vector3 along { tangent.x / horizontal * half, 0.0f, tangent.z / horizontal * half };
 	outA = { p.x - along.x, p.y, p.z - along.z };
 	outB = { p.x + along.x, p.y, p.z + along.z };
+	return true;
+}
+
+// 出現する道のきっかけをレバーにする（パネル「レバー」の「出す道」に足した時）
+void RailEditor::MarkAppearByLever(int rail){
+	if ( rail < 0 || rail >= ( int ) data_->railLines.size() ) { return; }
+	data_->railAppearTriggers.resize(data_->railLines.size(), -1);
+	if ( data_->railAppearTriggers[rail] != -1 ) { return; }
+	data_->railAppearTriggers[rail] = LevelData::kAppearByLever;
+	++railVersion_;
+}
+
+// てっぺんの高さ：両はしを結ぶ線（高さは両はしの間でまっすぐ変わる）から、いちばん上の所まで
+float RailEditor::MeasureArchHeight(int rail) const{
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railLines.size() || data_->railLines[rail].size() < 2 ) { return 0.0f; }
+	SplineRail road;
+	road.SetNodes(data_->railLines[rail]);
+	road.SetLineMode(( rail < ( int ) data_->railLineModes.size() ) ? data_->railLineModes[rail] : 0);
+	road.BuildDistanceTable();
+	const float total = road.GetLength();
+	if ( total <= 0.0f ) { return 0.0f; }
+	const Vector3 a = data_->railLines[rail].front(), b = data_->railLines[rail].back();
+	const int samples = 64;
+	float best = 0.0f;
+	for ( int i = 0; i <= samples; ++i ) {
+		const float s = ( float ) i / ( float ) samples;
+		const Vector3 p = road.GetPositionByDistance(total * s);
+		best = ( std::max )( best, p.y - ( a.y + ( b.y - a.y ) * s ) );
+	}
+	return best;
+}
+
+// きれいな山の橋にする。途中の点にほかの道がつながっている時は、外れてしまうので作り直さない
+bool RailEditor::MakeArchBridge(int rail, float height, int points, bool smooth, bool straight, std::string& outReason){
+	outReason.clear();
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railLines.size() || data_->railLines[rail].size() < 2 ) {
+		outReason = "道（点が 2 つ以上のレール）を選んでください";
+		return false;
+	}
+	SyncRailArraySizes();
+	const std::vector<Vector3>& old = data_->railLines[rail];
+	const float kJoinReach = 0.7f; // ゲームのつながりの判定（RailConnections の kConnThreshold）と同じ
+	for ( int other = 0; other < ( int ) data_->railLines.size(); ++other ) {
+		if ( other == rail || data_->railLines[other].size() < 2 ) { continue; }
+		for ( const Vector3& end : { data_->railLines[other].front(), data_->railLines[other].back() } ) {
+			for ( size_t k = 1; k + 1 < old.size(); ++k ) {
+				const float dx = end.x - old[k].x, dy = end.y - old[k].y, dz = end.z - old[k].z;
+				if ( dx * dx + dy * dy + dz * dz < kJoinReach * kJoinReach ) {
+					outReason = "路線 " + std::to_string(other) + " が、この道の途中の点につながっています（作り直すと外れるのでやめました）";
+					return false;
+				}
+			}
+		}
+	}
+	points = std::clamp(points, 3, 64);
+	SplineRail road;
+	road.SetNodes(old);
+	road.SetLineMode(data_->railLineModes[rail]);
+	road.BuildDistanceTable();
+	const float total = road.GetLength();
+	if ( total <= 0.0f ) { outReason = "長さの無い道です"; return false; }
+	const Vector3 a = old.front(), b = old.back();
+	std::vector<Vector3> bridge;
+	for ( int i = 0; i < points; ++i ) {
+		const float s = ( float ) i / ( float ) ( points - 1 );
+		// 上から見た位置：両はしを結ぶまっすぐな線（同じ間隔）か、今の道の上（同じ間隔）
+		Vector3 p = straight ? Vector3 { a.x + ( b.x - a.x ) * s, 0.0f, a.z + ( b.z - a.z ) * s } : road.GetPositionByDistance(total * s);
+		const float bump = std::sin(s * Math::kPi);
+		p.y = a.y + ( b.y - a.y ) * s + height * ( smooth ? bump * bump : bump );
+		bridge.push_back(p);
+	}
+	bridge.front() = a; // つなぎ目は元の点のまま
+	bridge.back() = b;
+	ReplaceRailLine(rail, bridge);
+	return true;
+}
+
+bool RailEditor::MakeDrawbridge(int rail, float raiseDegrees, float archHeight, int planksPerHalf, int& outFirst, int& outSecond, std::string& outReason){
+	outFirst = outSecond = -1;
+	if ( !data_ || rail < 0 || rail >= ( int ) data_->railLines.size() || data_->railLines[rail].size() < 2 ) {
+		outReason = "道（点が 2 つ以上のレール）を選んでください";
+		return false;
+	}
+	SyncRailArraySizes();
+	planksPerHalf = ( std::max )( planksPerHalf, 1 );
+	// 今の道の形（なめらか・カクカクもそのまま）を、同じ間隔の点で写す。高さに山（sin の半周）を足す
+	SplineRail road;
+	road.SetNodes(data_->railLines[rail]);
+	road.SetLineMode(data_->railLineModes[rail]);
+	road.BuildDistanceTable();
+	const float total = road.GetLength();
+	if ( total <= 0.0f ) { outReason = "長さの無い道です"; return false; }
+	const int pieces = planksPerHalf * 2;
+	std::vector<Vector3> bridge;
+	for ( int i = 0; i <= pieces; ++i ) {
+		const float s = ( float ) i / ( float ) pieces;
+		Vector3 p = road.GetPositionByDistance(total * s);
+		p.y += archHeight * std::sin(s * Math::kPi);
+		bridge.push_back(p);
+	}
+	bridge.front() = data_->railLines[rail].front(); // 岸とのつなぎ目は、元の点のまま
+	bridge.back() = data_->railLines[rail].back();
+	const int middle = planksPerHalf;
+	LevelData trial = *data_;
+	trial.railLines[rail] = bridge;
+	trial.railNodeHoles[rail].assign(bridge.size(), 0);
+	outReason = RailSplitMerge::SplitBlockReason(trial, rail, middle);
+	if ( !outReason.empty() ) { return false; }
+	ReplaceRailLine(rail, bridge);
+	if ( !SplitRail(rail, middle) ) { outReason = "分けられませんでした"; return false; }
+	outFirst = rail;
+	outSecond = ( int ) data_->railLines.size() - 1;
+	data_->railTrains.resize(data_->railLines.size());
+	// 半分ずつ：岸の側（はじめの半分は始点・後の半分は終点）が根元。根元の折り目だけ起こす
+	auto makeHalf = [&](int half, bool rootFront){
+		data_->railLineModes[half] = 1; // 板は点と点の間の 1 枚ずつ（歩く所と板の見た目をそろえる）
+		RailTrain& train = data_->railTrains[half];
+		train.boardMode = 2;
+		train.boardFor = -1;
+		train.foldTrigger = kFoldTriggerLever;
+		train.foldRoot = rootFront ? 0 : 1;
+		train.foldOrder = 0;
+		train.foldTime = kDrawbridgeTime;
+		train.foldWings = 0;
+		train.foldPreset = -1;
+		train.foldAngles.assign(data_->railLines[half].size(), 0.0f);
+		train.foldAngles[rootFront ? 0 : train.foldAngles.size() - 1] = raiseDegrees;
+	};
+	makeHalf(outFirst, true);
+	makeHalf(outSecond, false);
+	SelectWholeRail(outFirst);
+	RebuildRailPoints();
 	return true;
 }
 
@@ -5262,14 +5480,16 @@ void RailEditor::DrawFoldBoardSection(bool& changed){
 	ImGui::SetNextItemWidth(90.0f);
 	if ( ImGui::DragFloat("時間(秒)", &train.foldTime, 0.01f, 0.1f, 3.0f, "%.2f") ) { train.foldTime = ( std::max )( train.foldTime, 0.1f ); changed = true; }
 	// きっかけ：卵が当たったら / 列車が駅に止まったら
-	const char* triggers[] = { "卵が当たったら（一度開いたら閉じない）", "列車が駅に止まったら（発車すると畳む）" };
+	const char* triggers[] = { "卵が当たったら（一度開いたら閉じない）", "列車が駅に止まったら（発車すると畳む）", "レバーが倒れたら（跳ね橋。パネル「レバー」でつなぐ）" };
 	ImGui::SetNextItemWidth(300.0f);
-	if ( ImGui::Combo("きっかけ", &train.foldTrigger, triggers, 2) ) { changed = true; }
+	if ( ImGui::Combo("きっかけ", &train.foldTrigger, triggers, kFoldTriggerCount) ) { changed = true; }
 	if ( ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip("・卵が当たったら：畳んだ板に卵を当てると開く。一度開いたらそのまま\n"
 			"・列車が駅に止まったら：列車がいない間は畳んだまま。列車が、板のはしに近い方の駅に止まると開いてつながり、\n"
 			"　発車を待つ間に畳む（上に乗っている間は畳まない）。卵では開かない。\n"
-			"　列車が後から着く駅（向こうの駅）に、はじめから道がつながっていると変に見える時に使う");
+			"　列車が後から着く駅（向こうの駅）に、はじめから道がつながっていると変に見える時に使う\n"
+			"・レバーが倒れたら：パネル「レバー」で、レバーの「開く板」にこのレールを入れる。卵を当てても開かない。\n"
+			"　一度開いたらそのまま（落ちて戻っても開いたまま。やりなおし・プレイ開始で閉じる）");
 	}
 	if ( train.foldTrigger == kFoldTriggerTrain ) {
 		// どの列車か（列車にしたレールから選ぶ。決まっていなければ、はじめの列車）
@@ -5367,7 +5587,7 @@ void RailEditor::DrawFoldBoardSection(bool& changed){
 		ImGui::TextColored(warn, "どちらの端もつながっていません：開いても渡れません");
 	}
 	data_->railAppearTriggers.resize(data_->railLines.size(), -1);
-	if ( data_->railAppearTriggers[rail] >= 0 ) {
+	if ( data_->railAppearTriggers[rail] != -1 ) {
 		ImGui::TextColored(warn, "出現する道にもなっています：出現する道とは一緒に使えません");
 		ImGui::SameLine();
 		if ( ImGui::SmallButton("出現を外す") ) { data_->railAppearTriggers[rail] = -1; changed = true; }

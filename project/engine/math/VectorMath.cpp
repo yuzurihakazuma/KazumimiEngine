@@ -5,6 +5,7 @@ namespace KazumimiEngine {
 
 namespace {
 constexpr float kNormalizeMinLength = 1e-6f; // これより短いベクトルは正規化せず代わりの値を返す
+constexpr float kMinSegmentLengthSq = 1e-8f; // 線分の長さの 2 乗がこれ以下なら点とみなす(m^2)
 
 // Catmull-Rom スプラインの式の係数（標準の式）
 constexpr float kCatmullRomT2P1 = 5.0f; // t² の項の p1 の係数（-5 倍）
@@ -97,8 +98,15 @@ namespace VectorMath {
 		return ( v0 + v1 + v2 + v3 ) * 0.5f;
 	}
 
-
-
+	bool SegmentHitsSphere(const Vector3& from, const Vector3& to, const Vector3& center, float radius) {
+		const Vector3 d = to - from;
+		const Vector3 m = center - from;
+		const float lengthSq = Dot(d, d);
+		float t = lengthSq > kMinSegmentLengthSq ? Dot(m, d) / lengthSq : 0.0f;
+		t = t < 0.0f ? 0.0f : ( t > 1.0f ? 1.0f : t );
+		const Vector3 p = from + d * t - center;
+		return Dot(p, p) <= radius * radius;
+	}
 
 } // namespace VectorMath
 

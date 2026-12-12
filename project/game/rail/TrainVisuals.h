@@ -68,7 +68,15 @@ private:
         float time = 0.0f;     // 矢印の弾み
     };
 
+    // 転がって敷かれる出現する道 1 本ぶんの見た目の状態（レールの番号・前のフレームの出現の進み）
+    struct AppearRollState {
+        int   rail = -1;
+        float lastAnim = 0.0f;
+    };
+
     void AddTrack(const KazumimiEngine::SplineRail& guide);
+    // 巻いた道の筒：敷けた所の先で、道の上をくるくる転がる（筒は敷くほど細くなる）。始まり・敷き終わりに音とけむり
+    void AddAppearRoll(const KazumimiEngine::SplineRail& rail, AppearRollState& state, bool countAll, bool events);
     // countAll＝入れ物の大きさを数える時（開いた形・矢印も出した形で置く。音は出さない）
     void AddBoard(const std::vector<KazumimiEngine::SplineRail>& rails, BoardState& state, const KazumimiEngine::Camera* camera, float deltaTime, int playerRail, bool countAll = false);
     void AddTrain(const std::vector<KazumimiEngine::SplineRail>& rails, TrainState& state);
@@ -80,6 +88,7 @@ private:
     std::map<std::string, Batch> batches_;
     std::vector<TrainState> trains_;
     std::vector<BoardState> boards_;
+    std::vector<AppearRollState> appearRolls_;
     uint32_t noiseSrv_ = 0;
     PaperFx  smoke_;              // 煙突の綿のけむり
     bool     playing_ = true;     // プレイ中か（SetPlaying）

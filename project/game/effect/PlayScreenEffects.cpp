@@ -5,8 +5,14 @@
 #include "engine/postEffect/PostEffect.h"
 #include "engine/camera/Camera.h"
 #include "engine/math/Matrix4x4.h"
+#include "engine/utils/GlobalVariables.h"
 
 #include <algorithm>
+#include <cmath>
+
+#ifdef USE_IMGUI
+#include "externals/imgui/imgui.h"
+#endif
 
 using namespace KazumimiEngine;
 
@@ -20,6 +26,108 @@ namespace {
 	constexpr float kPosterLevels       = 14.0f; // 絵本風：色の段の数
 	constexpr float kPosterEdge         = 0.8f;  // 絵本風：輪郭の強さ
 	constexpr int   kWarmupEndFrame     = 4;     // 前倒しの描画を終えて元に戻すフレーム
+
+	// ピントの帯をプレイヤーまで広げる（ジオラマぼかしとプレイヤーの重なり対策 企画書）
+	const char* const kTiltBandGroup = "TiltBand";   // GlobalVariables のグループ名（保存ファイル名にもなる）
+	constexpr float kTiltHeadHeight = 1.6f;          // 足元から頭のてっぺんまで(m)
+	constexpr float kTiltBandMargin = 0.05f;         // 頭・足の外側にも取る、くっきりの幅（画面の高さ 1 基準）
+	constexpr float kTiltReturnSpeed = 2.5f;         // はみ出さなくなった後、いつもの帯へ戻る速さ（1 秒あたりの寄り方。大きいほど速い）
+	// インスペクターのつまみの範囲・刻み
+	constexpr float kHeadHeightMax = 4.0f, kHeadHeightStep = 0.01f;
+	constexpr float kMarginMax = 0.3f, kMarginStep = 0.005f;
+	constexpr float kReturnSpeedMax = 20.0f, kReturnSpeedStep = 0.05f;
+
+	// NDC の y（下 −1〜上 1）→ 画面の V（上 0〜下 1）
+	float NdcYToV(float ndcY){ return 1.0f - ( ndcY * 0.5f + 0.5f ); }
+}
+
+PlayScreenEffects::PlayScreenEffects(){
+	GlobalVariables* tuning = GlobalVariables::GetInstance();
+	tuning->AddItem(kTiltBandGroup, "headHeight", kTiltHeadHeight);
+	tuning->AddItem(kTiltBandGroup, "margin", kTiltBandMargin);
+	tuning->AddItem(kTiltBandGroup, "returnSpeed", kTiltReturnSpeed);
+	ResetTiltBand();
+}
+
+void PlayScreenEffects::ResetTiltBand(){
+	tiltTop_ = kTiltCenterY - kTiltHalfWidth;
+	tiltBottom_ = kTiltCenterY + kTiltHalfWidth;
+}
+
+void PlayScreenEffects::ApplyTilt() const{
+	// シェーダーは「中心と半幅」で受けるので、上端・下端から直して渡す
+	PostEffect::GetInstance()->SetTiltShiftParams(kTiltStrength * tiltScale_, ( tiltTop_ + tiltBottom_ ) * 0.5f, ( tiltBottom_ - tiltTop_ ) * 0.5f);
+}
+
+void PlayScreenEffects::UpdateTiltBand(const Vector3& foot, const Camera& camera, float deltaTime){
+	const GlobalVariables* tuning = GlobalVariables::GetInstance();
+	const float headHeight = ( std::max )( tuning->GetFloat(kTiltBandGroup, "headHeight"), 0.0f );
+	const float margin = ( std::max )( tuning->GetFloat(kTiltBandGroup, "margin"), 0.0f );
+	const float returnSpeed = ( std::max )( tuning->GetFloat(kTiltBandGroup, "returnSpeed"), 0.0f );
+
+	// 目標の端：いつもの帯より狭めない。頭・足を画面に写せない時（カメラの後ろなど）は、いつもの帯
+	float targetTop = kTiltCenterY - kTiltHalfWidth;
+	float targetBottom = kTiltCenterY + kTiltHalfWidth;
+	const Matrix4x4& viewProj = camera.GetViewProjectionMatrix();
+	Vector2 headNdc {}, footNdc {};
+	if ( WorldToNdc({ foot.x, foot.y + headHeight, foot.z }, viewProj, headNdc) && WorldToNdc(foot, viewProj, footNdc) ) {
+		const float headV = NdcYToV(headNdc.y), footV = NdcYToV(footNdc.y);
+		// カメラの向きによって上下が入れ替わっても、上の方を上端にする
+		targetTop = ( std::min )( targetTop, ( std::min )( headV, footV ) - margin );
+		targetBottom = ( std::max )( targetBottom, ( std::max )( headV, footV ) + margin );
+	}
+	targetTop = std::clamp(targetTop, 0.0f, 1.0f);
+	targetBottom = std::clamp(targetBottom, 0.0f, 1.0f);
+
+	// 広げる時はすぐ目標へ。戻る時はゆっくり（着地のたびにぼかしが出入りしてちらつかないように）
+	const float follow = 1.0f - std::exp(-returnSpeed * ( std::max )( deltaTime, 0.0f ));
+	tiltTop_ = ( targetTop < tiltTop_ ) ? targetTop : tiltTop_ + ( targetTop - tiltTop_ ) * follow;
+	tiltBottom_ = ( targetBottom > tiltBottom_ ) ? targetBottom : tiltBottom_ + ( targetBottom - tiltBottom_ ) * follow;
+	ApplyTilt();
+}
+
+void PlayScreenEffects::DrawInspector(bool playing){
+#ifdef USE_IMGUI
+	if ( !ImGui::CollapsingHeader("ジオラマぼかし（プレイヤーの重なり対策）") ) { return; }
+	GlobalVariables* tuning = GlobalVariables::GetInstance();
+	float headHeight = tuning->GetFloat(kTiltBandGroup, "headHeight");
+	if ( ImGui::DragFloat("頭の高さ(m)##tiltHead", &headHeight, kHeadHeightStep, 0.0f, kHeadHeightMax, "%.2f") ) {
+		tuning->SetValue(kTiltBandGroup, "headHeight", headHeight);
+	}
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("足元から頭のてっぺんまで。頭のてっぺんがぼけ始めるなら上げる"); }
+	float margin = tuning->GetFloat(kTiltBandGroup, "margin");
+	if ( ImGui::DragFloat("余白（画面の高さ 1 基準）##tiltMargin", &margin, kMarginStep, 0.0f, kMarginMax, "%.3f") ) {
+		tuning->SetValue(kTiltBandGroup, "margin", margin);
+	}
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("頭・足の外側にも取る、くっきりの幅。帯の際でもうっすらぼけるなら上げる"); }
+	float returnSpeed = tuning->GetFloat(kTiltBandGroup, "returnSpeed");
+	if ( ImGui::DragFloat("戻る速さ##tiltReturn", &returnSpeed, kReturnSpeedStep, 0.0f, kReturnSpeedMax, "%.2f") ) {
+		tuning->SetValue(kTiltBandGroup, "returnSpeed", returnSpeed);
+	}
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("はみ出さなくなった後、いつもの帯へ戻る速さ。\n着地でちらつくなら下げる。いつまでも背景がくっきりなら上げる");
+	}
+	if ( ImGui::Button("保存##tiltBand") ) { tuning->SaveFile(kTiltBandGroup); }
+	ImGui::SameLine();
+	if ( ImGui::Button("初期値に戻す##tiltBand") ) {
+		tuning->SetValue(kTiltBandGroup, "headHeight", kTiltHeadHeight);
+		tuning->SetValue(kTiltBandGroup, "margin", kTiltBandMargin);
+		tuning->SetValue(kTiltBandGroup, "returnSpeed", kTiltReturnSpeed);
+	}
+	ImGui::Text("今の帯：上端 %.3f / 下端 %.3f（いつもの帯 %.2f〜%.2f）  強さ %.1fpx", tiltTop_, tiltBottom_,
+		kTiltCenterY - kTiltHalfWidth, kTiltCenterY + kTiltHalfWidth, kTiltStrength * tiltScale_);
+	// 確かめ方：輪郭線（絵本風）だけ OFF にして上り、モザイク感が減れば、輪郭線の影響が大きい
+	if ( !playing ) { ImGui::BeginDisabled(); }
+	bool pictureBook = PostEffect::GetInstance()->GetEffectActive(PostEffectType::PictureBook);
+	if ( ImGui::Checkbox("絵本風（輪郭線）##tiltCheck", &pictureBook) ) { PostEffect::GetInstance()->SetEffectActive(PostEffectType::PictureBook, pictureBook); }
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("確かめ用：外して上の段へ上り、モザイク感が減れば、輪郭線をぼかしている影響が大きい。\n"
+			"Play をやり直すと ON に戻る");
+	}
+	if ( !playing ) { ImGui::EndDisabled(); }
+#else
+	( void ) playing;
+#endif
 }
 
 void PlayScreenEffects::UpdateTiltFocus(bool sharp, float deltaTime){
@@ -27,7 +135,7 @@ void PlayScreenEffects::UpdateTiltFocus(bool sharp, float deltaTime){
 	if ( tiltScale_ == target ) { return; }
 	const float step = ( kTiltFadeTime > 0.0f ) ? deltaTime / kTiltFadeTime : 1.0f;
 	tiltScale_ = ( tiltScale_ < target ) ? ( std::min )( tiltScale_ + step, target ) : ( std::max )( tiltScale_ - step, target );
-	PostEffect::GetInstance()->SetTiltShiftParams(kTiltStrength * tiltScale_, kTiltCenterY, kTiltHalfWidth);
+	ApplyTilt();
 }
 
 void PlayScreenEffects::EnablePlayLook(){
@@ -35,8 +143,9 @@ void PlayScreenEffects::EnablePlayLook(){
 	postEffect->SetEffectActive(PostEffectType::TiltShift, true);   // ジオラマ風（遠景ぼかし）
 	postEffect->SetEffectActive(PostEffectType::PaperGrain, true);  // 紙の質感
 	postEffect->SetEffectActive(PostEffectType::PictureBook, true); // 絵本風（ポスタライズ＋輪郭）
-	postEffect->SetTiltShiftParams(kTiltStrength, kTiltCenterY, kTiltHalfWidth);
 	tiltScale_ = 1.0f;
+	ResetTiltBand(); // 前の Play で広がったまま残らないように
+	ApplyTilt();
 	postEffect->SetPaperGrainStrength(kPaperGrainStrength);
 	postEffect->SetPictureBookParams(kPosterLevels, kPosterEdge);
 }

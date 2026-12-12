@@ -101,6 +101,7 @@ namespace {
         { "\xEE\xA2\xAB\n乗換", "乗り換えデバッガ（レールからレールへ移る時のずれを数値で見る）", "乗り換えデバッガ (Rail Transfer)" }, // E8AB 切替
         { "\xEE\xA2\x95\n反転", "カメラ反転（反転スイッチを道に置く・レールのカメラの向きを塗る・奥へつなぐ道を作る）", "カメラ反転 (Camera Flip)" }, // E895 回る矢印
         { "\xEE\x9C\x94\n撮影", "撮影（F12 スクショ・F9 連番録画・GIF にまとめる・テイク・画角プリセット）", "撮影 (Capture)" }, // E714 ビデオ
+        { "\xEE\x9F\xA8\nレバー", "レバー（道に置く・卵か踏むと倒れて跳ね橋が架かる・選んだ道を跳ね橋にする）", "レバー (Lever)" }, // E7E8 電源（スイッチ）
     };
     // パネルを増やした時に行を足し忘れると、名前が空のまま参照されて実行時に落ちる。ビルド時に気づけるようにする
     static_assert(sizeof(kPanelIcons) / sizeof(kPanelIcons[0]) == EditorManager::Panel_Count,
@@ -111,7 +112,7 @@ namespace {
     struct PanelGroupDef { const char* title; int panels[8]; int count; };
     constexpr PanelGroupDef kPanelGroups[] = {
         { "ステージを作る", { EditorManager::Panel_Rail, EditorManager::Panel_Layout, EditorManager::Panel_Items, EditorManager::Panel_Enemy,
-                              EditorManager::Panel_Backdrop, EditorManager::Panel_Camera, EditorManager::Panel_WorldFlip }, 7 },
+                              EditorManager::Panel_Backdrop, EditorManager::Panel_Camera, EditorManager::Panel_WorldFlip, EditorManager::Panel_Lever }, 8 },
         { "調べる・直す",   { EditorManager::Panel_Hierarchy, EditorManager::Panel_Inspector, EditorManager::Panel_Transform,
                               EditorManager::Panel_RailDebug, EditorManager::Panel_Minimap, EditorManager::Panel_Perf, EditorManager::Panel_Capture }, 7 },
         { "素材",           { EditorManager::Panel_Assets, EditorManager::Panel_File, EditorManager::Panel_Sdf, EditorManager::Panel_GpuParticle }, 4 },
@@ -1389,6 +1390,7 @@ void EditorManager::SetupDockSpace(){
         ImGui::DockBuilderDockWindow("背景エディタ (Backdrop)",      dock_right);
         ImGui::DockBuilderDockWindow("乗り換えデバッガ (Rail Transfer)", dock_right);
         ImGui::DockBuilderDockWindow("カメラ反転 (Camera Flip)", dock_right);
+        ImGui::DockBuilderDockWindow("レバー (Lever)", dock_right);
 
         ImGui::DockBuilderFinish(dockspace_id);
     }

@@ -34,6 +34,9 @@ namespace VectorMath {
 
 	Vector3 CatmullRom(const Vector3& p0, const Vector3& p1, const Vector3& p2, const Vector3& p3, float t);
 
+	// 線分 from→to と球（center・radius）が触れるか（飛んでいる卵とスイッチ・レバーの当たりなど）
+	bool SegmentHitsSphere(const Vector3& from, const Vector3& to, const Vector3& center, float radius);
+
 }
 
 } // namespace KazumimiEngine

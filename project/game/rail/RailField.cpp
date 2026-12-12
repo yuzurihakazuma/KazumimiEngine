@@ -21,6 +21,7 @@ namespace {
     constexpr float kTinyLengthSq     = 1e-8f; // 長さの2乗を 0 とみなす境目
     constexpr float kRollHitPadding   = 0.35f; // 巻いたマットの当たりの球を大きくする量(m。筒は横に長いため)
     constexpr float kMinFoldTime      = 0.05f; // 折り紙の開く時間の下限(秒)
+    constexpr int   kFoldTriggerLever = 2;     // RailTrain::foldTrigger：レバーが倒れたら開く
     // 待機中のリフトの「！」目印
     constexpr Vector4 kLiftMarkerColor  = { 1.0f, 0.85f, 0.2f, 1.0f }; // 金色
     constexpr float   kLiftMarkerBobSpeed = 4.0f;  // 上下に揺れる速さ(ラジアン/秒)
@@ -99,6 +100,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
         rail.SetGuideDwell(ValueAt(guideDwells, i, 0.0f));
         rail.SetMotionTrigger(ValueAt(motionTriggers, i, 0));
         rail.SetAppearTrigger(ValueAt(appearTriggers, i, -1));
+        rail.SetAppearStyle(( i < trains.size() ) ? trains[i].appearStyle : 0);
         rail.SetGuideAlign(ValueAt(guideAligns, i, 0));
         rail.SetJumpCarry(ValueAt(jumpCarries, i, 0));
         const RailTrain train = ( i < trains.size() ) ? trains[i] : RailTrain {};
@@ -123,6 +125,7 @@ void RailField::ApplyMotionSettings(const EditorManager& editor){
             rail.SetFoldTrim(FoldLayout::TrimAtTrain(lines, trains, ( int ) i, true), FoldLayout::TrimAtTrain(lines, trains, ( int ) i, false));
             rail.SetFold(train.foldRoot == 0, train.foldOrder, ( std::max )( train.foldTime, kMinFoldTime ), train.foldWings != 0, std::move(angles));
         }
+        rail.SetBoardByLever(train.boardMode == 2 && train.foldTrigger == kFoldTriggerLever); // レバーで開く折り紙（跳ね橋）
         rail.SetBoardTriggered(false);
         rail.SetBoardOpen(0.0f);
         // 列車式回転の基準：基準位置でのレール中点と向きを1回だけ計測（この時点で回転・移動はゼロ）
@@ -227,7 +230,7 @@ bool RailField::HasRolls() const{
 bool RailField::HitRoll(const Vector3& from, const Vector3& to, float radius){
     for ( SplineRail& rail : rails_ ) {
         if ( rail.IsFoldBoard() ) {
-            if ( rail.IsTrainFoldBoard() ) { continue; } // 列車で開く板は、卵では開かない
+            if ( rail.IsTrainFoldBoard() || rail.IsLeverFoldBoard() ) { continue; } // 列車・レバーで開く板は、卵では開かない
             if ( !rail.Board().boardTriggered && FoldBoard::Hit(rail, from, to, radius) ) {
                 rail.SetBoardTriggered(true);
                 return true;
@@ -257,6 +260,23 @@ void RailField::SetTrainPreview(int rail, float t){
 }
 
 // エディタ：折り紙の開き具合のつまみ（Play を押さなくても、畳んだ形と開いた形を行き来できる）
+bool RailField::OpenLeverBoard(int rail){
+    if ( rail < 0 || rail >= ( int ) rails_.size() || !rails_[rail].IsLeverFoldBoard() || rails_[rail].Board().boardTriggered ) { return false; }
+    rails_[rail].SetBoardTriggered(true); // あとは卵で開く折り紙と同じ（RailMotion が foldTime 秒で開く。落ちて戻っても開いたまま）
+    return true;
+}
+
+void RailField::AdvanceLeverBoards(float dt){
+    for ( SplineRail& rail : rails_ ) {
+        if ( !rail.IsLeverFoldBoard() || !rail.Board().boardTriggered ) { continue; }
+        rail.SetBoardOpen(( std::min )( 1.0f, rail.Board().boardOpen + dt / ( std::max )( rail.Board().foldTime, kMinFoldTime ) ));
+    }
+}
+
+void RailField::AdvanceAppear(int rail, float dt){
+    if ( rail >= 0 && rail < ( int ) rails_.size() ) { RailMotion::StepAppear(rails_[rail], dt); }
+}
+
 void RailField::SetBoardPreview(int rail, float open){
     if ( rail < 0 || rail >= ( int ) rails_.size() || !rails_[rail].IsFoldBoard() ) { return; }
     rails_[rail].SetBoardOpen(std::clamp(open, 0.0f, 1.0f));

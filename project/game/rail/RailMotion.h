@@ -24,6 +24,11 @@ namespace RailMotion {
     // 基準位置へ戻す（発動状態・出現状態・列車の向きもリセット。列車は元の駅に置く）。
     //   keepRolls＝渡し板「ころころ」を広げたままにする（落ちて戻った時。一度広げたらそのまま）
     void Reset(std::vector<KazumimiEngine::SplineRail>& rails, bool keepRolls = false);
+    // 後から出現する道の動き（appearAnim）を、出ている/隠れているの状態へ dt 秒ぶん近づける。
+    //   せり上がる道は kAppearSeconds、転がって敷かれる道は長さ ÷ kAppearRollSpeed（短くても kMinRollSeconds）
+    void StepAppear(KazumimiEngine::SplineRail& rail, float dt);
+    constexpr float kAppearRollSpeed = 8.0f;  // 転がって敷かれる速さ(m/秒)
+    constexpr float kMinRollSeconds = 0.6f;   // 転がって敷かれる時間の下限(秒)
 
     // ===== 列車 =====
     constexpr float kTrainEngineLength = 3.45f; // 機関車の長さ(m)（うしろのはし〜前のライト。game/rail/ToyTrain と同じ）

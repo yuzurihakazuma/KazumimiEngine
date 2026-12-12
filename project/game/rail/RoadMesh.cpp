@@ -130,6 +130,8 @@ void RoadMesh::Build(const std::vector<SplineRail>& rails, Camera* camera, bool 
     std::vector<std::vector<RoadCut>> cuts(rails.size());
     endExtensions_.assign(rails.size(), { 0.0f, 0.0f });
     if ( !simple ) { BuildJunctions(rails, cuts); }
+    sweepSources_.assign(rails.size(), SweepSource {});
+    simpleBuild_ = simple;
 
     const RoadSweepBuilder sweepBuilder(warnLength_);
     const int n = static_cast<int>( rails.size() );
@@ -151,7 +153,16 @@ void RoadMesh::Build(const std::vector<SplineRail>& rails, Camera* camera, bool 
         RoadMeshBuilder mesh;
         sweepBuilder.Build(rail, cuts[railIdx], simple, capFront, capBack, mesh,
                            endExtensions_[railIdx][0], endExtensions_[railIdx][1]);
-        slots_.EmitMesh(mesh.Data(), railIdx);
+        const size_t slot = slots_.EmitMesh(mesh.Data(), railIdx);
+        // 転がって敷かれる道：あとで敷けた所まで作り直すので、材料を覚えておく
+        if ( slot != RoadRenderSlots::kNoSlot && rail.AppearRolls() ) {
+            SweepSource& source = sweepSources_[railIdx];
+            source.slot = ( int ) slot;
+            source.cuts = cuts[railIdx];
+            source.capFront = capFront;
+            source.capBack = capBack;
+            slots_.SetPartial(slot, true);
+        }
     }
 
     // 静的レールのジョイントを1メッシュにまとめて出す（DC削減。空なら何もしない）
@@ -223,6 +234,20 @@ void RoadMesh::ComputePathDistances(const std::vector<SplineRail>& rails){
 }
 
 void RoadMesh::ClothRanges(const std::vector<SplineRail>& rails, int railIndex, std::vector<float>& out) const{
+    ClothUnrollRanges(rails, railIndex, out);
+    const std::array<float, 2> reveal = ( railIndex < ( int ) sweepSources_.size() ) ? sweepSources_[railIndex].shown
+                                                                                       : std::array<float, 2> { kRevealAll, kRevealAll };
+    if ( reveal[0] == kRevealAll ) { return; }
+    std::vector<float> cut;
+    for ( size_t k = 0; k + 1 < out.size(); k += 2 ) {
+        const float a = ( std::max )( out[k], reveal[0] );
+        const float b = ( std::min )( out[k + 1], reveal[1] );
+        if ( a < b ) { cut.push_back(a); cut.push_back(b); }
+    }
+    out = cut;
+}
+
+void RoadMesh::ClothUnrollRanges(const std::vector<SplineRail>& rails, int railIndex, std::vector<float>& out) const{
     out.clear();
     const float len = rails[railIndex].GetLength();
     if ( unrollFront_ < 0.0f ) { out = { 0.0f, len }; return; }
@@ -283,6 +308,7 @@ void RoadMesh::BuildCloth(const std::vector<SplineRail>& rails, Camera* camera){
         const float gain = 1.0f / kFeltBrightness;
         const Vector4 tint { ToLinear(c.x) * gain, ToLinear(c.y) * gain, ToLinear(c.z) * gain, 1.0f };
         clothSlotOfRail_[r] = ( int ) clothSlots_.EmitMeshSlot(mesh.Data(), ( int ) r, rail.Config().skin.stitch ? stitched : plain, tint);
+        clothSlots_.SetPartial(( size_t ) clothSlotOfRail_[r], rail.AppearRolls());
         clothShown_[r] = shown;
     }
     clothSlots_.EndBuild();
@@ -321,10 +347,52 @@ void RoadMesh::UpdateCloth(const std::vector<SplineRail>& rails){
     }
 }
 
+// 転がって敷かれる道の見せる範囲。エディタ中・敷き終わった・転がらない道は全部
+std::array<float, 2> RoadMesh::AppearReveal(const SplineRail& rail, bool playMode){
+    const std::array<float, 2> all { kRevealAll, kRevealAll };
+    if ( !playMode || !rail.HasAppear() || !rail.AppearRolls() || rail.Motion().appearAnim >= 1.0f ) { return all; }
+    const float len = rail.GetLength();
+    // 刻みにそろえる（毎フレームのわずかな違いで作り直さない）
+    const float shown = std::floor(std::clamp(rail.Motion().appearAnim, 0.0f, 1.0f) * len * kClothSnapPerMeter) / kClothSnapPerMeter;
+    if ( rail.AppearRollsFromEnd() ) { return { len - shown, len }; }
+    return { 0.0f, shown };
+}
+
+void RoadMesh::UpdateAppearRolls(const std::vector<SplineRail>& rails, bool playMode){
+    if ( sweepSources_.size() != rails.size() ) { return; }
+    const RoadSweepBuilder sweepBuilder(warnLength_);
+    bool clothChanged = false;
+    for ( size_t r = 0; r < rails.size(); ++r ) {
+        SweepSource& source = sweepSources_[r];
+        const std::array<float, 2> want = AppearReveal(rails[r], playMode);
+        if ( want == source.shown ) { continue; }
+        source.shown = want;
+        if ( r < clothSlotOfRail_.size() && clothSlotOfRail_[r] >= 0 ) { clothChanged = true; }
+        if ( source.slot < 0 ) { continue; }
+        // 敷けていない所を「張らない区間」に足して掃引し直す。隠れている側のはしは先へ伸ばさない
+        const SplineRail& rail = rails[r];
+        const float len = rail.GetLength();
+        std::vector<RoadCut> cuts = source.cuts;
+        float extendFront = endExtensions_[r][0], extendBack = endExtensions_[r][1];
+        if ( want[0] != kRevealAll ) {
+            if ( want[0] > 0.0f ) { cuts.push_back({ 0.0f, want[0] }); extendFront = 0.0f; }
+            if ( want[1] < len ) { cuts.push_back({ want[1], len }); extendBack = 0.0f; }
+        }
+        RoadMeshBuilder mesh;
+        sweepBuilder.Build(rail, cuts, simpleBuild_, source.capFront, source.capBack, mesh, extendFront, extendBack);
+        slots_.ReplaceMesh(( size_t ) source.slot, mesh.Data());
+    }
+    if ( clothChanged ) {
+        unrollDirty_ = true;
+        UpdateCloth(rails);
+    }
+}
+
 // 毎フレーム：動くレールの animOffset に追従し、カメラ行列を焼き直す
 void RoadMesh::Update(const std::vector<SplineRail>& rails){
     // 「後から出現する道」はプレイ中だけ隠す/せり上げる（エディタでは普通に見せて編集できるように）
     const bool playMode = ( EditorManager::GetInstance()->GetMode() == EngineMode::Play );
+    UpdateAppearRolls(rails, playMode);
     slots_.Update(rails, playMode);
     clothSlots_.Update(rails, playMode);
 }

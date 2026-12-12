@@ -101,6 +101,7 @@ namespace {
 	constexpr float kWallPuffLife = 0.3f;       // 壁にぶつかった粒の寿命(秒)
 	constexpr float kSpringPuffRise = 0.6f;     // ジャンプ台の粒の上の速さ
 	constexpr float kLandPuffSpread = 1.7f;     // 着地の粒の横の速さ
+	constexpr float kLeverPuffClear = 0.45f;    // レバーが倒れた時の粒を出す、台の真ん中からの距離(m)
 	constexpr int kCoinPuffCount = 5;           // コインを取った粒の数
 	constexpr float kCoinPuffSpread = 1.3f;     // コインを取った粒の横の速さ
 	constexpr float kCoinPuffRise = 2.2f;       // コインを取った粒の上の速さ
@@ -220,6 +221,17 @@ void GamePlayScene::OnInitialize(){
 	flipContext.eggs      = &eggSystem_;
 	flipContext.camera    = GetCamera();
 	flip_.Initialize(flipContext, kStageName);
+	// レバーで架かる橋
+	LeverSystem::Context leverContext;
+	leverContext.player    = player_.get();
+	leverContext.railField = &railField_;
+	leverContext.eggs      = &eggSystem_;
+	leverContext.hitFeel   = &hitFeel_;
+	leverContext.camera    = GetCamera();
+	leverContext.onLeverDown = [this](const Vector3& at){ // 倒れた：台のまわりに土ぼこり
+		SpawnPuffRing(at, kPuffCountSmall, kLeverPuffClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
+	};
+	lever_.Initialize(leverContext, kStageName);
 	SetupClear();
 	// 操作開始の「スタート！」
 	startPop_ = Sprite::Create(TextureManager::GetInstance()->Load("resources/ui/start_pop.png").srvIndex, { 0.0f, 0.0f },
@@ -525,6 +537,7 @@ void GamePlayScene::ApplyRailRemaps(){
 		for ( int rail : remap.reshaped ) { if ( rail >= 0 && rail < ( int ) enemyMap.size() ) { enemyMap[rail] = -1; } }
 		enemyEditor_->ApplyRailRemap(enemyMap, EnemyLevelConvert::ToSpawnDatas(remap.revived));
 		flip_.ApplyRailRemap(remap.oldToNew, remap.reshaped); // 反転のスイッチ・ポイント・道の番号もついていく
+		lever_.ApplyRailRemap(remap.oldToNew, remap.reshaped); // レバーの道・開く板・出す道の番号も
 		railErasedPending_ = true; // 番号が変わったので、この後のレール作り直しで距離を張り直さない
 	}
 }
@@ -747,6 +760,7 @@ void GamePlayScene::OnPlayStart(){
 	gameOver_.OnPlayStart(); // 体力を満タンに（出しはしない）
 	camCtrl_.Reset();        // 向き切替トリガーの状態を初期化（前回プレイの向きを持ち越さない）
 	flip_.OnPlayStart();     // 表から始める
+	lever_.ResetPlay();      // レバーを全部まだに（橋は ResetMotion で閉じる）
 	if ( Demo() ) { Demo()->OnPlayStart(); } // デモの HitEffect を消す
 	combat_.ClearEffects();
 	eggSystem_.Initialize();
@@ -767,6 +781,7 @@ void GamePlayScene::OnEditStart(){
 	gameOver_.OnEditStart(); // ゲームオーバー演出をやめて、体力を満タンに
 	clear_.OnEditStart();    // クリア演出をやめて、ゴールの輪を閉じる
 	flip_.OnEditStart();     // 表へ（全部のレールを出す）
+	lever_.ResetPlay();      // レバーを起こす（「倒す（ためし）」も戻す）
 	screenFx_.DisablePlayLook();
 	railField_.ResetMotion();
 	testPlayRail_ = -1;      // テストプレイの開始位置上書きは1回で解除（次は通常スタート）
@@ -822,6 +837,12 @@ void GamePlayScene::UpdatePlayMode(){
 		return;
 	}
 
+	// レバーが倒れて、画面の外の橋を見せている間：ゲームの時間を止めて、カメラと橋の板だけ動かす
+	if ( lever_.UpdateShow(GetDebugCamera() && GetDebugCamera()->IsActive()) ) {
+		hitFeel_.NotifyCameraOverridden();
+		return;
+	}
+
 	// 動くレール → プレイヤー → 敵 の順で更新（位置の整合のため）。
 	//   「乗ったら動き出す」レールの発動判定用に、接地中のプレイヤーのレール番号を渡す
 	const int ridingRail = player_->IsGrounded() ? player_->GetCurrentRail() : -1;
@@ -843,9 +864,10 @@ void GamePlayScene::UpdatePlayMode(){
 	{
 		std::vector<Vector3> centers; std::vector<float> radii;
 		flip_.GetSwitchSpheres(centers, radii);
-		// まだ開いていない渡し板「折り紙」も狙える（当てると開く）。列車で開く板は狙わない
+		lever_.GetLockSpheres(centers, radii); // まだ倒れていないレバー
+		// まだ開いていない渡し板「折り紙」も狙える（当てると開く）。列車・レバーで開く板は狙わない
 		for ( const SplineRail& rail : railField_.GetRails() ) {
-			if ( !rail.IsFoldBoard() || rail.IsTrainFoldBoard() || rail.Board().boardTriggered ) { continue; }
+			if ( !rail.IsFoldBoard() || rail.IsTrainFoldBoard() || rail.IsLeverFoldBoard() || rail.Board().boardTriggered ) { continue; }
 			Vector3 center {}; float radius = 0.0f;
 			if ( FoldBoard::LockSphere(rail, center, radius) ) { centers.push_back(center); radii.push_back(radius); }
 		}
@@ -874,6 +896,8 @@ void GamePlayScene::UpdatePlayMode(){
 	swallow_.Update(*player_, enemyMgr_, eggSystem_, hitFeel_, GetCamera(), deltaTime);  // 舌・産卵
 	aimThrow_.Update(*player_, enemyMgr_, eggSystem_, GetCamera(), deltaTime);           // 卵の構え・投げ
 	flip_.CheckEggHits();                                                                // 卵 ×「？」スイッチ → 反転
+	lever_.CheckEggHits();                                                               // 卵 × レバー → 倒れる
+	lever_.Update(deltaTime);                                                            // 上から踏んだレバー・倒れた後に橋を開く
 	if ( railField_.HasRolls() ) {                                                       // 卵 × 巻いた草のマット → 転がって広がる
 		eggSystem_.ResolveHits([this](const Vector3& from, const Vector3& to, float radius){ return railField_.HitRoll(from, to, radius); });
 	}
@@ -968,6 +992,8 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 			railField_.ResetMotion(true);
 		}
 		screenFx_.UpdateIris({ playerPos.x, playerPos.y + kIrisCenterHeight, playerPos.z }, *GetCamera()); // 円の中心＝胸元
+		// ジオラマ風ぼかしのピントの帯を、プレイヤーの頭から足まで広げる（アイリスと同じカメラ行列）
+		screenFx_.UpdateTiltBand(playerPos, *GetCamera(), Time::GetInstance()->GetUnscaledDeltaTime());
 	}
 
 	// プレイヤーの見た目（Play中は追従、Edit中はスタート地点のプレビュー）
@@ -980,6 +1006,7 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	avatarContext.eggSystem = &eggSystem_;
 	clear_.UpdateVisuals(Time::GetInstance()->GetUnscaledDeltaTime()); // ゴールの輪・紙吹雪
 	flip_.UpdateVisuals(playing);                          // カメラ反転：スイッチ・裏から見る時に隠す背景
+	lever_.UpdateVisuals(playing, Time::GetInstance()->GetUnscaledDeltaTime()); // レバー：道の上の位置・倒れる動き
 	gameOver_.UpdateVisuals(playing, playerPos); // やられポーズと♡の輪（恐竜の見た目の更新の前）
 	avatar_.Update(avatarContext);
 
@@ -998,7 +1025,9 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 		}
 	}
 	trainVisuals_.SetPlaying(playing); // 編集中はつまみを動かしても音・土ぼこりを出さない
-	trainVisuals_.Update(railField_.GetRails(), GetCamera(), Time::GetInstance()->GetDeltaTime(), player_->GetCurrentRail()); // 列車・渡し板（動くレールを進めた後）・けむり
+	// 列車・渡し板（動くレールを進めた後）・けむり。橋を見せている間（時間を止めている）も、板の土ぼこりは動かす
+	const float trainDeltaTime = lever_.IsShowing() ? Time::GetInstance()->GetUnscaledDeltaTime() : Time::GetInstance()->GetDeltaTime();
+	trainVisuals_.Update(railField_.GetRails(), GetCamera(), trainDeltaTime, player_->GetCurrentRail());
 	eggCombo_.UpdateVisuals(); // 光る物・飛ぶ物の代役（カメラが決まった後）
 	coinFlight_.UpdateVisuals(); // 浮いている 3D のコイン（カメラが決まった後）
 }
@@ -1040,6 +1069,7 @@ void GamePlayScene::OnDrawOpaque(ID3D12GraphicsCommandList* /*commandList*/){
 	coinSystem_.Draw();
 	coinFlight_.Draw3D();                      // 取ったコインが浮いている所（飛ぶ所は 2D で HUD と一緒に）
 	flip_.Draw();                              // 「？」スイッチ（裏の間は奥の岩肌も）
+	lever_.Draw();                             // レバー
 	swallow_.Draw();                           // 舌（伸ばす/引き込む動作中だけ）
 	intro_.Draw();                             // ステージ開始の演技のロール
 	clear_.DrawOpaque();                       // ゴールの輪（卵の殻。Edit でも見える）
@@ -1163,6 +1193,7 @@ void GamePlayScene::ResetStageForRetry(){
 	blockSystem_.ResetPlay();
 	flip_.ResetToFront();
 	flip_.ResetSummons(); // 時計で出した道も、最初の状態へ
+	lever_.ResetPlay();   // レバーも起こす（橋はゲームオーバーの ResetMotion で閉じている）
 }
 
 // =====================================================================
@@ -1176,6 +1207,7 @@ void GamePlayScene::OnDebugUI(){
 	editorTools_.DrawPanels(editContext);
 	editorTools_.UpdateGameView(editContext);
 	flip_.UpdateEditor(editContext); // カメラ反転：パネル「カメラ反転」・Game View のクリックで置く・名札
+	lever_.UpdateEditor(editContext); // レバー：パネル「レバー」・Game View のクリックで置く・跳ね橋を作る
 	// 背景エディタで的を選んでいる：卵を当てた時にはじける順（コンボの道）を線で見せる
 	if ( editContext.editor->GetMode() == EngineMode::Edit && editContext.editor->IsPanelVisible(EditorManager::Panel_Backdrop)
 		&& editorTools_.BackdropTool().ShowComboPreview() ) {
@@ -1241,6 +1273,7 @@ void GamePlayScene::OnDrawInspector(){
 	gameOver_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	coinFlight_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	clear_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
+	screenFx_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	if ( ImGui::CollapsingHeader("ステージ開始の演技") ) {
 		for ( const char* clip : { "IntroWave", "IntroPush", "IntroJump", "WallBump" } ) {
 			if ( ImGui::Button(clip) ) { avatar_.PlayIntroClip(clip); }
@@ -1268,5 +1301,6 @@ void GamePlayScene::OnFinalize(){
 	gameOver_.Finalize();
 	clear_.Finalize();
 	flip_.Finalize();
+	lever_.Finalize();
 	textures_.clear();
 }

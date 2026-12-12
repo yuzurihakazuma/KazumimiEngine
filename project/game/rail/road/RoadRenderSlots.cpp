@@ -30,8 +30,8 @@ void RoadRenderSlots::BeginBuild(Camera* camera, uint32_t atlasSrv){
 }
 
 // 生成済みメッシュを空きスロットへ書き込む（スロット不足時のみ新規確保）
-void RoadRenderSlots::EmitMesh(const Model::ModelData& data, int followRail, bool isJoint){
-    if ( data.vertices.empty() || data.indices.empty() ) return;
+size_t RoadRenderSlots::EmitMesh(const Model::ModelData& data, int followRail, bool isJoint){
+    if ( data.vertices.empty() || data.indices.empty() ) return kNoSlot;
 
     if ( slotsUsed_ == slots_.size() ) {
         // 新しいスロット：固定容量の動的バッファを一度だけ確保する（以後は memcpy のみ）
@@ -44,10 +44,12 @@ void RoadRenderSlots::EmitMesh(const Model::ModelData& data, int followRail, boo
         slot->obj->Initialize(slot->model.get());
         slots_.push_back(std::move(slot));
     }
-    MeshSlot& s = *slots_[slotsUsed_++];
+    const size_t index = slotsUsed_++;
+    MeshSlot& s = *slots_[index];
     s.model->UpdateMesh(data.vertices, data.indices);
     s.rail = followRail;
     s.isJoint = isJoint;
+    s.partial = false;
     lastVertexCount_   += data.vertices.size();
     lastTriangleCount_ += data.indices.size() / kIndicesPerTriangle;
     // カリング無し（既定）：巻き順に依存せず、下から見上げても道が消えない。
@@ -56,6 +58,7 @@ void RoadRenderSlots::EmitMesh(const Model::ModelData& data, int followRail, boo
     s.obj->SetCamera(camera_);
     s.obj->SetTranslation({ 0.0f, 0.0f, 0.0f });
     s.obj->Update();
+    return index;
 }
 
 size_t RoadRenderSlots::EmitMeshSlot(const Model::ModelData& data, int followRail, uint32_t textureSrv, const Vector4& color){
@@ -78,6 +81,7 @@ size_t RoadRenderSlots::EmitMeshSlot(const Model::ModelData& data, int followRai
     s.model->UpdateMesh(data.vertices, data.indices);
     s.rail = followRail;
     s.isJoint = false;
+    s.partial = false;
     lastVertexCount_   += data.vertices.size();
     lastTriangleCount_ += data.indices.size() / kIndicesPerTriangle;
     s.obj->SetPipelineType(PipelineType::Object3D_CullNone);
@@ -142,13 +146,15 @@ void RoadRenderSlots::SetCullNone(bool cullNone){
 // 毎フレーム：動くレールの animOffset に追従し、カメラ行列を焼き直す
 void RoadRenderSlots::Update(const std::vector<SplineRail>& rails, bool playMode){
     // 「後から出現する道」はプレイ中だけ隠す/せり上げる（エディタでは普通に見せて編集できるように）
-    // レール r の出現状態 → 隠すか(true/false) と 追加の沈み込みY を返す
-    auto appearOffset = [&](int r, bool& outHidden) -> float {
+    // レール r の出現状態 → 隠すか(true/false) と 追加の沈み込みY を返す。
+    //   転がって敷かれる道は沈めない：本体（partial）は RoadMesh が途中まで作り直し、それ以外（つなぎ目など）は敷き終わるまで隠す
+    auto appearOffset = [&](int r, bool& outHidden, bool partial) -> float {
         outHidden = false;
         if ( !playMode || r < 0 || r >= ( int ) rails.size() ) return 0.0f;
         const SplineRail& rail = rails[r];
         if ( !rail.HasAppear() ) return 0.0f;
         if ( rail.Motion().appearAnim <= kAppearHiddenEps ) { outHidden = true; return 0.0f; }
+        if ( rail.AppearRolls() ) { outHidden = !partial && rail.Motion().appearAnim < 1.0f; return 0.0f; }
         return -( 1.0f - rail.Motion().appearAnim ) * kAppearSinkDepth; // 出現中：下からせり上がる
     };
     if ( rootActive_ ) {
@@ -170,7 +176,7 @@ void RoadRenderSlots::Update(const std::vector<SplineRail>& rails, bool playMode
             // 列車式（animYaw）は「pivot中心の回転」＝回転＋(pivot - pivot*Ry) の平行移動で表す
             const SplineRail& followRail = rails[s.rail];
             Vector3 off = followRail.Motion().animOffset;
-            off.y += appearOffset(s.rail, s.hiddenNow);
+            off.y += appearOffset(s.rail, s.hiddenNow, s.partial);
             if ( followRail.Motion().animYaw != 0.0f ) {
                 float sinYaw = std::sin(followRail.Motion().animYaw), cosYaw = std::cos(followRail.Motion().animYaw);
                 const Vector3& pivot = followRail.Motion().animPivot;
@@ -193,7 +199,7 @@ void RoadRenderSlots::Update(const std::vector<SplineRail>& rails, bool playMode
         if ( s.rail >= 0 && s.rail < ( int ) rails.size() ) {
             const SplineRail& followRail = rails[s.rail];
             Vector3 off = followRail.Motion().animOffset;
-            off.y += appearOffset(s.rail, s.hiddenNow);
+            off.y += appearOffset(s.rail, s.hiddenNow, false);
             Vector3 basePos = s.base;
             if ( followRail.Motion().animYaw != 0.0f ) {
                 // ピース（ジョイント）は位置だけpivot中心で公転させる（自身の回転は据え置き）
