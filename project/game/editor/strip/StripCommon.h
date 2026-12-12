@@ -58,6 +58,25 @@ namespace railstrip {
     }
     // 展開図に描くコインの半径（ピクセル）
     inline float CoinRadiusPx(float cellPx){ return ( std::max )( 4.0f, 0.2f * cellPx ); }
+    // 展開図に描くたまご花の高さ（ピクセル。根元から上へ）
+    inline float FlowerIconPx(float cellPx){ return ( std::max )( 12.0f, 0.75f * cellPx ); }
+    // たまご花の絵：根元 base から上へ size の高さ。緑の茎と葉・ピンクの花びら・白い卵（alpha＝濃さ）
+    inline void DrawFlowerIcon(ImDrawList* draw, ImVec2 base, float size, int alpha){
+        const ImU32 green = IM_COL32(110, 170, 80, alpha);
+        const ImU32 pink  = IM_COL32(250, 165, 185, alpha);
+        const ImU32 egg   = IM_COL32(252, 248, 236, alpha);
+        const ImU32 edge  = IM_COL32(120, 80, 60, alpha);
+        const float cupY = base.y - size * 0.5f;
+        draw->AddLine(base, { base.x, cupY }, green, ( std::max )( 1.5f, size * 0.1f ));
+        draw->AddTriangleFilled({ base.x, base.y - size * 0.2f }, { base.x - size * 0.3f, base.y - size * 0.32f }, { base.x, base.y - size * 0.3f }, green);
+        draw->AddTriangleFilled({ base.x, base.y - size * 0.2f }, { base.x + size * 0.3f, base.y - size * 0.32f }, { base.x, base.y - size * 0.3f }, green);
+        for ( float side : { -1.0f, -0.4f, 0.4f, 1.0f } ) {
+            draw->AddCircleFilled({ base.x + side * size * 0.24f, cupY - size * 0.04f * ( 1.0f - std::fabs(side) ) }, size * 0.13f, pink, 10);
+        }
+        const ImVec2 eggCenter { base.x, cupY - size * 0.2f };
+        draw->AddEllipseFilled(eggCenter, { size * 0.17f, size * 0.23f }, egg, 0.0f, 14);
+        draw->AddEllipse(eggCenter, { size * 0.17f, size * 0.23f }, edge, 0.0f, 14, 1.0f);
+    }
 
     // ブロックの色（モデルの見た目に近い色）
     //   ブロックの種類の番号と同じ順の表（RGB。最後の 1 つは表の外の番号＝台座）

@@ -70,7 +70,7 @@ int StripControls::DrawHeader(const StripContext& context, StripState& state) co
     ImGui::SetNextItemWidth(( std::min )( 300.0f, ImGui::GetContentRegionAvail().x ));
     if ( ImGui::BeginCombo("##stripRail", preview) ) {
         // 置いてある物の数をレールごとに数える（どのレールに何があるかの目安）
-        std::vector<int> blockCount(railCount, 0), enemyCount(railCount, 0), coinCount(railCount, 0);
+        std::vector<int> blockCount(railCount, 0), enemyCount(railCount, 0), coinCount(railCount, 0), flowerCount(railCount, 0);
         for ( const BlockData& block : context.railEditor->GetBlocks() ) {
             if ( block.rail >= 0 && block.rail < railCount ) { ++blockCount[block.rail]; }
         }
@@ -80,13 +80,16 @@ int StripControls::DrawHeader(const StripContext& context, StripState& state) co
         for ( const CoinData& coin : context.railEditor->GetCoins() ) {
             if ( coin.rail >= 0 && coin.rail < railCount ) { ++coinCount[coin.rail]; }
         }
+        for ( const EggFlowerData& flower : context.railEditor->GetEggFlowers() ) {
+            if ( flower.rail >= 0 && flower.rail < railCount ) { ++flowerCount[flower.rail]; }
+        }
         for ( int i = 0; i < railCount; ++i ) {
             const bool usable = RailUsable(rails[i]);
             char label[160];
             if ( usable ) {
-                std::snprintf(label, sizeof(label), "Rail %d  [%s] %.1fm   ブロック%d 敵%d コイン%d%s",
+                std::snprintf(label, sizeof(label), "Rail %d  [%s] %.1fm   ブロック%d 敵%d コイン%d 花%d%s",
                     i, typeText(rails[i]), rails[i].GetLength(),
-                    blockCount[i], enemyCount[i], coinCount[i],
+                    blockCount[i], enemyCount[i], coinCount[i], flowerCount[i],
                     rails[i].Config().visible ? "" : "  (見えないレール)");
             } else {
                 std::snprintf(label, sizeof(label), "Rail %d  (点が足りない)", i);
@@ -204,6 +207,8 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
     ImGui::RadioButton("敵 (E)", &toolIndex, 1);
     SameLineIfFits("コイン (C)", radioExtra, rowRight);
     ImGui::RadioButton("コイン (C)", &toolIndex, 2);
+    SameLineIfFits("たまご花 (H)", radioExtra, rowRight);
+    ImGui::RadioButton("たまご花 (H)", &toolIndex, 3);
     // 道具が変わった時の「途中の操作をやめる」は、変化を見た RailStripPanel が行う
     state.tool = ( StripTool ) toolIndex;
 
@@ -224,6 +229,8 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
                 state.enemyType = kEnemyTypes[i];
             }
         }
+    } else if ( state.tool == StripTool::Flower ) {
+        ImGui::TextDisabled("卵が何度でも実る花（触れると卵が 1 個増える）。高さはマウスの位置の段の床");
     } else {
         ImGui::TextDisabled("高さはマウスの位置で決まります");
     }
@@ -257,7 +264,7 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
     if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) {
         ImGui::SetTooltip(state.tool == StripTool::Enemy
             ? "敵の配置と設定だけを戻す/やり直す（敵エディタの「元に戻す」と同じ履歴）"
-            : "ブロック・コイン・レールの編集を戻す/やり直す（Ctrl+Z / Ctrl+Y と同じ履歴）");
+            : "ブロック・コイン・たまご花・レールの編集を戻す/やり直す（Ctrl+Z / Ctrl+Y と同じ履歴）");
     }
 
     ImGui::EndDisabled();
@@ -276,9 +283,11 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
             "　　　橙の■をドラッグ=動ける範囲 / 右クリック=メニュー / Delete=選んでいる敵を消す\n"
             "　　　数字 1〜3=種類 / Ctrl+Z・Ctrl+Y=敵の操作を戻す・やり直す（展開図の上で）\n"
             "【コイン】左クリック=置く（高さはマウスの位置） / ドラッグ=移動 / 右クリック=消す\n"
+            "【たまご花】左クリック=置く（高さはマウスの段の床） / ドラッグ=移動 / 右クリック=消す\n"
+            "　　　　　　触った花は配置エディタの「たまご花」で選ばれる（横のずれ・育つ時間はそこで）\n"
             "【共通】ホイール=拡大 / 中ボタンドラッグ=表示を動かす / F=カメラを指している場所へ\n"
             "　　　　Alt を押している間は 0.5m 刻みに吸着しない（敵・コイン）\n"
-            "　　　　B / E / C=道具の切り替え / 下の帯の「<R3」「R5>」「→R8」=つながっているレールを開く");
+            "　　　　B / E / C / H=道具の切り替え / 下の帯の「<R3」「R5>」「→R8」=つながっているレールを開く");
     }
 
     if ( !context.editable ) {

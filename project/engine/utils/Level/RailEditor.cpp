@@ -112,6 +112,9 @@ void RailEditor::OnMapChanged(){
     initialTypes_   = data_->railTypes;
     initialMotions_ = data_->railMotions;
     initialCoins_   = data_->coins;
+    initialEggFlowers_ = data_->eggFlowers;
+    selectedEggFlower_ = -1;
+    ++eggFlowerVersion_; // 読み込んだ花でゲーム側を作り直す
     initialBlocks_  = data_->blocks;
     initialEnemies_ = data_->enemies;
     // 別のマップになったのでレールの固定IDを振り直す（前のマップの付け替え待ちも捨てる）
@@ -891,6 +894,13 @@ void RailEditor::EraseRail(int idx){
 	for ( auto& coin : data_->coins ) {
 		if ( coin.rail > idx ) { --coin.rail; }
 	}
+	// たまご花も同じ
+	std::erase_if(data_->eggFlowers, [idx](const EggFlowerData& flower){ return flower.rail == idx; });
+	for ( auto& flower : data_->eggFlowers ) {
+		if ( flower.rail > idx ) { --flower.rail; }
+	}
+	selectedEggFlower_ = -1;
+	++eggFlowerVersion_;
 	// ブロックも同様に付け替え
 	std::erase_if(data_->blocks, [idx](const BlockData& block){ return block.rail == idx; });
 	for ( auto& block : data_->blocks ) {
@@ -2076,6 +2086,7 @@ RailEditor::RailSnapshot RailEditor::CaptureSnapshot(){
 	snapshot.motions  = data_->railMotions;
 	snapshot.coins    = data_->coins;
 	snapshot.blocks   = data_->blocks;
+	snapshot.eggFlowers = data_->eggFlowers;
 	snapshot.railIds  = railIds_;
 	snapshot.settings = CaptureRailSettings();
 	snapshot.enemies  = data_->enemies;
@@ -2148,6 +2159,11 @@ void RailEditor::RestoreSnapshot(const RailSnapshot& s){
 	if ( !s.motions.empty() ) { data_->railMotions = s.motions; } // 動くレール設定も復元
 	data_->coins = s.coins; // コイン配置も復元（レール削除のUndoでrail番号がズレないように）
 	data_->blocks = s.blocks; // ブロック配置も復元
+	if ( data_->eggFlowers != s.eggFlowers ) { // たまご花も復元
+		data_->eggFlowers = s.eggFlowers;
+		if ( selectedEggFlower_ >= ( int ) data_->eggFlowers.size() ) { selectedEggFlower_ = -1; }
+		++eggFlowerVersion_;
+	}
 	if ( structureChanges ) {
 		ApplyRailSettings(s.settings);
 		data_->startRailIndex = s.startRail;
@@ -2193,6 +2209,7 @@ void RailEditor::CommitIfStable(){
 		&& committed_.types == data_->railTypes
 		&& MotionsEqual(committed_.motions, data_->railMotions)
 		&& committed_.coins == data_->coins
+		&& committed_.eggFlowers == data_->eggFlowers
 		&& BlocksEqualForHistory(committed_.blocks, data_->blocks)
 		&& committed_.settings.skins == data_->railSkins ) { // 道の見た目（布ロード）を変えた手も1手として記録する
 		committed_ = CaptureSnapshot();
@@ -2230,6 +2247,7 @@ bool RailEditor::CanResetToInitial() const{
 		&& initialTypes_ == data_->railTypes
 		&& MotionsEqual(initialMotions_, data_->railMotions)
 		&& initialCoins_ == data_->coins
+		&& initialEggFlowers_ == data_->eggFlowers
 		&& BlocksEqualForHistory(initialBlocks_, data_->blocks) );
 }
 
@@ -2251,6 +2269,9 @@ void RailEditor::ResetToInitial(){
 	data_->railTypes   = initialTypes_;
 	data_->railMotions = initialMotions_; // 動くレール設定も初期へ戻す
 	data_->coins       = initialCoins_;   // コイン配置も初期へ戻す
+	data_->eggFlowers  = initialEggFlowers_; // たまご花も初期へ戻す
+	selectedEggFlower_ = -1;
+	++eggFlowerVersion_;
 	data_->blocks      = initialBlocks_;  // ブロック配置も初期へ戻す
 	if ( structureChanges ) { ApplyRailSettings(initialSettings_); }
 	if ( idsKnown ) { railIds_ = initialRailIds_; }
@@ -6024,6 +6045,84 @@ void RailEditor::RestoreAllJoints(){
 }
 
 // =====================================================================
+//  配置エディタの「たまご花」：置く・選んで数値を直す・消す（コインのパネルと同じ形）
+// =====================================================================
+void RailEditor::DrawEggFlowerSection(){
+#ifdef USE_IMGUI
+	if ( !ImGui::CollapsingHeader("たまご花（卵の補充）", ImGuiTreeNodeFlags_DefaultOpen) ) { return; }
+	const int rail = currentEditRailIndex_;
+	auto& flowers = data_->eggFlowers;
+	ImGui::TextWrapped("卵が何度でも実る花です。体が卵に触れると、持っている卵が 1 個増えます。ギミックの手前に置くと、卵切れで止まらなくなります。");
+	int railCount = 0;
+	for ( const auto& flower : flowers ) { if ( flower.rail == rail ) { ++railCount; } }
+	ImGui::Text("この路線: %d本 / マップ全体: %d本", railCount, ( int ) flowers.size());
+
+	// 置く：選んでいる点の所（点を選んでいなければ路線の真ん中）
+	if ( ImGui::Button("この路線に花を置く") && data_->railLines[rail].size() >= 2 ) {
+		SplineRail measure;
+		measure.SetNodes(data_->railLines[rail]);
+		measure.SetLineMode(( rail < ( int ) data_->railLineModes.size() ) ? data_->railLineModes[rail] : 0);
+		measure.BuildDistanceTable();
+		EggFlowerData flower;
+		flower.rail = rail;
+		const int node = selectedRailNode_;
+		flower.dist = ( node >= 0 && node < ( int ) data_->railLines[rail].size() )
+			? measure.GetClosestDistance(data_->railLines[rail][node]) : measure.GetLength() * 0.5f;
+		flowers.push_back(flower);
+		selectedEggFlower_ = ( int ) flowers.size() - 1;
+		++eggFlowerVersion_;
+	}
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("選んでいる点の所に 1 本置きます（点を選んでいない時は、路線の真ん中）"); }
+	ImGui::SameLine();
+	if ( ImGui::Button("この路線の花を全部消す") ) {
+		std::erase_if(flowers, [rail](const EggFlowerData& flower){ return flower.rail == rail; });
+		selectedEggFlower_ = -1;
+		++eggFlowerVersion_;
+	}
+
+	// 一覧（この路線の花）：選ぶと下で数値を直せる。選んだ花は Game View で光る
+	for ( int i = 0; i < ( int ) flowers.size(); ++i ) {
+		if ( flowers[i].rail != rail ) { continue; }
+		char label[64];
+		snprintf(label, sizeof(label), "花 %d（%.1fm）##eggFlower%d", i, flowers[i].dist, i);
+		if ( ImGui::Selectable(label, selectedEggFlower_ == i) ) { selectedEggFlower_ = i; }
+	}
+	if ( selectedEggFlower_ >= 0 && selectedEggFlower_ < ( int ) flowers.size() ) {
+		EggFlowerData& flower = flowers[selectedEggFlower_];
+		const EggFlowerData before = flower;
+		float length = 0.0f;
+		const auto& line = data_->railLines[( flower.rail >= 0 && flower.rail < ( int ) data_->railLines.size() ) ? flower.rail : rail];
+		for ( size_t k = 1; k < line.size(); ++k ) {
+			const float dx = line[k].x - line[k - 1].x, dy = line[k].y - line[k - 1].y, dz = line[k].z - line[k - 1].z;
+			length += std::sqrt(dx * dx + dy * dy + dz * dz);
+		}
+		ImGui::Text("花 %d（路線 %d）", selectedEggFlower_, flower.rail);
+		ImGui::PushItemWidth(160.0f);
+		ImGui::SliderFloat("距離(m)##eggFlower", &flower.dist, 0.0f, ( std::max )( length, 0.1f ), "%.2f");
+		ImGui::DragFloat("高さ(m)##eggFlower", &flower.height, 0.02f, -2.0f, 6.0f, "%.2f");
+		ImGui::DragFloat("横のずれ(m)##eggFlower", &flower.side, 0.02f, -3.0f, 3.0f, "%.2f");
+		if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("道幅の向きにずらす（道の端に生やす時）。＋で道の右"); }
+		ImGui::DragFloat("育つ時間(秒)##eggFlower", &flower.regrow, 0.05f, 0.2f, 10.0f, "%.2f");
+		if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("取ってから、次の卵が実るまで"); }
+		ImGui::PopItemWidth();
+		if ( !( flower == before ) ) { ++eggFlowerVersion_; }
+		if ( ImGui::Button("この花を消す") ) {
+			flowers.erase(flowers.begin() + selectedEggFlower_);
+			selectedEggFlower_ = -1;
+			++eggFlowerVersion_;
+		}
+	}
+	if ( !flowers.empty() && ImGui::Button("全部の花を消す") ) {
+		flowers.clear();
+		selectedEggFlower_ = -1;
+		++eggFlowerVersion_;
+	}
+	ImGui::TextDisabled("※エディタ中も実った形で表示。Play 開始・やりなおしで全部実り直す");
+	ImGui::Separator();
+#endif
+}
+
+// =====================================================================
 //  配置エディタ（コイン・ブロック専用ウィンドウ）
 //   「置く」系の作業をレール編集から分離して集約。ドッキングで
 //   レールエディタの隣に並べたり、外に出したりできる
@@ -6096,6 +6195,7 @@ void RailEditor::DrawItemWindow(){
 		ImGui::TextDisabled("※エディタ中も表示。Playで触れると取得（Play開始のたびに復活）");
 		ImGui::Separator();
 	}
+	DrawEggFlowerSection();
 	// --- ブロック（乗れる/ぶつかる1m角。マリオメーカー風のペイント配置）---
 	if ( ImGui::CollapsingHeader("ブロック（乗れる/ぶつかる）", ImGuiTreeNodeFlags_DefaultOpen) ) {
 		bool paintOn = blockPaintMode_;

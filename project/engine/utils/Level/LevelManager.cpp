@@ -154,6 +154,14 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
     }
     rootJson["coins"] = coinArray;
 
+    // たまご花（卵の補充ポイント）の配置
+    json flowerArray = json::array();
+    for ( const auto& flower : levelData.eggFlowers ) {
+        flowerArray.push_back({ { "rail", flower.rail }, { "dist", flower.dist }, { "height", flower.height },
+                                { "side", flower.side }, { "regrow", flower.regrow } });
+    }
+    rootJson["eggFlowers"] = flowerArray;
+
     // ブロック（乗れる/ぶつかる1m角）の配置
     json blockArray = json::array();
     for ( const auto& block : levelData.blocks ) {
@@ -448,6 +456,18 @@ LevelData LevelManager::Load(const std::string& fileName){
             coin.dist   = coinJson.value("dist", 0.0f);
             coin.height = coinJson.value("height", 1.0f);
             levelData.coins.push_back(coin);
+        }
+    }
+    // たまご花（キーが無い古いマップは、花なし）
+    if ( rootJson.contains("eggFlowers") && rootJson["eggFlowers"].is_array() ) {
+        for ( const auto& flowerJson : rootJson["eggFlowers"] ) {
+            EggFlowerData flower;
+            flower.rail   = flowerJson.value("rail", flower.rail);
+            flower.dist   = flowerJson.value("dist", flower.dist);
+            flower.height = flowerJson.value("height", flower.height);
+            flower.side   = flowerJson.value("side", flower.side);
+            flower.regrow = flowerJson.value("regrow", flower.regrow);
+            levelData.eggFlowers.push_back(flower);
         }
     }
     // ブロックを読み込む（キーが無い旧JSONはブロックなし）

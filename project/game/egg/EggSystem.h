@@ -42,6 +42,10 @@ public:
     // しゃがみ等で「産む」：お腹が1以上なら1匹を卵(Held)にして birthPos に生む。産んだら true。
     //   持っている卵が満杯なら一番古い卵を割って捨ててから生む（常に産める）。
     bool LayEgg(const KazumimiEngine::Vector3& birthPos);
+    // 持っている卵を直接 1 個増やす（たまご花）。お腹は減らさない。満杯なら false で何もしない（古い卵は割らない）。
+    //   卵は from に生まれ、列へぴょんと飛んで入る（産卵の SDF の演出は使わない）
+    bool AddHeldEgg(const KazumimiEngine::Vector3& from);
+    bool IsHeldFull() const { return HeldCount() >= kMaxEggs; }
     // 産卵演出中か（プレイヤーの EggLay アニメ切り替えに使う）
     bool IsBirthActive() const{ return birthTimer_ >= 0.0f; }
 
@@ -171,6 +175,8 @@ private:
     std::unique_ptr<KazumimiEngine::Obj3d> AcquireVisual(const std::string& modelName);
     // 使い終わった 1 個をプールへ返す（上限を超える分は捨てる）
     void ReleaseVisual(const std::string& modelName, std::unique_ptr<KazumimiEngine::Obj3d> visual);
+    // 卵を 1 個作って列の最後に入れる（見た目はプールから）。LayEgg と AddHeldEgg の共通の所
+    Egg* CreateHeldEgg(const KazumimiEngine::Vector3& birthPos);
     float trailTimer_ = 0.0f; // 一定間隔でトレイルを出すためのタイマー
 
     // --- 吐き出し弾（飲んだ敵をそのまま前方へ発射。モンスターボール柄の球）---

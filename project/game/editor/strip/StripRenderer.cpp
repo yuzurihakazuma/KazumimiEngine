@@ -312,6 +312,31 @@ void StripRenderer::DrawCoins(const StripContext& context, const StripState& sta
 }
 
 // ----------------------------------------------------------------
+//  たまご花
+// ----------------------------------------------------------------
+void StripRenderer::DrawEggFlowers(const StripContext& context, const StripState& state, const StripLayout& layout,
+                                   int draggedFlower, const EggFlowerData& draggedData){
+#ifdef USE_IMGUI
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const auto& flowers = context.railEditor->GetEggFlowers();
+    const int selected = context.railEditor->GetSelectedEggFlower();
+    const float size = FlowerIconPx(layout.cellPx);
+    for ( int i = 0; i < ( int ) flowers.size(); ++i ) {
+        const EggFlowerData& flower = ( i == draggedFlower ) ? draggedData : flowers[i];
+        if ( flower.rail != state.currentRail ) continue;
+        const ImVec2 base { layout.DistToX(ShownDist(flower.dist, layout.railLength)), layout.HeightToY(flower.height) };
+        DrawFlowerIcon(draw, base, size, 255);
+        if ( i == selected ) {
+            draw->AddRect({ base.x - size * 0.5f - 2.0f, base.y - size - 2.0f }, { base.x + size * 0.5f + 2.0f, base.y + 2.0f },
+                          IM_COL32(255, 220, 60, 255), 3.0f, 0, 1.5f);
+        }
+    }
+#else
+    ( void ) context; ( void ) state; ( void ) layout; ( void ) draggedFlower; ( void ) draggedData;
+#endif
+}
+
+// ----------------------------------------------------------------
 //  敵（体・番号と名前・動ける範囲）
 // ----------------------------------------------------------------
 void StripRenderer::DrawEnemies(const StripContext& context, const StripState& state, const StripLayout& layout){

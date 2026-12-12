@@ -16,6 +16,7 @@
 #include "game/clear/ClearFlow.h"
 #include "engine/3d/Skybox.h"
 #include "game/stage/CoinSystem.h"
+#include "game/stage/EggFlowerSystem.h"
 #include "game/stage/BlockSystem.h"
 #include "game/stage/StageObstacles.h"
 #include "game/stage/StageIntroSequence.h"
@@ -92,6 +93,7 @@ private:
 	void SyncRailsLive();          // レール編集のライブ同期（ドラッグ中は10Hzの軽量同期）
 	void SyncEnemyEdits();         // マップ読込の敵配置の復元・敵エディタの変更
 	void SyncBlockEdits();         // ブロック配置のライブ同期
+	void SyncEggFlowerEdits();     // たまご花の配置のライブ同期
 	void HandleCameraRequests();   // 「カメラをここへ」・カメラエディタからの画角
 	// エディタの最新レールから railField_ を作り直し、敵・コイン・ブロックも配置し直す。
 	//   simple=true はドラッグ中の軽量同期（道は簡易リボン・敵の再配置なし）
@@ -137,6 +139,8 @@ private:
 	StageIntroSequence intro_;    // ステージ開始の演技（遷移の合図で動く）
 	StageBackdrop  backdrop_;     // ステージ全体のクラフトの背景（地面・空・丘・雲・木・柵・草花）
 	CoinSystem     coinSystem_;   // 収集物（コイン）
+	EggFlowerSystem eggFlowers_;  // たまご花（卵が何度でも実る補充ポイント）
+	int lastEggFlowerVersion_ = -1; // たまご花の配置のライブ同期用
 	BlockSystem    blockSystem_;  // 乗れる/ぶつかるブロック
 	StageObstacles obstacles_;    // 卵・吐き出し弾の壁・地面判定（ブロック＋道）
 	int lastBlockVersion_ = -1;   // ブロック編集のライブ同期用（レール全体は作り直さない）

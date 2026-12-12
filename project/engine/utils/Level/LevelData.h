@@ -121,6 +121,16 @@ struct CoinData {
     bool operator==(const CoinData&) const = default; // Undo履歴の変化検知用
 };
 
+// たまご花 1 本：卵が何度でも実る補充ポイント。コインと同じく「レール・距離・高さ」で置く（レールを動かしても道について来る）
+struct EggFlowerData {
+    int   rail   = 0;    // 置くレールの番号
+    float dist   = 0.0f; // レール上の距離(m)
+    float height = 0.0f; // レールの線からの高さ(m)。0＝地面に生える
+    float side   = 0.0f; // 道幅の向きのずれ(m)。道の端に生やす時
+    float regrow = 1.5f; // 取ってから次の卵が実るまで(秒)
+    bool operator==(const EggFlowerData&) const = default; // 元に戻すの変化を見る
+};
+
 // ブロック1個：レール上の距離＋高さ段数で置く1m角の足場/壁（マリオメーカー風配置）。
 //   dist は1mグリッドに吸着した値。level=0 がレール面の上、1 でその1段上…
 struct BlockData {
@@ -196,6 +206,8 @@ struct LevelData{
     // 各レールの「後から出現する道」設定（railLines と同じ並び）
     //   -1=最初からある / >=0 = そのレール番号にプレイヤーが乗ったら出現する / kAppearByLever＝レバーが倒れたら出現する
     std::vector<int> railAppearTriggers;
+    // たまご花（卵が何度でも実る補充ポイント）の配置。JSON の "eggFlowers"
+    std::vector<EggFlowerData> eggFlowers;
     // railAppearTriggers の「レバーで出す」（出し入れはパネル「レバー」の「出す道」がする。これは編集の目印）
     static constexpr int kAppearByLever = -3;
 

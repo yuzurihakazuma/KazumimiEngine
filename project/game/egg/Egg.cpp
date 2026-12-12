@@ -1,5 +1,6 @@
 #include "game/egg/Egg.h"
 #include "engine/3d/obj/Obj3d.h"
+#include "engine/math/MathUtil.h"
 #include <algorithm>
 #include <cmath>
 
@@ -77,7 +78,13 @@ void Egg::Update(float dt){
         // 生まれた直後は小さく→通常サイズへ膨らむ（ポンッと出る演出）
         float born = 1.0f - ( bornTimer_ / kBornTime ); // 0→1
         float growScale = kBornMinScale + kBornGrowScale * std::clamp(born, 0.0f, 1.0f);
-        obj_->SetTranslation(pos_);
+        // 列へぴょんと入る山（見た目だけ。並ぶ位置・当たりの位置は変えない）
+        float hop = 0.0f;
+        if ( hopTimer_ < hopTime_ ) {
+            hopTimer_ += dt;
+            hop = hopHeight_ * std::sin(std::clamp(hopTimer_ / hopTime_, 0.0f, 1.0f) * Math::kPi);
+        }
+        obj_->SetTranslation({ pos_.x, pos_.y + hop, pos_.z });
         obj_->SetScale({ baseScale_.x * growScale, baseScale_.y * growScale, baseScale_.z * growScale });
         obj_->SetRotation({ 0.0f, spinAngle_, 0.0f });
         obj_->Update();

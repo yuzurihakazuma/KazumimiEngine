@@ -55,6 +55,8 @@ namespace {
     constexpr float kWarmupHideY      = -10000.0f; // 下準備の描画で、見えない所に置く高さ(m)
     constexpr int   kBirthWarmupDraws = 3;         // 産卵演出の下準備で描く回数
     constexpr float kEggModelScale    = 0.7f;      // 卵のモデルの大きさの倍率
+    constexpr float kFlowerHopHeight  = 0.9f;      // たまご花から列へ入る時の山の高さ(m)
+    constexpr float kFlowerHopTime    = 0.45f;     // たまご花から列へ入る山の時間(秒)
     constexpr float kDefaultShininess = 32.0f;     // マテリアルが無い時のつや
     constexpr float kDirEpsilon       = 1e-3f;     // 向きが無いとみなす長さ
     constexpr float kMoveEpsilon      = 1e-5f;     // 動いていないとみなす長さ(m)・時間(秒)
@@ -317,17 +319,7 @@ bool EggSystem::LayEgg(const Vector3& birthPos){
         }
     }
 
-    auto egg = std::make_unique<Egg>(birthPos);
-
-    // 実体（見た目）：専用の卵モデル（resources/egg/egg.obj）を使う。
-    //   ※以前は "sphere" を潰して代用していたが、"sphere" は敵とも共有しているモデルのため
-    //   色を変えると敵まで一緒に染まってしまっていた。専用モデルにしたことでその干渉も無くなる。
-    const Vector3 baseScale = { kEggModelScale, kEggModelScale, kEggModelScale }; // モデル自体が卵の形なので均等スケールでOK
-    if ( auto obj = AcquireVisual(kEggModel) ) { // プールから（実行中には作らない。消える時に返す）
-        obj->SetScale(baseScale);
-        egg->AttachVisual(std::move(obj), baseScale);
-    }
-    eggs_.push_back(std::move(egg));
+    CreateHeldEgg(birthPos);
 
     // 産卵エロージョン演出を開始：実体メッシュを隠し、SDFの卵を「芯から育てる」。
     //   育ちきったら Update が実体メッシュへバトンタッチする
@@ -352,6 +344,29 @@ bool EggSystem::LayEgg(const Vector3& birthPos){
         birthEgg_->SetVisualHidden(true);
         birthEgg_->SetSpinPaused(true); // 交代が終わるまで回さない（SDF の卵と模様の向きをそろえる）
     }
+    return true;
+}
+
+// 卵を 1 個作って列の最後に入れる
+Egg* EggSystem::CreateHeldEgg(const Vector3& birthPos){
+    auto egg = std::make_unique<Egg>(birthPos);
+    // 実体（見た目）：専用の卵モデル（resources/egg/egg.obj）を使う。
+    //   ※以前は "sphere" を潰して代用していたが、"sphere" は敵とも共有しているモデルのため
+    //   色を変えると敵まで一緒に染まってしまっていた。専用モデルにしたことでその干渉も無くなる。
+    const Vector3 baseScale = { kEggModelScale, kEggModelScale, kEggModelScale }; // モデル自体が卵の形なので均等スケールでOK
+    if ( auto obj = AcquireVisual(kEggModel) ) { // プールから（実行中には作らない。消える時に返す）
+        obj->SetScale(baseScale);
+        egg->AttachVisual(std::move(obj), baseScale);
+    }
+    eggs_.push_back(std::move(egg));
+    return eggs_.back().get();
+}
+
+// たまご花：持っている卵を直接 1 個。満杯なら取らない（産む時と違い、古い卵を割らない）
+bool EggSystem::AddHeldEgg(const Vector3& from){
+    if ( IsHeldFull() ) { return false; }
+    Egg* egg = CreateHeldEgg(from);
+    egg->StartHop(kFlowerHopHeight, kFlowerHopTime);
     return true;
 }
 

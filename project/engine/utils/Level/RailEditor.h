@@ -77,6 +77,30 @@ public:
     int GetGoalNode() const{ return data_->goalNodeIndex; }
     const std::vector<LevelCameraZone>& GetCameraZones() const{ return data_->cameraZones; }
     const std::vector<CoinData>& GetCoins() const{ return data_->coins; } // 収集物（コイン）の配置
+    const std::vector<EggFlowerData>& GetEggFlowers() const{ return data_->eggFlowers; } // たまご花の配置
+    int  GetEggFlowerVersion() const{ return eggFlowerVersion_; } // たまご花の編集の世代番号（ゲーム側が作り直しを検知）
+    int  GetSelectedEggFlower() const{ return selectedEggFlower_; } // 配置エディタで選んでいる花（-1＝なし）
+    // 展開図から：花を 1 本足す（足した番号を返す。レールが無ければ -1）・動かす・消す・選ぶ
+    int  AddEggFlower(const EggFlowerData& flower){
+        if ( !data_ || flower.rail < 0 || flower.rail >= ( int ) data_->railLines.size() ) return -1;
+        data_->eggFlowers.push_back(flower);
+        ++eggFlowerVersion_;
+        return ( int ) data_->eggFlowers.size() - 1;
+    }
+    void SetEggFlowerAt(int index, const EggFlowerData& flower){
+        if ( !data_ || index < 0 || index >= ( int ) data_->eggFlowers.size() ) return;
+        if ( flower.rail < 0 || flower.rail >= ( int ) data_->railLines.size() ) return;
+        data_->eggFlowers[index] = flower;
+        ++eggFlowerVersion_;
+    }
+    void RemoveEggFlowerAt(int index){
+        if ( !data_ || index < 0 || index >= ( int ) data_->eggFlowers.size() ) return;
+        data_->eggFlowers.erase(data_->eggFlowers.begin() + index);
+        if ( selectedEggFlower_ == index ) { selectedEggFlower_ = -1; }
+        else if ( selectedEggFlower_ > index ) { --selectedEggFlower_; }
+        ++eggFlowerVersion_;
+    }
+    void SelectEggFlower(int index){ selectedEggFlower_ = index; }
 
     // --- ブロック（乗れる/ぶつかる1m角。マリオメーカー風のGame Viewペイント配置）---
     const std::vector<BlockData>& GetBlocks() const{ return data_->blocks; }
@@ -506,6 +530,9 @@ private:
 
     // ブロック編集（配置物タブ／Game Viewペイント）
     int  blockVersion_ = 0;       // 編集のたびに増やし、ゲーム側が作り直しを検知する
+    int  eggFlowerVersion_ = 0;   // たまご花の編集のたびに増やす（ゲーム側の作り直し・未保存の印）
+    int  selectedEggFlower_ = -1; // 配置エディタで選んでいるたまご花
+    void DrawEggFlowerSection();  // 配置エディタの「たまご花」
     bool blockPaintMode_ = false; // Game View クリックで配置/削除するモード
     bool blockPaintErase_ = false; // true=消しゴムモード（クリックで必ず消す）
     int  blockPaintType_ = 0;      // 置くブロックの種類（BlockData::type）
@@ -626,6 +653,7 @@ private:
         std::vector<Vector4> motions; // 動くレール設定も履歴に含める
         std::vector<CoinData> coins;  // コイン配置も履歴に含める（レール削除のUndoでズレないように）
         std::vector<BlockData> blocks; // ブロック配置も履歴に含める（ペイントのやり直しができる）
+        std::vector<EggFlowerData> eggFlowers; // たまご花の配置も履歴に含める
         // --- レールの数や並びが変わる手を戻す時だけ使うもの ---
         std::vector<int> railIds;            // その時のレールの固定ID（並びの変化を正確に知るため）
         RailSettings settings;               // レールごとの設定
@@ -653,6 +681,7 @@ private:
     std::vector<int>     initialTypes_;
     std::vector<Vector4> initialMotions_;
     std::vector<CoinData> initialCoins_;
+    std::vector<EggFlowerData> initialEggFlowers_;
     std::vector<BlockData> initialBlocks_;
     std::vector<LevelEnemyData> initialEnemies_;
     std::vector<int> initialRailIds_;

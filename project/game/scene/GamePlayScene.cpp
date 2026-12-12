@@ -102,6 +102,8 @@ namespace {
 	constexpr float kSpringPuffRise = 0.6f;     // ジャンプ台の粒の上の速さ
 	constexpr float kLandPuffSpread = 1.7f;     // 着地の粒の横の速さ
 	constexpr float kLeverPuffClear = 0.45f;    // レバーが倒れた時の粒を出す、台の真ん中からの距離(m)
+	constexpr float kFlowerPuffClear = 0.2f;    // たまご花の卵を取った時の粒を出す、卵の真ん中からの距離(m)
+	const Vector4 kFlowerPuffColor { 0.98f, 0.97f, 0.94f, 1.0f }; // たまご花の卵を取った時の白いけむり
 	constexpr int kCoinPuffCount = 5;           // コインを取った粒の数
 	constexpr float kCoinPuffSpread = 1.3f;     // コインを取った粒の横の速さ
 	constexpr float kCoinPuffRise = 2.2f;       // コインを取った粒の上の速さ
@@ -232,6 +234,11 @@ void GamePlayScene::OnInitialize(){
 		SpawnPuffRing(at, kPuffCountSmall, kLeverPuffClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
 	};
 	lever_.Initialize(leverContext, kStageName);
+	// たまご花：取った瞬間に白いけむりがぽんと出る
+	eggFlowers_.Initialize(textures_["noise0"].srvIndex);
+	eggFlowers_.OnTaken().Connect([this](const Vector3& at){
+		SpawnPuffRing(at, kPuffCountSmall, kFlowerPuffClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kFlowerPuffColor);
+	});
 	SetupClear();
 	// 操作開始の「スタート！」
 	startPop_ = Sprite::Create(TextureManager::GetInstance()->Load("resources/ui/start_pop.png").srvIndex, { 0.0f, 0.0f },
@@ -521,6 +528,7 @@ void GamePlayScene::SyncFromEditors(){
 
 	SyncEnemyEdits();
 	SyncBlockEdits();
+	SyncEggFlowerEdits();
 	HandleCameraRequests();
 }
 
@@ -580,6 +588,15 @@ void GamePlayScene::SyncEnemyEdits(){
 		editorManager->SetEditorEnemyData(EnemyLevelConvert::ToLevelEnemies(enemyEditor_->GetSpawnDatas()));
 		SpawnEnemies();
 	}
+}
+
+// たまご花のライブ同期：配置エディタで置く・動かす・消すたびに花だけ作り直す
+void GamePlayScene::SyncEggFlowerEdits(){
+	EditorManager* editorManager = EditorManager::GetInstance();
+	const int version = editorManager->GetEditorEggFlowerVersion();
+	if ( version == lastEggFlowerVersion_ ) return;
+	lastEggFlowerVersion_ = version;
+	eggFlowers_.Sync(editorManager->GetEditorEggFlowers(), railField_.GetRails());
 }
 
 // ブロックのライブ同期：ペイント配置/削除のたびにブロックだけ作り直す
@@ -680,6 +697,8 @@ void GamePlayScene::SyncRailsFromEditor(bool simple){
 	camCtrl_.Sync(editorManager->GetEditorCameraZones(), railField_.GetRails());
 	camCtrl_.SyncRailCameras(editorManager->GetEditorRailCameras()); // レールごとのカメラ
 	coinSystem_.Sync(editorManager->GetEditorCoins(), railField_.GetRails());
+	eggFlowers_.Sync(editorManager->GetEditorEggFlowers(), railField_.GetRails()); // たまご花も道について来る
+	lastEggFlowerVersion_ = editorManager->GetEditorEggFlowerVersion();
 	blockSystem_.Sync(editorManager->GetEditorBlocks(), &railField_.GetRails());
 	lastBlockVersion_ = editorManager->GetEditorBlockVersion();
 	if ( player_ ) { player_->SetBlocks(&blockSystem_); }
@@ -767,6 +786,7 @@ void GamePlayScene::OnPlayStart(){
 	aimThrow_.Reset();       // 構え状態を解除
 	swallow_.Reset();        // 舌アクションを解除（敵が作り直されるので target_ を確実に手放す）
 	coinSystem_.ResetPlay(); // コインを全部復活させる
+	eggFlowers_.ResetPlay(); // たまご花を全部実った状態に
 	coinFlight_.Clear();     // 飛んでいるコインを消す（表示を実際の数に合わせる）
 	hud_.HideNow();          // HUD は左に隠して始める（止まっていれば出てくる）
 	blockSystem_.ResetPlay(); // ？ブロックを未使用に戻す
@@ -786,6 +806,7 @@ void GamePlayScene::OnEditStart(){
 	railField_.ResetMotion();
 	testPlayRail_ = -1;      // テストプレイの開始位置上書きは1回で解除（次は通常スタート）
 	coinSystem_.ResetPlay(); // 取得済みコインを復活（エディタで配置が見えなくならないように）
+	eggFlowers_.ResetPlay();
 	coinFlight_.Clear();
 	eggCombo_.Reset();       // ゆれている背景を元の形へ（編集で保存されないように）
 	// カメラ関連の後始末：
@@ -894,6 +915,13 @@ void GamePlayScene::UpdatePlayMode(){
 	combat_.Update(*player_, enemyMgr_, eggSystem_, hitFeel_, GetCamera());               // 当たり判定＋踏みつけ
 	if ( gameOver_.UpdateAfterCombat() ) { return; }                                     // ぶつかった・落ちた → ♡が減る。最後の♡ならここで止まる
 	swallow_.Update(*player_, enemyMgr_, eggSystem_, hitFeel_, GetCamera(), deltaTime);  // 舌・産卵
+	{                                                                                    // たまご花：体が卵に触れたら取る（プレイ中だけ通る所）
+		const int touched = eggFlowers_.FindTouching(player_->GetPosition());
+		if ( touched >= 0 ) {
+			const Vector3 from = eggFlowers_.EggCenter(touched);
+			if ( eggFlowers_.Take(touched, eggSystem_.IsHeldFull()) ) { eggSystem_.AddHeldEgg(from); }
+		}
+	}
 	aimThrow_.Update(*player_, enemyMgr_, eggSystem_, GetCamera(), deltaTime);           // 卵の構え・投げ
 	flip_.CheckEggHits();                                                                // 卵 ×「？」スイッチ → 反転
 	lever_.CheckEggHits();                                                               // 卵 × レバー → 倒れる
@@ -1028,6 +1056,8 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	// 列車・渡し板（動くレールを進めた後）・けむり。橋を見せている間（時間を止めている）も、板の土ぼこりは動かす
 	const float trainDeltaTime = lever_.IsShowing() ? Time::GetInstance()->GetUnscaledDeltaTime() : Time::GetInstance()->GetDeltaTime();
 	trainVisuals_.Update(railField_.GetRails(), GetCamera(), trainDeltaTime, player_->GetCurrentRail());
+	eggFlowers_.Update(railField_.GetRails(), GetCamera(), playing, Time::GetInstance()->GetDeltaTime()); // たまご花（育つ・見た目）
+	if ( !playing ) { eggFlowers_.DrawEditorGuide(editorManager->GetEditorSelectedEggFlower()); } // 配置エディタで選んだ花を光らせる
 	eggCombo_.UpdateVisuals(); // 光る物・飛ぶ物の代役（カメラが決まった後）
 	coinFlight_.UpdateVisuals(); // 浮いている 3D のコイン（カメラが決まった後）
 }
@@ -1089,6 +1119,7 @@ void GamePlayScene::OnDrawInstanced(){
 	blockSystem_.Draw(GetCamera()); // 配置ブロック（見た目グループごとに1ドローコール）
 	backdrop_.Draw(GetCamera());    // ステージのクラフトの背景（モデルごとに1ドローコール）
 	trainVisuals_.Draw(GetCamera()); // 列車と線路
+	eggFlowers_.Draw(GetCamera());   // たまご花
 	eggCombo_.Draw();               // 狙って光っている物・はじけ飛んでいる物（背景の代役）
 	clear_.DrawInstanced(GetCamera()); // クリア演出の紙吹雪
 }
@@ -1189,6 +1220,7 @@ void GamePlayScene::ResetStageForRetry(){
 	combat_.ClearEffects();
 	eggSystem_.Initialize();
 	coinSystem_.ResetPlay();
+	eggFlowers_.ResetPlay(); // たまご花も全部実り直す
 	coinFlight_.Clear();
 	blockSystem_.ResetPlay();
 	flip_.ResetToFront();
@@ -1250,6 +1282,7 @@ void GamePlayScene::DrawHitShapes(){
 	for ( auto& enemy : enemyMgr_.GetEnemies() ) { enemy->DrawHitShape(kEnemyHitShapeColor); }
 	combat_.DrawPlayerHitShape(*player_, kPlayerHitShapeColor);
 	coinSystem_.DrawHitShapes(kCoinHitShapeColor);                              // コインの球
+	eggFlowers_.DrawHitShapes(kCoinHitShapeColor);                              // たまご花の卵の球
 	CoinSystem::DrawPickupBody(player_->GetPosition(), kPickupBodyColor);    // コインを取る体の筒
 	blockSystem_.DrawHitShapes(kBlockHitShapeColor);
 	eggSystem_.DrawHitShapes(kEggHitShapeColor);
@@ -1274,6 +1307,7 @@ void GamePlayScene::OnDrawInspector(){
 	coinFlight_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	clear_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	screenFx_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
+	eggFlowers_.DrawInspector();
 	if ( ImGui::CollapsingHeader("ステージ開始の演技") ) {
 		for ( const char* clip : { "IntroWave", "IntroPush", "IntroJump", "WallBump" } ) {
 			if ( ImGui::Button(clip) ) { avatar_.PlayIntroClip(clip); }

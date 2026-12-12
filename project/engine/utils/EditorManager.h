@@ -166,6 +166,9 @@ public:
 	const std::vector<int>&   GetEditorRailJumpCarries() const; // 動く足場の上でジャンプした時（LevelData::railJumpCarries）
 	const std::vector<float>& GetEditorRailGuideDwells() const; // 停車時間(秒)：往復=両端/片道=出発待ち
 	const std::vector<CoinData>& GetEditorCoins() const; // 収集物（コイン）の配置
+	const std::vector<EggFlowerData>& GetEditorEggFlowers() const; // たまご花の配置
+	int  GetEditorEggFlowerVersion() const;  // たまご花の編集の世代番号（変わったらゲーム側が作り直す）
+	int  GetEditorSelectedEggFlower() const; // 配置エディタで選んでいるたまご花（-1＝なし。Game View で光らせる）
 
 	// --- ブロック（乗れる/ぶつかる1m角。Game Viewペイント配置の橋渡し）---
 	const std::vector<BlockData>& GetEditorBlocks() const;

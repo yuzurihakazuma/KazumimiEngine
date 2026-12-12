@@ -60,6 +60,9 @@ StripLayout StripCanvas::MeasureLayout(const StripContext& context, StripState& 
     for ( const CoinData& coin : context.railEditor->GetCoins() ) {
         if ( coin.rail == state.currentRail ) { highestLevel = ( std::max )( highestLevel, ( int ) std::ceil(coin.height + 0.25f) ); }
     }
+    for ( const EggFlowerData& flower : context.railEditor->GetEggFlowers() ) {
+        if ( flower.rail == state.currentRail ) { highestLevel = ( std::max )( highestLevel, ( int ) std::ceil(flower.height) + 1 ); }
+    }
     int levels = std::clamp(( std::max )( state.visibleLevels, highestLevel ), 1, kMaxLevels);
     // 操作の途中は段数を変えない。段数が変わるとマス目全体が上下にずれ、止まっているマウスの下へ別のマスが来る
     //   （一番上のブロックを消した瞬間に段数が減って、1段下も続けて消えてしまう等）
@@ -156,6 +159,7 @@ StripCanvas::RailRequest StripCanvas::Draw(const StripContext& context, StripSta
     StripRenderer::DrawMarkers(context, state, layout);
     StripRenderer::DrawBlocks(context, state, layout, blockTool_.MovingBlock());
     StripRenderer::DrawCoins(context, state, layout, coinTool_.DraggedCoin(), coinTool_.DraggedData());
+    StripRenderer::DrawEggFlowers(context, state, layout, flowerTool_.DraggedFlower(), flowerTool_.DraggedData());
     StripRenderer::DrawEnemies(context, state, layout);
 
     // --- 操作 ---
@@ -217,6 +221,7 @@ void StripCanvas::HandleKeys(const StripContext& context, StripState& state, con
             if ( ImGui::IsKeyPressed(ImGuiKey_B, false) ) { requested = StripTool::Block; }
             if ( ImGui::IsKeyPressed(ImGuiKey_E, false) ) { requested = StripTool::Enemy; }
             if ( ImGui::IsKeyPressed(ImGuiKey_C, false) ) { requested = StripTool::Coin; }
+            if ( ImGui::IsKeyPressed(ImGuiKey_H, false) ) { requested = StripTool::Flower; } // H＝花
             if ( requested != state.tool ) { state.tool = requested; CancelInteractions(); }
 
             // 数字キー：置く物の種類（ブロック 1〜9 / 敵 1〜3）

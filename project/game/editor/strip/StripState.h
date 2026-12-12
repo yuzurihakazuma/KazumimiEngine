@@ -1,7 +1,7 @@
 #pragma once
 #include "game/enemy/Enemy.h"
 
-enum class StripTool { Block, Enemy, Coin };
+enum class StripTool { Block, Enemy, Coin, Flower };
 
 // =====================================================================
 //  StripState：配置ビュー（レール展開図）の部品どうしで共有する状態

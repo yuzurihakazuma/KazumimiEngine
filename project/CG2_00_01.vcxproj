@@ -398,6 +398,8 @@ exit 0</Command>
     <ClCompile Include="game\gimmick\LeverModel.cpp" />
     <ClCompile Include="game\gimmick\LeverSystem.cpp" />
     <ClCompile Include="game\gimmick\LeverSystemEditor.cpp" />
+    <ClCompile Include="game\stage\EggFlowerSystem.cpp" />
+    <ClCompile Include="game\editor\strip\StripFlowerTool.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -640,6 +642,8 @@ exit 0</Command>
     <ClInclude Include="engine\utils\Level\FoldLayout.h" />
     <ClInclude Include="game\gimmick\LeverModel.h" />
     <ClInclude Include="game\gimmick\LeverSystem.h" />
+    <ClInclude Include="game\stage\EggFlowerSystem.h" />
+    <ClInclude Include="game\editor\strip\StripFlowerTool.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

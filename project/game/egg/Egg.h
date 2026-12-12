@@ -67,6 +67,8 @@ public:
     const KazumimiEngine::Vector3& GetFlightDir() const { return flightDir_; }
     // 回るのを止めておく（SDF の卵から実体へ交代する間。SDF の卵は回らないので、模様の向きをそろえたまま重ねる）
     void SetSpinPaused(bool paused) { spinPaused_ = paused; }
+    // 列へ入る間、見た目だけ山なりに跳ねる（たまご花から来た卵が、花から列へぴょんと飛んで入る）。seconds 秒で height(m) の山
+    void StartHop(float height, float seconds) { hopHeight_ = height; hopTime_ = seconds; hopTimer_ = 0.0f; }
 
 private:
     EggState state_ = EggState::Held;
@@ -84,6 +86,9 @@ private:
     bool     spinPaused_ = false;          // 産卵演出の交代が終わるまで回さない
     float    bornTimer_   = 0.25f;         // 生まれた直後の「ポンッ」と出る演出時間
     float    spinAngle_   = 0.0f;          // 見た目のくるくる回転
+    float    hopHeight_   = 0.0f;          // 列へ入る間の山の高さ（StartHop）
+    float    hopTime_     = 0.0f;          // 山の時間(秒)
+    float    hopTimer_    = 0.0f;          // 山の経過(秒)
 
     KazumimiEngine::Vector3  baseScale_ { 0.4f, 0.4f, 0.4f };
     std::unique_ptr<KazumimiEngine::Obj3d> obj_;           // 実体（見た目）

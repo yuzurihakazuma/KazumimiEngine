@@ -209,6 +209,7 @@ void LevelEditor::LoadAndCreateMap(const std::string& fileName){
 	// OnMapChanged はブロック世代番号も進める（ゲーム側の作り直し通知）ので、
 	// 読み込んだ直後が「未保存」扱いにならないよう監視値をここで揃える
 	lastBlockVersion_ = railEditor_->GetBlockVersion();
+	lastEggFlowerVersion_ = railEditor_->GetEggFlowerVersion();
 	dirty_ = false;
 
 	++mapLoadVersion_; // シーンが敵を読み直す合図
@@ -272,6 +273,10 @@ void LevelEditor::Update(){
 	// ブロック編集（Game Viewペイント）も未保存扱いにする（railVersion と別系統のため個別に監視）
 	if ( railEditor_ && railEditor_->GetBlockVersion() != lastBlockVersion_ ) {
 		lastBlockVersion_ = railEditor_->GetBlockVersion();
+		dirty_ = true;
+	}
+	if ( railEditor_ && railEditor_->GetEggFlowerVersion() != lastEggFlowerVersion_ ) {
+		lastEggFlowerVersion_ = railEditor_->GetEggFlowerVersion();
 		dirty_ = true;
 	}
 

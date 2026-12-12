@@ -1,6 +1,7 @@
 #pragma once
 #include "game/editor/strip/StripBlockTool.h"
 #include "game/editor/strip/StripCoinTool.h"
+#include "game/editor/strip/StripFlowerTool.h"
 #include "game/editor/strip/StripContext.h"
 #include "game/editor/strip/StripEnemyTool.h"
 #include "game/editor/strip/StripLayout.h"
@@ -52,13 +53,14 @@ private:
     void DrawStatusLine(const StripState& state, const StripLayout& layout, const Hover& hover) const;
 
     // 道具（StripTool の番号と同じ並び）。使う時は、基底のポインタで Update / Cancel / IsBusy を呼ぶ
-    static constexpr int kToolCount = 3;
-    std::array<IStripTool*, kToolCount> Tools() { return { &blockTool_, &enemyTool_, &coinTool_ }; }
-    std::array<const IStripTool*, kToolCount> Tools() const { return { &blockTool_, &enemyTool_, &coinTool_ }; }
+    static constexpr int kToolCount = 4;
+    std::array<IStripTool*, kToolCount> Tools() { return { &blockTool_, &enemyTool_, &coinTool_, &flowerTool_ }; }
+    std::array<const IStripTool*, kToolCount> Tools() const { return { &blockTool_, &enemyTool_, &coinTool_, &flowerTool_ }; }
 
     StripBlockTool blockTool_;
     StripEnemyTool enemyTool_;
     StripCoinTool  coinTool_;
+    StripFlowerTool flowerTool_;
 
     bool  panning_ = false;           // 中ボタンドラッグで表示を動かしている
     float canvasViewWidth_ = 0.0f;    // 展開図の見えている幅（「全体」ボタンの拡大率の計算用。前のフレームの値）

@@ -33,7 +33,8 @@ namespace {
     constexpr float kSmokeRun  = 0.2f;   // 走っている間の間(秒)
     constexpr float kSmokeIdle = 0.7f;   // 止まっている間
     constexpr float kSmokeSize = 1.5f;
-    constexpr float kSmokeRise = 2.2f;
+    constexpr float kSmokeRise = 5.0f;   // 上がる速さ(m/秒)。空気の抵抗で遅くなり、出た所から約 2.5m 上がって消える（3.0 だと約 1.5m）
+    constexpr float kSmokeLift = 2.5f;   // 煙突の口から、これだけ上で出す（乗っている恐竜・車両に重ならない。前は 1.5）
     constexpr float kSmokeLife = 1.2f;
     // 渡し板
     constexpr const char* kBoardSe = "resources/kamishibai/se_patan.wav"; // 倒れた時の「ぱたん」
@@ -447,7 +448,7 @@ void TrainVisuals::Update(const std::vector<SplineRail>& rails, const Camera* ca
         state.smokeTimer -= deltaTime;
         if ( state.hasChimney && state.smokeTimer <= 0.0f ) {
             state.smokeTimer = rails[state.rail].IsTrainRunning() ? kSmokeRun : kSmokeIdle;
-            smoke_.Puff(state.chimney, { 0.0f, kSmokeRise, 0.0f }, kSmokeSize, kSmokeLife, PaperFx::PuffColor::White);
+            smoke_.Puff({ state.chimney.x, state.chimney.y + kSmokeLift, state.chimney.z }, { 0.0f, kSmokeRise, 0.0f }, kSmokeSize, kSmokeLife, PaperFx::PuffColor::White);
         }
     }
     if ( smokeReady_ ) { smoke_.Update(deltaTime, camera); }

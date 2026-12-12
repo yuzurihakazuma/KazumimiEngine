@@ -528,6 +528,9 @@
     <ClCompile Include="game\editor\strip\StripEnemyTool.cpp">
       <Filter>game\editor\strip</Filter>
     </ClCompile>
+    <ClCompile Include="game\editor\strip\StripFlowerTool.cpp">
+      <Filter>game\editor\strip</Filter>
+    </ClCompile>
     <ClCompile Include="game\editor\strip\StripRailSelector.cpp">
       <Filter>game\editor\strip</Filter>
     </ClCompile>
@@ -727,6 +730,9 @@
       <Filter>game\stage</Filter>
     </ClCompile>
     <ClCompile Include="game\stage\CoinSystem.cpp">
+      <Filter>game\stage</Filter>
+    </ClCompile>
+    <ClCompile Include="game\stage\EggFlowerSystem.cpp">
       <Filter>game\stage</Filter>
     </ClCompile>
     <ClCompile Include="game\stage\StageBackdrop.cpp">
@@ -1232,6 +1238,9 @@
     <ClInclude Include="game\editor\strip\StripEnemyTool.h">
       <Filter>game\editor\strip</Filter>
     </ClInclude>
+    <ClInclude Include="game\editor\strip\StripFlowerTool.h">
+      <Filter>game\editor\strip</Filter>
+    </ClInclude>
     <ClInclude Include="game\editor\strip\StripLayout.h">
       <Filter>game\editor\strip</Filter>
     </ClInclude>
@@ -1437,6 +1446,9 @@
       <Filter>game\stage</Filter>
     </ClInclude>
     <ClInclude Include="game\stage\CoinSystem.h">
+      <Filter>game\stage</Filter>
+    </ClInclude>
+    <ClInclude Include="game\stage\EggFlowerSystem.h">
       <Filter>game\stage</Filter>
     </ClInclude>
     <ClInclude Include="game\stage\StageBackdrop.h">

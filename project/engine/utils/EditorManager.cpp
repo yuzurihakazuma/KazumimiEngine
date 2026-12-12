@@ -2079,6 +2079,19 @@ const std::vector<float>& EditorManager::GetEditorRailGuideDwells() const{
     static const std::vector<float> kEmpty;
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetRailGuideDwells() : kEmpty;
 }
+const std::vector<EggFlowerData>& EditorManager::GetEditorEggFlowers() const{
+    static const std::vector<EggFlowerData> kEmpty;
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetEggFlowers() : kEmpty;
+}
+
+int EditorManager::GetEditorEggFlowerVersion() const{
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetEggFlowerVersion() : 0;
+}
+
+int EditorManager::GetEditorSelectedEggFlower() const{
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetSelectedEggFlower() : -1;
+}
+
 const std::vector<CoinData>& EditorManager::GetEditorCoins() const{
     static const std::vector<CoinData> kEmpty;
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetCoins() : kEmpty;

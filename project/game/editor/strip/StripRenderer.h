@@ -33,6 +33,9 @@ public:
     // コイン。draggedCoin のコインは draggedData（移動先）の位置に描く（-1=なし）
     static void DrawCoins(const StripContext& context, const StripState& state, const StripLayout& layout,
                           int draggedCoin, const KazumimiEngine::CoinData& draggedData);
+    // たまご花。draggedFlower の花は draggedData（移動先）の位置に描く（-1=なし）。選んでいる花は枠で光らせる
+    static void DrawEggFlowers(const StripContext& context, const StripState& state, const StripLayout& layout,
+                               int draggedFlower, const KazumimiEngine::EggFlowerData& draggedData);
     // 敵（体・番号と名前・動ける範囲）
     static void DrawEnemies(const StripContext& context, const StripState& state, const StripLayout& layout);
     // 段の番号。横へスクロールしても見えるよう、表示の左端に固定して描く
