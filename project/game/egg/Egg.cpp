@@ -11,6 +11,8 @@ namespace {
     const float kEggKillY = -30.0f;
     constexpr float kHeldFollowRate = 8.0f;  // 持っている卵が目標の所へ寄る速さ(1/秒)
     constexpr float kSpeedEpsilon   = 1e-4f; // 止まっているとみなす速さ(m/s)
+    constexpr int   kLeadSteps      = 2;     // 先回り：届くまでの時間を求め直す回数
+    constexpr float kMinLeadLength  = 1e-4f; // 向きとして使える最小の長さ(m)
     constexpr float kSpinSpeed      = 3.0f;  // 卵が回る速さ(rad/s)
     constexpr float kBornTime       = 0.25f; // 生まれてから通常の大きさへ膨らむまで(秒)
     constexpr float kBornMinScale   = 0.3f;  // 生まれた瞬間の大きさ（通常の大きさに対する割合）
@@ -109,17 +111,31 @@ void Egg::StopAtObstacle(const Vector3& hitPos){
 }
 
 // Held → Flying：指定方向へ初速を与える。
-void Egg::Redirect(const Vector3& dir, float speed, float flyTime){
+void Egg::Redirect(const Vector3& dir, float speed, float flyTime, const Vector3& carry){
     if ( state_ != EggState::Flying ) return;
-    vel_      = { dir.x * speed, dir.y * speed, dir.z * speed };
+    vel_      = { dir.x * speed + carry.x, dir.y * speed + carry.y, dir.z * speed + carry.z };
     flyTimer_ = flyTime;
 }
 
-void Egg::Throw(const Vector3& dir, float speed){
+// 届くまでの時間を 2 回求め直す（1 回目＝今の距離÷速さ、2 回目＝その間に動いた分を足した距離÷速さ。これで十分に合う）
+Vector3 Egg::LeadDirection(const Vector3& from, const Vector3& target, const Vector3& targetVelocity, float speed){
+    Vector3 toTarget { target.x - from.x, target.y - from.y, target.z - from.z };
+    if ( speed > 0.0f ) {
+        for ( int i = 0; i < kLeadSteps; ++i ) {
+            const float seconds = std::sqrt(toTarget.x * toTarget.x + toTarget.y * toTarget.y + toTarget.z * toTarget.z) / speed;
+            toTarget = { target.x + targetVelocity.x * seconds - from.x, target.y + targetVelocity.y * seconds - from.y, target.z + targetVelocity.z * seconds - from.z };
+        }
+    }
+    const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.y * toTarget.y + toTarget.z * toTarget.z);
+    if ( length < kMinLeadLength ) { return { 0.0f, 0.0f, 1.0f }; }
+    return { toTarget.x / length, toTarget.y / length, toTarget.z / length };
+}
+
+void Egg::Throw(const Vector3& dir, float speed, const Vector3& carry){
     if ( state_ != EggState::Held ) return;
     prevPos_ = pos_;
     hitObstacle_ = false;
-    vel_      = { dir.x * speed, dir.y * speed, dir.z * speed };
+    vel_      = { dir.x * speed + carry.x, dir.y * speed + carry.y, dir.z * speed + carry.z };
     flyTimer_ = kThrowFlyTime;
     state_    = EggState::Flying;
 }

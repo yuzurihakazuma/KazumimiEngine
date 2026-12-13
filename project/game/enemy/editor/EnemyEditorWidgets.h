@@ -12,9 +12,9 @@ namespace KazumimiEngine { class SplineRail; }
 // =====================================================================
 namespace EnemyEditorWidgets {
     // 種類の表示名（コンボの並び＝enum の並び）
-    inline constexpr int kTypeCount = 3;
+    inline constexpr int kTypeCount = 4;
     inline constexpr const char* kTypeNames[kTypeCount] = {
-        "ドングリン (地上・歩く)", "カミバナ (植物・噛みつき)", "フワリン (空中・浮遊)"
+        "ドングリン (地上・歩く)", "カミバナ (植物・噛みつき)", "フワリン (空中・浮遊)", "ブメリン (ブーメランを投げる)"
     };
 
 #ifdef USE_IMGUI

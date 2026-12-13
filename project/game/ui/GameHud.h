@@ -41,6 +41,8 @@ public:
     void SetComboFlowers(int found, int total, float pop);
     // 列車の的当て：右上に的の絵と「当てた数/全部」。shown＝出ている度合い（0〜1）・pop＝当てた瞬間 1 → 0
     void SetTrainTargets(int hit, int total, float shown, float pop){ trainHit_ = hit; trainTotal_ = total; trainShown_ = shown; trainPop_ = pop; }
+    // 列車パートの「パーフェクト！」の札（shown＝大きさ。0＝出さない）
+    void SetTrainPerfect(float shown){ trainPerfect_ = shown; }
 
     void Reveal();                    // 獲得した：左からすべり込ませて、しばらく出したまま
     void HideNow();                   // すぐ隠す（プレイ開始など）
@@ -63,7 +65,9 @@ private:
     std::unique_ptr<KazumimiEngine::Sprite> comboLabel_;
     std::unique_ptr<KazumimiEngine::Sprite> flower_;
     std::unique_ptr<KazumimiEngine::Sprite> comboFlower_;
-    std::unique_ptr<KazumimiEngine::Sprite> trainTarget_;
+    std::unique_ptr<KazumimiEngine::Sprite> trainTarget_; // 「敵 N/M」の左の、敵の顔
+    std::unique_ptr<KazumimiEngine::Sprite> perfectLabel_;
+    float trainPerfect_ = 0.0f;
     int   trainHit_ = 0, trainTotal_ = 0;
     float trainShown_ = 0.0f, trainPop_ = 0.0f;
     int   comboFlowers_ = 0, comboFlowerTotal_ = 0;

@@ -28,9 +28,11 @@ using namespace MatrixMath;
 
 namespace {
     constexpr int   kProxyCount    = 20;     // 代役の数（光る1つ＋飛んでいる物＋生え戻り）
-    constexpr float kMaxReach      = 30.0f;  // プレイヤーからこれより遠い物は狙えない(m)
     constexpr float kMinDepth      = 0.8f;   // プレイヤーより、カメラから見てこれだけ奥の物だけ（奥へ投げる）
-    constexpr float kAssistPixels  = 40.0f;  // カーソルが少し外れていても拾う（画面の画素）
+    constexpr float kAssistPixels  = 12.0f;  // カーソルが少し外れていても拾う（画面の画素）。大きいと、物と物の間に「何も狙っていない所」が無くなる
+    constexpr float kPickRadius    = 0.8f;   // ロックに使う円：物の当たりの円の、この割合（ふちをかすめただけでは吸い付かない）
+    constexpr float kKeepScale     = 1.35f;  // 今ロックしている物は、円のこの倍まで外れても持ち続ける
+    constexpr float kKeepScore     = 0.5f;   // 今ロックしている物の点（カーソルとの近さ）を、この割合に下げて優先する
     constexpr float kTrainAimEdge  = 0.06f;  // 列車の的へ照準を置く時：画面の端からこの割合より内側に映っている物だけ
     constexpr float kEggSpeed      = 19.0f;  // 奥へ投げる卵の速さ(m/s)
     constexpr float kChainReach    = 9.0f;   // はじけた物が次に当たれる距離(m)。最初の 1 回の値
@@ -91,7 +93,7 @@ namespace {
     constexpr float kBlockerRadiusPx     = 40.0f;  // ゲームの物の画面での半径（測れない時の値。画素）
     constexpr float kBlockerAssistPixels = 140.0f; // ゲームの物を狙っているとみなす、はみ出し（画素）
     constexpr float kTargetRadiusPx      = 30.0f;  // 的の画面での半径（測れない時の値。画素）
-    constexpr float kDepthPerPixel       = 0.01f;  // カーソルからのずれ 1 画素を奥行きに足す量(m)
+    constexpr float kDepthTieWeight      = 1e-4f;  // 近さの点が同じくらいの時に、カメラに近い方を選ぶための重み（奥行き 1m あたり）
     constexpr float kLaunchFlyTime       = 3.0f;   // 奥へ投げた卵が飛んでいられる時間(秒)
 
     // 次の物を選ぶ
@@ -499,7 +501,7 @@ void EggCombo::SetAimHighlight(int target){
 
 // ===== 狙う =====
 bool EggCombo::NearestTrainTarget(const Camera& camera, float screenWidth, float screenHeight, const Vector3& playerPos,
-                                  float& outX, float& outY, float& outDistance){
+                                  float reach, float& outX, float& outY, float& outDistance){
     if ( !backdrop_ ) { return false; }
     if ( targets_.empty() || builtFor_ != backdrop_->Items().size() ) { BuildTargets(); }
     const Matrix4x4& viewProjection = camera.GetViewProjectionMatrix();
@@ -513,7 +515,7 @@ bool EggCombo::NearestTrainTarget(const Camera& camera, float screenWidth, float
         if ( !TargetStates::Of(target.state).CanBeHit() || backdrop_->IsRuntimeHidden(target.item) ) { continue; }
         const Vector3 toTarget = Subtract(target.center, playerPos);
         const float distance = Length(toTarget);
-        if ( distance > kMaxReach || ( found && distance >= outDistance ) ) { continue; }
+        if ( distance > reach || ( found && distance >= outDistance ) ) { continue; }
         if ( Dot({ toTarget.x, 0.0f, toTarget.z }, forward) < kMinDepth ) { continue; } // PickForAim と同じ：奥の物だけ
         Vector2 ndc;
         if ( !WorldToNdc(target.center, viewProjection, ndc) ) { continue; }
@@ -528,7 +530,7 @@ bool EggCombo::NearestTrainTarget(const Camera& camera, float screenWidth, float
 }
 
 bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, float screenWidth, float screenHeight,
-                          const Vector3& playerPos, Pick& out){
+                          const Vector3& playerPos, float reach, Pick& out){
     if ( !backdrop_ ) { return false; }
     if ( targets_.empty() || builtFor_ != backdrop_->Items().size() ) { BuildTargets(); }
     const Matrix4x4& viewProjection = camera.GetViewProjectionMatrix();
@@ -553,16 +555,18 @@ bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, fl
         // スイッチは小さく、カーソルが少し外れていても「スイッチを狙っている」とみなす（後ろの木を拾わない）
         if ( std::sqrt(( sx - cursorX ) * ( sx - cursorX ) + ( sy - cursorY ) * ( sy - cursorY )) < screenRadius * 2.0f + kBlockerAssistPixels ) { return false; }
     }
-    // 画面の上で、カーソルが的の円の中（＋少し）にある物のうち、カメラに一番近い物
+    // 画面の上で、カーソルが的の円の中（＋少し）にある物のうち、カーソルが真ん中に一番近い物（円の大きさで割って比べる）。
+    //   前は「カメラに一番近い物」で、大きな木を狙っても手前の小さな花や柵に取られていた。
+    //   今ロックしている物は少し外れても持ち続ける（カーソルを少し動かすたびに、となりの物へ移らない）
     int best = -1;
-    float bestDepth = 1e9f;
+    float bestScore = 1e9f;
     for ( int k = 0; k < ( int ) targets_.size(); ++k ) {
         const Target& target = targets_[k];
         if ( !TargetStates::Of(target.state).CanBeHit() ) { continue; } // 飛んでいる・まだ生え戻っていない
         // 反転で隠している物は狙わない（光っている自分自身の代役は除く）
         if ( k != highlightTarget_ && backdrop_->IsRuntimeHidden(target.item) ) { continue; }
         const Vector3 toTarget = Subtract(target.center, playerPos);
-        if ( Length(toTarget) > kMaxReach ) { continue; }
+        if ( Length(toTarget) > reach ) { continue; }
         if ( Dot({ toTarget.x, 0.0f, toTarget.z }, forward) < kMinDepth ) { continue; } // 奥の物だけ
         float sx, sy;
         if ( !project(target.center, sx, sy) ) { continue; }
@@ -572,10 +576,13 @@ bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, fl
         float screenRadius = kTargetRadiusPx;
         if ( project(Add(target.center, Multiply(target.radius, right)), ex, ey) ) { screenRadius = std::abs(ex - sx); }
         const float d = std::sqrt(( sx - cursorX ) * ( sx - cursorX ) + ( sy - cursorY ) * ( sy - cursorY ));
-        if ( d > screenRadius + kAssistPixels ) { continue; }
-        const float depth = Length(Subtract(target.center, eye)) + d * kDepthPerPixel;
-        if ( depth < bestDepth ) {
-            bestDepth = depth;
+        const bool keeping = ( k == highlightTarget_ );
+        const float pickRadius = ( screenRadius * kPickRadius + kAssistPixels ) * ( keeping ? kKeepScale : 1.0f );
+        if ( d > pickRadius ) { continue; }
+        // 点：カーソルとの近さ（円の大きさを 1 として）。同じくらいなら、カメラに近い方
+        const float score = d / pickRadius * ( keeping ? kKeepScore : 1.0f ) + Length(Subtract(target.center, eye)) * kDepthTieWeight;
+        if ( score < bestScore ) {
+            bestScore = score;
             best = k;
             out = { k, target.center, sx, sy, screenRadius };
         }
@@ -625,13 +632,29 @@ bool EggCombo::EntryPoint(const Vector3& from, const Vector3& to, const Vector3&
     return true;
 }
 
-void EggCombo::Launch(Egg* egg, int target, const Vector3& aimPoint){
+void EggCombo::Launch(Egg* egg, int target, const Vector3& aimPoint, const Vector3& carry){
     if ( !egg || target < 0 || target >= ( int ) targets_.size() ) { return; }
     Chain chain;
     chain.start = target; // どの的から始めたか（コンボの的なら、×8 でその的のコンボ花）
     chains_.push_back(chain);
     shots_.push_back({ egg, target, ( int ) chains_.size() - 1 });
-    egg->Redirect(Normalize(Subtract(aimPoint, egg->GetPosition())), kEggSpeed, kLaunchFlyTime);
+    egg->Redirect(Egg::LeadDirection(egg->GetPosition(), aimPoint, carry * -1.0f, kEggSpeed), kEggSpeed, kLaunchFlyTime, carry);
+}
+
+bool EggCombo::StrikeTrainTarget(const Vector3& from, const Vector3& to, float radius, const Vector3& direction){
+    if ( !backdrop_ ) { return false; }
+    for ( int k = 0; k < ( int ) targets_.size(); ++k ) {
+        const Target& target = targets_[k];
+        Vector3 at;
+        if ( !backdrop_->Items()[target.item].trainTarget || !TargetStates::Of(target.state).CanBeHit()
+            || !EntryPoint(from, to, target.center, target.radius + radius, at) ) { continue; }
+        Chain chain;
+        chain.start = k;
+        chains_.push_back(chain);
+        Burst(k, ( int ) chains_.size() - 1, at, BounceDir(target.center, at, direction));
+        return true;
+    }
+    return false;
 }
 
 // ===== はじける =====

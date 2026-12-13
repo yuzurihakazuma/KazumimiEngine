@@ -7,6 +7,7 @@
 #include "game/editor/PlaceContextMenu.h"
 #include "game/editor/GuideHandleTool.h"
 #include "game/editor/TrainSectionFlagTool.h"
+#include "game/editor/TrainWaveFlagTool.h"
 #include "game/editor/MinimapPanel.h"
 #include "game/editor/BlockPaintTool.h"
 #include "game/editor/BackdropEditTool.h"
@@ -50,6 +51,7 @@ private:
     PlaceContextMenu  contextMenu_;
     GuideHandleTool   guideTool_;
     TrainSectionFlagTool sectionFlagTool_; // 列車カメラの区間の旗
+    TrainWaveFlagTool waveFlagTool_;       // 列車の敵のウェーブの旗
     // 列車で飛び出す敵：線路の「立ち上がる所」に印を立て、敵まで黄色い線を引く
     static void DrawPopupTriggers(const SceneEditContext& context);
     MinimapPanel      minimap_;

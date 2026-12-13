@@ -30,7 +30,8 @@ private:
                           float railLength, bool validRail, int pickRail, float pickDist, bool hasPick);
     void DrawMotionSection(EnemySpawnModel& model, EnemySpawnData& spawn, float railLength);
     void DrawBodySection(EnemySpawnModel& model, EnemySpawnData& spawn);
-    void DrawTypeSection(EnemySpawnModel& model, EnemySpawnData& spawn);
+    void DrawTypeSection(EnemySpawnModel& model, EnemySpawnData& spawn, const std::vector<KazumimiEngine::SplineRail>& splineRails);
+    void DrawThrowSection(EnemySpawnModel& model, EnemySpawnData& spawn, const std::vector<KazumimiEngine::SplineRail>& splineRails); // ブメリンの投げ方
     void DrawPopupSection(EnemySpawnModel& model, EnemySpawnData& spawn, const std::vector<KazumimiEngine::SplineRail>& splineRails);
     void DrawCopyMotionSection(EnemySpawnModel& model, int index);
     EntryAction DrawEntryButtons();

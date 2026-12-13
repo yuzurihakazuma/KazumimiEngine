@@ -19,7 +19,7 @@ class SplineRail;
 //  EggFlowerSystem：たまご花（卵が何度でも実る補充ポイント。企画書 2026-12-12）
 //   ・エディタの配置（レール・距離・高さ・横のずれ）から花を作り、レールが動けば一緒に動く
 //   ・花のつぼみの上に卵が 1 個だけ育つ（育ちきると、ぽよんと弾む）。取ると、育つ時間だけ待って実り直す
-//   ・恐竜の体が卵に触れたら取る（FindTouching / Take）。卵がいっぱいの時は取れず、花が首を横に振る
+//   ・恐竜の体が卵に触れたら取る。伸ばしたベロが触れても取れる（TakeTouched）。卵がいっぱいの時は取れず、花が首を横に振る
 //   ・見た目は段ボールと色画用紙の花（茎・葉・がく・花びら）をフェルトの部品で組み、まとめて描く（一括描画）
 //   ・編集中は全部実った形で見せる。Play 開始・やりなおしで全部実り直す（ResetPlay）
 // =====================================================================
@@ -38,12 +38,24 @@ public:
     void Draw(const KazumimiEngine::Camera* camera); // 一括描画（BaseScene::OnDrawInstanced から）
 
     // --- 取る ---
+    // 卵に触れに来た物：恐竜の体（足元）と、伸ばしているベロ（付け根 → 先の棒。出していなければ hasRod＝false）
+    struct Reach {
+        KazumimiEngine::Vector3 foot {};
+        bool  hasRod = false;
+        KazumimiEngine::Vector3 rodFrom {};
+        KazumimiEngine::Vector3 rodTo {};
+        float rodRadius = 0.0f; // ベロの太さの半分(m)
+    };
+    // 体かベロが触れている実った卵を取る。取れた時 true（from＝卵のあった所。呼んだ側が卵を増やす）
+    bool TakeTouched(const Reach& reach, bool eggsFull, KazumimiEngine::Vector3& from);
     // 卵を取る。eggsFull＝持てる卵がいっぱい（取らずに首を振る）。取れた時 true（呼んだ側が卵を増やす）
     bool Take(int id, bool eggsFull);
     KazumimiEngine::Vector3 EggCenter(int id) const; // 卵の真ん中（取る前に聞く）
     float EggRadius() const;                         // 卵を取る当たりの半径
     // 恐竜の体（足元からの縦の筒）が触れている実った卵（無ければ -1）
     int  FindTouching(const KazumimiEngine::Vector3& foot) const;
+    // 棒（from → to。太さの半分 radius）が触れている実った卵のうち、from にいちばん近い物（無ければ -1）
+    int  FindOnRod(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float radius) const;
 
     // 取った瞬間の知らせ（引数＝卵の位置。シーンがけむりを出す）
     KazumimiEngine::Signal<const KazumimiEngine::Vector3&>& OnTaken(){ return onTaken_; }

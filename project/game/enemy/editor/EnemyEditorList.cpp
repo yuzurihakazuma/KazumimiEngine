@@ -87,7 +87,7 @@ void EnemyEditorList::Draw(EnemySpawnModel& model, const std::vector<SplineRail>
 //  絞り込み（種類・レール・名前・レール別まとめ）
 // ----------------------------------------------------------------
 void EnemyEditorList::DrawFilter(const std::vector<EnemySpawnData>& spawns, const std::vector<SplineRail>& splineRails){
-    const char* typeFilterNames[] = { "全種類", "ドングリン", "カミバナ", "フワリン" };
+    const char* typeFilterNames[] = { "全種類", "ドングリン", "カミバナ", "フワリン", "ブメリン" };
     int typeFilterIndex = filterType_ + 1;
     ImGui::SetNextItemWidth(100.0f);
     if ( ImGui::Combo("##filterType", &typeFilterIndex, typeFilterNames, IM_ARRAYSIZE(typeFilterNames)) ) {

@@ -17,7 +17,7 @@ namespace {
 	constexpr const char* kDigitsTexture = "resources/ui/hud_digits.png";
 	constexpr const char* kDigitChars = "0123456789/x+"; // hud_digits.png の並び（x＝×）
 	constexpr float kDigitCellW = 64.0f, kDigitCellH = 96.0f;
-	constexpr int   kMaxDigits = 16;
+	constexpr int   kMaxDigits = 32; // 同時に出す数字の絵の数（卵・コイン・花 2 種・列車の敵・コンボが全部出ると 20 個を超える。16 では「コンボ ×」の数が欠けた）
 	// 1080p での置き場所
 	constexpr float kEggX = 70.0f, kEggStep = 50.0f, kEggY = 66.0f, kEggW = 44.0f, kEggH = 54.0f;
 	constexpr float kBellyY = 104.0f, kBellySize = 16.0f;
@@ -42,6 +42,9 @@ namespace {
 	constexpr float kTrainIconSize    = 52.0f;  // 的の絵の大きさ
 	constexpr float kTrainCountH      = 50.0f;  // 数字の高さ
 	constexpr float kTrainPop         = 0.45f;  // 当てた時に大きくなる割合
+	constexpr float kPerfectY         = 300.0f; // 「パーフェクト！」の札の高さ(1080p)
+	constexpr float kPerfectW         = 760.0f; // 札の幅
+	constexpr float kPerfectH         = 170.0f; // 札の高さ
 	// 出し入れ
 	constexpr float kHiddenX     = 520.0f; // 隠す時に左へずらす量（中身の幅＋少し）
 	constexpr float kSlideInTime = 0.28f;  // すべり込む時間(秒)
@@ -70,8 +73,10 @@ void GameHud::Initialize(){
 	flower_->SetAnchorPoint({ 0.5f, 0.5f });
 	comboFlower_ = Make("resources/ui/hud_combo_flower.png"); // tools/hud/make_combo_assets.py
 	comboFlower_->SetAnchorPoint({ 0.5f, 0.5f });
-	trainTarget_ = Make("resources/ui/hud_train_target.png"); // tools/hud/make_train_target_assets.py
+	trainTarget_ = Make("resources/ui/hud_train_enemy.png"); // tools/hud/make_train_target_assets.py
 	trainTarget_->SetAnchorPoint({ 0.5f, 0.5f });
+	perfectLabel_ = Make("resources/ui/hud_perfect.png");
+	perfectLabel_->SetAnchorPoint({ 0.5f, 0.5f });
 	eggs_.clear();
 	emptyEggs_.clear();
 	belly_.clear();
@@ -209,7 +214,7 @@ void GameHud::Draw(ID3D12GraphicsCommandList* /*commandList*/){
 			DrawNumber(std::to_string(comboFlowers_) + "/" + std::to_string(comboFlowerTotal_), kCoinX + kCoinSize * kCountOffset + slide, y, kCoinCountH);
 		}
 	}
-	// 列車の的当て：右上に的の絵と「当てた数/全部」。乗っている間だけ（出し入れは縮んで消える。α で薄くしない）
+	// 列車パート：右上に敵の顔と「倒した数/この周に出る数」。乗っている間だけ（出し入れは縮んで消える。α で薄くしない）
 	if ( trainShown_ > 0.0f && trainTotal_ > 0 ) {
 		const float rightX = UiScale::kBaseWidth * ( float ) WindowProc::GetInstance()->GetClientWidth() / ( UiScale::kBaseWidth * scale_ );
 		const float grow = Easing::EaseOutCubic(trainShown_);
@@ -217,6 +222,11 @@ void GameHud::Draw(ID3D12GraphicsCommandList* /*commandList*/){
 		const float iconX = rightX - kTrainRightMargin;
 		Place(trainTarget_.get(), iconX, kTrainY, kTrainIconSize * grow * pop, kTrainIconSize * grow * pop);
 		DrawNumber(std::to_string(trainHit_) + "/" + std::to_string(trainTotal_), iconX + kTrainIconSize * kCountOffset, kTrainY, kTrainCountH * grow * pop);
+	}
+	// 列車パート：全部倒して駅に着いたら、画面の真ん中の上に「パーフェクト！」（ぽんと出て、縮んで消える）
+	if ( trainPerfect_ > 0.0f ) {
+		const float centerX = ( UiScale::kBaseWidth * 0.5f ) * ( float ) WindowProc::GetInstance()->GetClientWidth() / ( UiScale::kBaseWidth * scale_ );
+		Place(perfectLabel_.get(), centerX, kPerfectY, kPerfectW * trainPerfect_, kPerfectH * trainPerfect_);
 	}
 	// コンボ：画面の上の真ん中に「コンボ」の札と「×n」。当てた瞬間にぽんと大きく（左の出し入れとは別）
 	if ( combo_ > 0 && comboAlpha_ > 0.0f ) {

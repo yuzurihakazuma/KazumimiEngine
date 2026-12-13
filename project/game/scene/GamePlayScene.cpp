@@ -71,69 +71,15 @@ GamePlayScene::~GamePlayScene() = default;
 namespace {
 	// 今のステージの名前（resources/stage_intro/<名前>.json：ステージ開始カードの中身とイントロカメラ）
 	constexpr const char* kStageName = "stage1";
-	constexpr const char* kStartCueSe = "resources/ui/se_start.wav"; // 操作開始の合図の音
-	constexpr float kStartCueDuration = 1.0f;                        // 「スタート！」を出している長さ（秒）
 	// 遠くの見える限界（m）。カメラの既定 100 だと、ステージの奥の空（80m ほど先）が斜めから見た時に切れる
 	constexpr float kFarClip = 200.0f;
 
-	// 動きに合わせた小さい粒の色（どれも光らない。工作の素材の色）
-	const Vector4 kDustColor  { 0.86f, 0.76f, 0.60f, 1.0f }; // 土ぼこり（クラフト紙）
-	const Vector4 kSmokeColor { 0.97f, 0.98f, 1.00f, 1.0f }; // 白いけむり（綿）
-	const Vector4 kGoldColor  { 1.00f, 0.85f, 0.20f, 1.0f }; // コインの金
-	constexpr float kFlutterPuffInterval = 0.1f;             // ふんばり中の足元の粒を出す間(秒)
-	// 恐竜の足元に出す粒は、体に隠れないよう、体の外側（中心からこの距離）から出す。
-	//   恐竜の見た目は当たりの筒（半径 0.35m）より大きいので、それより外に取る
-	constexpr float kBodyClear = 0.65f;
-	constexpr float kCoinClear = 0.12f;                       // コインの粒：コインのふちから
-	// 小さい粒の輪（数・横の速さ m/秒・上の速さ m/秒・大きさ m・寿命 秒）
-	constexpr int kPuffCountSmall = 4;          // 粒の数（着地・壁・列車の乗り降り）
-	constexpr int kPuffCountLarge = 6;          // 粒の数（ダメージ・ジャンプ台）
-	constexpr float kPuffSize = 0.15f;          // 粒の大きさ（ふつう）(m)
-	constexpr float kPuffLife = 0.35f;          // 粒の寿命（ふつう）(秒)
-	constexpr float kDamagePuffHeight = 0.6f;   // ダメージの粒を出す高さ（足元から m）
-	constexpr float kDamagePuffSpread = 2.4f;   // ダメージの粒の横の速さ
-	constexpr float kDamagePuffRise = 1.2f;     // ダメージの粒の上の速さ
-	constexpr float kDamagePuffSize = 0.16f;    // ダメージの粒の大きさ(m)
-	constexpr float kTrainPuffSpread = 1.6f;    // 列車の乗り降りの粒の横の速さ
-	constexpr float kWallPuffSpread = 1.4f;     // 壁にぶつかった粒の横の速さ
-	constexpr float kWallPuffRise = 0.7f;       // 壁にぶつかった粒の上の速さ
-	constexpr float kWallPuffSize = 0.13f;      // 壁にぶつかった粒の大きさ(m)
-	constexpr float kWallPuffLife = 0.3f;       // 壁にぶつかった粒の寿命(秒)
-	constexpr float kSpringPuffRise = 0.6f;     // ジャンプ台の粒の上の速さ
-	constexpr float kLandPuffSpread = 1.7f;     // 着地の粒の横の速さ
-	constexpr float kLeverPuffClear = 0.45f;    // レバーが倒れた時の粒を出す、台の真ん中からの距離(m)
-	constexpr float kFlowerPuffClear = 0.2f;    // たまご花の卵を取った時の粒を出す、卵の真ん中からの距離(m)
-	const Vector4 kFlowerPuffColor { 0.98f, 0.97f, 0.94f, 1.0f }; // たまご花の卵を取った時の白いけむり
-	constexpr int kCoinPuffCount = 5;           // コインを取った粒の数
-	constexpr float kCoinPuffSpread = 1.3f;     // コインを取った粒の横の速さ
-	constexpr float kCoinPuffRise = 2.2f;       // コインを取った粒の上の速さ
-	constexpr float kCoinPuffSize = 0.1f;       // コインを取った粒の大きさ(m)
-	constexpr float kPuffRingAngleOffset = 0.3f; // 粒の輪を回しておく角度（左右へ多く出す。ラジアン）
-	constexpr float kPuffRingLift = 0.08f;      // 粒を出す高さ（中心から m）
-	constexpr float kPuffRiseJitter = 0.2f;     // 1 つおきに上の速さを足す量（そろわないように）
-	// ふんばり中の足元の粒
-	constexpr float kFlutterPuffLift = 0.05f;   // 出す高さ（足元から m）
-	constexpr Vector3 kFlutterPuffVelocity = { 0.0f, -0.8f, 0.0f }; // 落ちる速さ(m/秒)
-	constexpr float kFlutterPuffSize = 0.09f;   // 大きさ(m)
-	constexpr float kFlutterPuffLife = 0.25f;   // 寿命(秒)
-	// ？ブロックから飛び出す金の粒
-	constexpr int kCoinBurstCount = 6;          // 粒の数
-	constexpr float kCoinBurstSpread = 1.5f;    // 横の速さ(m/秒)
-	constexpr float kCoinBurstRise = 3.5f;      // 上の速さ(m/秒)
-	constexpr int kCoinBurstRiseSteps = 3;      // 上の速さを変える段の数
-	constexpr float kCoinBurstRiseStep = 0.6f;  // 段ごとに足す上の速さ(m/秒)
-	constexpr float kCoinBurstSize = 0.12f;     // 大きさ(m)
+	constexpr float kWaveRunDeckRate = 0.5f;    // 「このウェーブを見る」：足場のどこに立たせるか（真ん中）
 	// 音・手ごたえ
 	constexpr float kWallBumpSeVolume = 0.45f;  // 壁にぶつかった音の大きさ
 	constexpr float kWallBumpStop = 0.04f;      // 壁にぶつかった時のヒットストップ(秒)
 	constexpr float kWallBumpShake = 0.05f;     // 壁にぶつかった時の画面の揺れ(m)
 	constexpr float kSpringSeVolume = 0.6f;     // ジャンプ台の音の大きさ
-	// 「スタート！」の出し方
-	constexpr float kStartCuePopTime = 0.25f;   // ポンと出る長さ(秒)
-	constexpr float kStartCueFadeTime = 0.3f;   // 浮きながら消える長さ(秒)
-	constexpr float kStartCueScale = 0.75f;     // 大きさ（画面の高さに合わせた倍率に掛ける）
-	constexpr float kStartCueY = 0.4f;          // 置く高さ（画面の高さに対する割合）
-	constexpr float kStartCueRise = 40.0f;      // 消える間に浮く高さ(px・1080 基準)
 	// カメラ・その他
 	constexpr Vector3 kEditCameraPosition = { 0.0f, 7.5f, -10.0f }; // 編集を始めた時のカメラの位置
 	constexpr Vector3 kEditCameraRotation = { 0.25f, 0.0f, 0.0f };  // 編集を始めた時のカメラの向き（少し見下ろす・ラジアン）
@@ -144,7 +90,6 @@ namespace {
 	constexpr int kPrewarmGreenShells = 12;     // 先に作っておく緑の殻の数
 	constexpr int kPrewarmEggs = 8;             // 先に作っておく卵の数（持てる数＋割れて消えるまで）
 	constexpr int kPrewarmEnemyBalls = 4;       // 先に作っておく吐き出す敵ボールの数
-	constexpr float kRailSyncInterval = 0.1f;   // ドラッグ中にレールを作り直す間(秒。10Hz)
 	constexpr float kHiddenViewerY = -100000.0f; // 看板の文字を出さない時の見る位置の高さ（ずっと下）
 	constexpr float kAimMoveSpeedScale = 0.6f;  // 構えている間の歩く速さの倍率
 	constexpr float kViewCutMinHeight = 0.6f;   // 裏から見る時に隠すブロックの高さの下限（足元から m）
@@ -230,24 +175,30 @@ void GamePlayScene::OnInitialize(){
 	leverContext.eggs      = &eggSystem_;
 	leverContext.hitFeel   = &hitFeel_;
 	leverContext.camera    = GetCamera();
-	leverContext.onLeverDown = [this](const Vector3& at){ // 倒れた：台のまわりに土ぼこり
-		SpawnPuffRing(at, kPuffCountSmall, kLeverPuffClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
-	};
+	leverContext.onLeverDown = [this](const Vector3& at){ puffs_.LeverDown(at); }; // 倒れた：台のまわりに土ぼこり
 	lever_.Initialize(leverContext, kStageName);
-	// 列車の的当て：卵コンボではじけた背景の物を数える
-	eggCombo_.OnTargetBurst().Connect([this](int item){ trainRide_.OnTargetBurst(item, backdrop_); });
-	enemyMgr_.OnPopupDefeated().Connect([this](const Enemy* enemy){ trainRide_.OnPopupDefeated(enemy); }); // 列車で飛び出す敵
+	// 卵で敵と撃ち合う所（列車パートの数・時間コンボ・ごほうび）：知らせのつなぎは EggBattle の中
+	EggBattle::Context battleContext;
+	battleContext.player   = player_.get();
+	battleContext.enemies  = &enemyMgr_;
+	battleContext.backdrop = &backdrop_;
+	battleContext.eggCombo = &eggCombo_;
+	battleContext.eggs     = &eggSystem_;
+	battleContext.combat   = &combat_;
+	battleContext.coins    = &coinSystem_;
+	battleContext.health   = &gameOver_;
+	battleContext.clear    = &clear_;
+	battleContext.aim      = &aimThrow_;
+	battleContext.tongue   = &swallow_;
+	battleContext.hud      = &hud_;
+	battleContext.camera   = GetCamera();
+	battleContext.stage    = kStageName;
+	battle_.Initialize(battleContext);
 	// たまご花：取った瞬間に白いけむりがぽんと出る
 	eggFlowers_.Initialize(textures_["noise0"].srvIndex);
-	eggFlowers_.OnTaken().Connect([this](const Vector3& at){
-		SpawnPuffRing(at, kPuffCountSmall, kFlowerPuffClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kFlowerPuffColor);
-	});
+	eggFlowers_.OnTaken().Connect([this](const Vector3& at){ puffs_.FlowerTaken(at); });
 	SetupClear();
-	// 操作開始の「スタート！」
-	startPop_ = Sprite::Create(TextureManager::GetInstance()->Load("resources/ui/start_pop.png").srvIndex, { 0.0f, 0.0f },
-	                           { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.5f, 0.5f });
-	startPopSize_ = startPop_->GetSize();
-	AudioManager::GetInstance()->LoadWave(kStartCueSe);
+	startCue_.Initialize(); // 操作開始の「スタート！」
 	// 遠くの見える限界を広げる（ステージの奥の丘・空は 80m ほど先。斜めに見るイントロのカメラでも切れないように）
 	GetCamera()->SetFarClip(kFarClip);
 }
@@ -270,11 +221,7 @@ void GamePlayScene::SetupClear(){
 	eggCombo_.OnComboChanged().Connect([this](int combo){ clear_.NoteCombo(combo); });
 	gameOver_.OnDamaged().Connect([this]{ clear_.NoteDamage(); });
 	// ダメージを受けた：体から白い粒がぱっと散る（小さく・短く。恐竜を隠さない）
-	gameOver_.OnDamaged().Connect([this]{
-		if ( !player_ ) { return; }
-		const Vector3& at = player_->GetPosition();
-		SpawnPuffRing({ at.x, at.y + kDamagePuffHeight, at.z }, kPuffCountLarge, kBodyClear, kDamagePuffSpread, kDamagePuffRise, kDamagePuffSize, kPuffLife, kSmokeColor);
-	});
+	gameOver_.OnDamaged().Connect([this]{ if ( player_ ) { puffs_.Damage(player_->GetPosition()); } });
 	enemyMgr_.OnEnemyDefeated().Connect([this]{ clear_.NoteEnemyDefeated(); });
 }
 
@@ -339,10 +286,9 @@ void GamePlayScene::OnTransitionCue(const std::string& cue){
 	}
 	// ゴールの手前から入り直した時は、ステージ開始の演技（手を振る・ロールを押す）をしない（カードが開いたらすぐ遊べる）
 	if ( !retryNearGoal_ ) { intro_.OnCue(cue, IntroContext()); }
-	if ( cue == "introEnd" ) { startCuePending_ = true; } // 演技が終わった：キーが効くようになったら合図
+	if ( cue == "introEnd" ) { startCue_.Request(); } // 演技が終わった：キーが効くようになったら合図
 }
 
-// 操作開始の合図：遷移が終わってキーが効くようになった瞬間に「スタート！」と音（演出の後だけ）
 // 後ろの卵を地面に置くための情報：恐竜が着地しているか・真下に地面（道・ブロックの上面）があるか・その高さ
 void GamePlayScene::UpdateEggFollowGround(){
 	float groundY = 0.0f;
@@ -352,97 +298,30 @@ void GamePlayScene::UpdateEggFollowGround(){
 	eggSystem_.SetFollowAway({ std::sin(cameraYaw), 0.0f, std::cos(cameraYaw) });
 }
 
-void GamePlayScene::UpdateStartCue(float deltaTime){
-	if ( startCuePending_ && !Input::GetInstance()->IsLocked() ) {
-		startCuePending_ = false;
-		startCueTime_ = 0.0f;
-		AudioManager::GetInstance()->PlayWave(kStartCueSe);
-	}
-	if ( startCueTime_ >= 0.0f ) {
-		startCueTime_ += deltaTime;
-		if ( startCueTime_ > kStartCueDuration ) { startCueTime_ = -1.0f; }
-	}
-}
-
-void GamePlayScene::DrawStartCue(){
-	if ( startCueTime_ < 0.0f || !startPop_ ) { return; }
-	const float width = ( float ) WindowProc::GetInstance()->GetClientWidth();
-	const float height = ( float ) WindowProc::GetInstance()->GetClientHeight();
-	const float t = startCueTime_;
-	// ポンと出て（少し行き過ぎて戻る）、少し止まってから、上へ浮きながら消える
-	const float pop = Easing::EaseOutBack(Easing::Clamp01(t / kStartCuePopTime));
-	const float fade = Easing::Clamp01(( t - ( kStartCueDuration - kStartCueFadeTime ) ) / kStartCueFadeTime);
-	const float scale = UiScale::FromHeight(height) * kStartCueScale * pop;
-	const Vector2 size = startPopSize_;
-	startPop_->SetPosition({ width * 0.5f, height * kStartCueY - fade * kStartCueRise * height / UiScale::kBaseHeight });
-	startPop_->SetSize({ size.x * scale, size.y * scale });
-	startPop_->SetColor({ 1.0f, 1.0f, 1.0f, 1.0f - fade });
-	startPop_->Update();
-	startPop_->Draw();
-}
-
-// 小さい粒の輪：count 個を輪の形に、中心から radius(m) 離れた所から、横へ spread(m/秒)・上へ rise(m/秒) で出す。縮みながら消える
-//   （恐竜の足元や進む先に出す粒は、0.2m 以下・0.4 秒以下・6 個以下にする。光る演出は足さない）
-void GamePlayScene::SpawnPuffRing(const Vector3& at, int count, float radius, float spread, float rise, float size, float life, const Vector4& color){
-	for ( int i = 0; i < count; ++i ) {
-		// 画面の左右（X）へ多く出るよう、輪を少し回しておく（奥と手前だけに出ると、体と重なって見えない）
-		const float angle = ( float ) i / ( float ) count * Math::kTwoPi + kPuffRingAngleOffset;
-		const float dirX = std::cos(angle), dirZ = std::sin(angle);
-		const Vector3 from { at.x + dirX * radius, at.y + kPuffRingLift, at.z + dirZ * radius };
-		const Vector3 velocity { dirX * spread, rise + kPuffRiseJitter * ( float ) ( i % 2 ), dirZ * spread };
-		eggSystem_.SpawnPuff(from, velocity, color, size, life, "fxSphere");
-	}
-}
-
-// 動きに合わせた小さい粒（プレイヤーの更新の後に毎フレーム）
-void GamePlayScene::UpdateMoveFx(float deltaTime){
-	const Vector3& feet = player_->GetPosition();
-	// ふんばりジャンプ中：足元から小さい粒がぽつぽつ落ちる（効いている事が分かるように）
-	if ( player_->IsFluttering() ) {
-		flutterPuffTimer_ -= deltaTime;
-		if ( flutterPuffTimer_ <= 0.0f ) {
-			flutterPuffTimer_ = kFlutterPuffInterval;
-			eggSystem_.SpawnPuff({ feet.x, feet.y + kFlutterPuffLift, feet.z }, kFlutterPuffVelocity, kSmokeColor, kFlutterPuffSize, kFlutterPuffLife, "fxSphere");
-		}
-	} else {
-		flutterPuffTimer_ = 0.0f;
-	}
-	// 列車に乗った・降りた瞬間：足元に土ぼこり
-	const auto& rails = railField_.GetRails();
-	const int rail = player_->GetCurrentRail();
-	const bool onTrain = rail >= 0 && rail < ( int ) rails.size() && rails[rail].IsTrain();
-	if ( onTrain != wasOnTrain_ ) {
-		SpawnPuffRing(feet, kPuffCountSmall, kBodyClear, kTrainPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
-		wasOnTrain_ = onTrain;
-	}
-}
-
 // プレイヤー・敵エディタ・レール・各種シーン部品の用意
 void GamePlayScene::SetupGameplay(){
 	player_ = std::make_unique<Player>();
 	player_->Initialize();
+	puffs_.Initialize(&eggSystem_); // 動きに合わせた小さい粒
 	// プレイヤーからの知らせ（プレイヤーは、見た目・音・ブロックを知らない）
 	//   歩いて壁にぶつかった：顔がつぶれる動き・ぺたんの音・小さな手ごたえ
 	player_->OnWallBumped().Connect([this]{
 		avatar_.PlayWallBump();
 		AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_patan.wav", false, kWallBumpSeVolume);
 		hitFeel_.Trigger(kWallBumpStop, kWallBumpShake);
-		const Vector3& at = player_->GetPosition(); // 胸の高さに、小さい土ぼこり
-		SpawnPuffRing({ at.x, at.y + 0.5f, at.z }, kPuffCountSmall, kBodyClear, kWallPuffSpread, kWallPuffRise, kWallPuffSize, kWallPuffLife, kDustColor);
+		puffs_.WallBump(player_->GetPosition()); // 胸の高さに、小さい土ぼこり
 	});
 	//   ジャンプ台で跳ねた：足元のばねを縮めてびよんと戻し、音を鳴らす
 	player_->OnSpringBounced().Connect([this](int rail, float distance, float footY){
 		blockSystem_.NotifySpringBounce(rail, distance, footY);
 		AudioManager::GetInstance()->PlayWave("resources/se/se_spring.wav", false, kSpringSeVolume);
-		SpawnPuffRing(player_->GetPosition(), kPuffCountLarge, kBodyClear, 2.0f, kSpringPuffRise, kPuffSize, kPuffLife, kSmokeColor); // 足元に白いけむりの輪
+		puffs_.SpringBounce(player_->GetPosition()); // 足元に白いけむりの輪
 	});
 	//   跳んだ・落ちた後に地面へ着いた：足元に小さい土ぼこり
-	player_->OnLanded().Connect([this]{
-		SpawnPuffRing(player_->GetPosition(), kPuffCountSmall, kBodyClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
-	});
+	player_->OnLanded().Connect([this]{ puffs_.Land(player_->GetPosition()); });
 	//   コインを取った：金の粒がぽんと上がる
 	coinSystem_.OnCoinCollected().Connect([this](const Vector3& coinPos){
-		SpawnPuffRing(coinPos, kCoinPuffCount, kCoinClear, kCoinPuffSpread, kCoinPuffRise, kCoinPuffSize, kPuffLife, kGoldColor);
+		puffs_.CoinTaken(coinPos);
 		coinFlight_.Launch(coinPos); // 浮いてから所持数へ飛ぶ（届いた時に表示が +1）
 		hud_.Reveal();               // 届く前に、所持数を左からすべり込ませておく
 	});
@@ -454,11 +333,7 @@ void GamePlayScene::SetupGameplay(){
 	//   ？ブロックからコインが出た：カウント加算＋金色の粒が飛び出す演出
 	blockSystem_.OnCoinBumped().Connect([this](const Vector3& coinPos){
 		coinSystem_.AddBonus(1, coinPos);
-		for ( int i = 0; i < kCoinBurstCount; ++i ) {
-			float angle = ( float ) i / ( float ) kCoinBurstCount * Math::kTwoPi;
-			Vector3 vel = { std::cos(angle) * kCoinBurstSpread, kCoinBurstRise + ( float ) ( i % kCoinBurstRiseSteps ) * kCoinBurstRiseStep, std::sin(angle) * kCoinBurstSpread };
-			eggSystem_.SpawnPuff(coinPos, vel, kGoldColor, kCoinBurstSize, 0.5f, "fxSphere");
-		}
+		puffs_.CoinBurst(coinPos);
 	});
 	enemyEditor_ = std::make_unique<EnemyEditor>();
 	enemyEditor_->Initialize();
@@ -511,176 +386,42 @@ void GamePlayScene::SetupGameplay(){
 	editorManager->RegisterNodeGameValue("飲み込みの届く距離",   [this](float value){ swallow_.SetSwallowReach(value); }, 0.5f, 10.0f);
 	editorManager->RegisterNodeGameValue("飲み込みクールタイム", [this](float value){ swallow_.SetSwallowCooldown(value); }, 0.0f, 2.0f);
 
-	// レールはエディタ保持の最新データから構築（編集・緑線・プレイヤーを同じデータに一本化）
-	SyncRailsFromEditor();
+	// レールはエディタ保持の最新データから構築（編集・緑線・プレイヤーを同じデータに一本化）。作り直しは PlayStageSync の役目
+	PlayStageSync::Context syncContext;
+	syncContext.camera       = GetCamera();
+	syncContext.whiteTexture = textures_.count("white") ? textures_["white"].srvIndex : 0;
+	syncContext.noiseTexture = textures_["noise0"].srvIndex;
+	syncContext.railField    = &railField_;
+	syncContext.roadMesh     = &roadMesh_;
+	syncContext.dissolveRoad = &dissolveRoad_;
+	syncContext.trainVisuals = &trainVisuals_;
+	syncContext.camCtrl      = &camCtrl_;
+	syncContext.coins        = &coinSystem_;
+	syncContext.eggFlowers   = &eggFlowers_;
+	syncContext.blocks       = &blockSystem_;
+	syncContext.enemies      = &enemyMgr_;
+	syncContext.enemyEditor  = enemyEditor_.get();
+	syncContext.player       = player_.get();
+	syncContext.clear        = &clear_;
+	syncContext.flip         = &flip_;
+	syncContext.lever        = &lever_;
+	syncContext.transferDebugger = &transferDebugger_;
+	syncContext.editorTools  = &editorTools_;
+	syncContext.startTrainRun = [this](int rail, float guideDist){ StartTrainRunFrom(rail, guideDist); };
+	stageSync_.Initialize(syncContext);
+	stageSync_.Rebuild();
 }
 
 // =====================================================================
-//  エディタの編集をシーンへ反映
+//  列車を途中から走らせる（エディタの「この区間から走らせる」「このウェーブを見る」。PlayStageSync から呼ばれる）
 // =====================================================================
-void GamePlayScene::SyncFromEditors(){
-	ApplyRailRemaps();       // レールの作り直し（下のライブ同期）より先に済ませること
-	SyncRailsLive();
-
-	// ブロックのノード錨を維持（レール編集で曲線長が変わってもブロックが道に沿って滑らない）。
-	//   レール同期（railField_ 再構築）の後に呼ぶこと。dist が引き直されたら blockVersion が上がり
-	//   SyncBlockEdits が拾って見た目も追従する
-	if ( LevelEditor* levelEditor = EditorManager::GetInstance()->GetLevelEditor() ) {
-		levelEditor->GetRailEditor()->UpdateBlockAnchors(railField_.GetRails());
-	}
-
-	SyncEnemyEdits();
-	SyncBlockEdits();
-	SyncEggFlowerEdits();
-	// レールのカメラの値を変えた：カメラだけ入れ替える（レールを作り直すと列車・敵が最初に戻るので、遊びながら直せない）
-	if ( EditorManager::GetInstance()->GetEditorRailCameraVersion() != lastRailCameraVersion_ ) {
-		lastRailCameraVersion_ = EditorManager::GetInstance()->GetEditorRailCameraVersion();
-		camCtrl_.UpdateRailCameraSettings(EditorManager::GetInstance()->GetEditorRailCameras());
-	}
-	HandleCameraRequests();
-}
-
-// レールの数や並びが変わっていたら（削除・その元に戻す/やり直し）、敵のレール番号を付け替える。
-//   消えたレールの敵は外し、よみがえったレールの敵は戻す。コインとブロックはレールエディタ側で付け替え済み。
-//   敵は敵エディタが配置の正本なのでここで行う
-void GamePlayScene::ApplyRailRemaps(){
-	LevelEditor* levelEditor = EditorManager::GetInstance()->GetLevelEditor();
-	if ( !enemyEditor_ || !levelEditor ) return;
-	RailEditor::RailRemap remap;
-	while ( levelEditor->GetRailEditor()->ConsumeRailRemap(remap) ) {
-		// 形が変わったレールの敵は、いったん外して revived で置き直す
-		std::vector<int> enemyMap = remap.oldToNew;
-		for ( int rail : remap.reshaped ) { if ( rail >= 0 && rail < ( int ) enemyMap.size() ) { enemyMap[rail] = -1; } }
-		enemyEditor_->ApplyRailRemap(enemyMap, EnemyLevelConvert::ToSpawnDatas(remap.revived));
-		flip_.ApplyRailRemap(remap.oldToNew, remap.reshaped); // 反転のスイッチ・ポイント・道の番号もついていく
-		lever_.ApplyRailRemap(remap.oldToNew, remap.reshaped); // レバーの道・開く板・出す道の番号も
-		railErasedPending_ = true; // 番号が変わったので、この後のレール作り直しで距離を張り直さない
-	}
-}
-
-// レールのライブ同期：エディタで編集されたら緑線とプレイヤー用データを作り直す。
-//   ドラッグ中は「最大10回/秒の軽量同期」に間引き、マウスアップ後に本同期を1回行う
-void GamePlayScene::SyncRailsLive(){
-	EditorManager* editorManager = EditorManager::GetInstance();
-	const bool dragging = editorManager->IsRailDragging();
-	const bool changed = ( editorManager->GetRailEditVersion() != railField_.Version() );
-	railSyncTimer_ += Time::kFixedDeltaTime;
-	if ( changed && dragging ) {
-		railFullSyncPending_ = true; // ドラッグが終わったら本生成する
-		if ( railSyncTimer_ >= kRailSyncInterval ) { // 10Hz
-			railSyncTimer_ = 0.0f;
-			SyncRailsFromEditor(true);
-		}
-	} else if ( !dragging && ( changed || railFullSyncPending_ ) ) {
-		railFullSyncPending_ = false;
-		SyncRailsFromEditor(false);
-	}
-}
-
-void GamePlayScene::SyncEnemyEdits(){
-	if ( !enemyEditor_ ) return;
-	EditorManager* editorManager = EditorManager::GetInstance();
-
-	// マップが読み込まれたら、保存済みの敵配置をエディタへ復元する。
-	//   敵ゼロのマップでも必ず反映する（以前は空だとスキップ→前マップの敵が残留し、
-	//   そのまま保存すると別マップの敵が紛れ込むバグがあった）
-	int mapLoadVersion = editorManager->GetMapLoadVersion();
-	if ( mapLoadVersion != lastMapLoadVersion_ ) {
-		lastMapLoadVersion_ = mapLoadVersion;
-		enemyEditor_->SetSpawnDatas(EnemyLevelConvert::ToSpawnDatas(editorManager->GetEditorEnemyData()));
-	}
-
-	// 追加・削除・編集があったら即リスポーン＆保存用データへ反映
-	//   （実体は同じ種類なら使い回すので、数値をドラッグしている間に毎フレーム通っても軽い）
-	if ( enemyEditor_->ConsumeChanged() ) {
-		editorManager->SetEditorEnemyData(EnemyLevelConvert::ToLevelEnemies(enemyEditor_->GetSpawnDatas()));
-		SpawnEnemies();
-	}
-}
-
-// たまご花のライブ同期：配置エディタで置く・動かす・消すたびに花だけ作り直す
-void GamePlayScene::SyncEggFlowerEdits(){
-	EditorManager* editorManager = EditorManager::GetInstance();
-	const int version = editorManager->GetEditorEggFlowerVersion();
-	if ( version == lastEggFlowerVersion_ ) return;
-	lastEggFlowerVersion_ = version;
-	eggFlowers_.Sync(editorManager->GetEditorEggFlowers(), railField_.GetRails());
-}
-
-// ブロックのライブ同期：ペイント配置/削除のたびにブロックだけ作り直す
-//   （レール・道・敵はそのまま＝クリック連打しても軽い）
-void GamePlayScene::SyncBlockEdits(){
-	EditorManager* editorManager = EditorManager::GetInstance();
-	int blockVersion = editorManager->GetEditorBlockVersion();
-	if ( blockVersion == lastBlockVersion_ ) return;
-	lastBlockVersion_ = blockVersion;
-	blockSystem_.Sync(editorManager->GetEditorBlocks(), &railField_.GetRails());
-	if ( player_ ) { player_->SetBlocks(&blockSystem_); }
-}
-
-void GamePlayScene::HandleCameraRequests(){
-	EditorManager* editorManager = EditorManager::GetInstance();
-	const auto& rails = railField_.GetRails();
-
-	// 敵エディタの「カメラをここへ」：その敵が画面の中央に来る位置へカメラを引いて置く
-	int focusIndex = -1;
-	if ( enemyEditor_ && enemyEditor_->ConsumeFocusRequest(focusIndex) ) {
-		const EnemySpawnData& spawnData = enemyEditor_->GetSpawnDatas()[focusIndex];
-		EditorCameraUtil::FocusOnRail(*GetCamera(), rails, spawnData.railIndex, spawnData.distance,
-		                              Enemy::PickHeightOf(spawnData));
-	}
-	// 乗り換えデバッガの接続点インスペクタ：行をクリックした接続点へカメラを寄せる
-	int debugRail = -1; float debugDist = 0.0f;
-	if ( transferDebugger_.ConsumeFocusRequest(debugRail, debugDist) ) {
-		EditorCameraUtil::FocusOnRail(*GetCamera(), rails, debugRail, debugDist, 0.0f);
-	}
-	// 配置ビュー（レール展開図）の「カメラをここへ」
-	int focusRail = -1; float focusDist = 0.0f, focusHeight = 0.0f;
-	if ( editorTools_.ConsumeStripFocusRequest(focusRail, focusDist, focusHeight) ) {
-		EditorCameraUtil::FocusOnRail(*GetCamera(), rails, focusRail, focusDist, focusHeight);
-	}
-	// カメラエディタからの「この画角をプレビュー」要求（Blenderからのカメラ要求は BaseScene が受け持つ）
-	Vector3 requestPos, requestRot;
-	if ( LevelEditor* levelEditor = editorManager->GetLevelEditor() ) {
-		// 路線リストの行をダブルクリック：その路線の真ん中が画面の中央に来るように、カメラを飛ばす
-		int listRail = -1;
-		if ( levelEditor->GetRailEditor()->ConsumeRailFocusRequest(listRail) && listRail < ( int ) rails.size() && rails[listRail].GetLength() > 0.0f ) {
-			EditorCameraUtil::FocusOnRail(*GetCamera(), rails, listRail, rails[listRail].GetLength() * 0.5f, 0.0f);
-		}
-		const Matrix4x4& view = GetCamera()->GetWorldMatrix(); // 3 行目＝視線の向き（拡大なしなので長さ 1）
-		levelEditor->GetRailEditor()->SetViewCamera(GetCamera()->GetWorldPosition(), Vector3 { view.m[2][0], view.m[2][1], view.m[2][2] });
-		// 列車カメラの区間の「この位置から見る」「この区間から走らせる」
-		int sectionRail = -1, section = -1;
-		bool sectionRun = false;
-		if ( levelEditor->GetRailEditor()->ConsumeTrainSectionRequest(sectionRail, section, sectionRun) ) { HandleTrainSectionRequest(sectionRail, section, sectionRun); }
-		if ( levelEditor->GetRailEditor()->ConsumeCameraPreviewRequest(requestPos, requestRot) ) {
-			GetCamera()->SetTranslation(requestPos);
-			GetCamera()->SetRotation(requestRot);
-		}
-	}
-}
-
-// 列車カメラの区間：「この位置から見る」＝その区間の始まりに列車がいる時の画へカメラを置く。
-//   「この区間から走らせる」＝恐竜を列車の上に立たせて、列車をその区間の始まりから走らせる（エディット中ならプレイを始める）
-void GamePlayScene::HandleTrainSectionRequest(int rail, int section, bool run){
+// 恐竜を列車の上に立たせて、列車を線路の guideDist から走らせる（負＝元の駅から。エディット中ならプレイを始める）
+void GamePlayScene::StartTrainRunFrom(int rail, float guideDist){
 	const auto& rails = railField_.GetRails();
 	if ( rail < 0 || rail >= ( int ) rails.size() || !rails[rail].IsTrain() ) { return; }
-	camCtrl_.UpdateRailCameraSettings(EditorManager::GetInstance()->GetEditorRailCameras());
-	if ( !run ) {
-		Vector3 pos, look;
-		if ( camCtrl_.PreviewTrainSection(rails, rail, section, pos, look) ) {
-			const Vector3 dir { look.x - pos.x, look.y - pos.y, look.z - pos.z };
-			const float horizontal = std::sqrt(dir.x * dir.x + dir.z * dir.z);
-			GetCamera()->SetTranslation(pos);
-			GetCamera()->SetRotation({ std::atan2(-dir.y, horizontal), std::atan2(dir.x, dir.z), 0.0f });
-		}
-		return;
-	}
-	const auto& cameras = EditorManager::GetInstance()->GetEditorRailCameras();
 	pendingTrainRun_ = rail;
-	pendingTrainRunDist_ = ( rail < ( int ) cameras.size() && section >= 0 && section < ( int ) cameras[rail].sections.size() )
-		? cameras[rail].sections[section].startDist : -1.0f;
-	const float onDeck = rails[rail].GetLength() * 0.5f; // 足場の真ん中に立つ
+	pendingTrainRunDist_ = guideDist;
+	const float onDeck = rails[rail].GetLength() * kWaveRunDeckRate; // 足場の真ん中に立つ
 	if ( EditorManager::GetInstance()->GetMode() == EngineMode::Play ) {
 		RestartForTake(rail, onDeck);
 		ApplyPendingTrainRun();
@@ -697,75 +438,12 @@ void GamePlayScene::ApplyPendingTrainRun(){
 	pendingTrainRun_ = -1;
 }
 
-// レールをエディタ最新へ作り直し、敵・コイン・ブロックも配置し直す。
-//   レール本体・緑線・動きは RailField が担当。敵は RailField の責務外なので Sync 後に生成する。
-//   simple=true はドラッグ中の軽量同期：道は簡易リボンのみ・敵の張り直しや再生成は行わない
-//   （マウスアップ後に simple=false の本同期が1回走って最終形になる）
-void GamePlayScene::SyncRailsFromEditor(bool simple){
-	EditorManager* editorManager = EditorManager::GetInstance();
-	const uint32_t whiteTex = textures_.count("white") ? textures_["white"].srvIndex : 0;
-
-	if ( simple ) {
-		railField_.Sync(GetCamera(), whiteTex);                     // レール本体＋緑線
-		roadMesh_.Build(railField_.GetRails(), GetCamera(), true);  // 道は簡易プレビュー
-		trainVisuals_.Build(railField_.GetRails(), textures_["noise0"].srvIndex); // 線路も引きずりに付いてくる
-		return;
-	}
-
-	// 敵のピン留め：編集前のレールで各敵のワールド位置を覚え、作り直した後にその場所へ張り直す。
-	//   ※マップ読込直後のフレームは対象外：今の敵配置は旧マップの敵なので、
-	//     張り直して保存データへ書き戻すと読込した新マップの敵配置を潰してしまう。
-	//   ※レール番号が変わった直後も対象外：作り直す前のレール配列とは番号が合わない
-	const bool repin = enemyEditor_
-		&& ( editorManager->GetMapLoadVersion() == lastMapLoadVersion_ ) && !railErasedPending_;
-	railErasedPending_ = false;
-	EnemyRailPin pin;
-	if ( repin ) {
-		// 動くレールのプレビュー中でも、置いた場所（基準の位置）で覚える。
-		//   このすぐ後の Sync でどのみち基準の位置へ戻るので、先に戻しても見た目は変わらない
-		railField_.ResetMotion();
-		pin.Capture(*enemyEditor_, railField_.GetRails());
-	}
-
-	railField_.Sync(GetCamera(), whiteTex);               // レール本体＋緑線を作り直す
-	roadMesh_.SetRemovedJoints(editorManager->GetEditorRemovedJoints()); // 消したジョイントは置かない
-	roadMesh_.Build(railField_.GetRails(), GetCamera());  // レール下の道メッシュも敷き直す
-	dissolveRoad_.Build(railField_.GetRails());             // SDF溶け道のパネル敷設点も打ち直す
-	trainVisuals_.Build(railField_.GetRails(), textures_["noise0"].srvIndex); // 列車と線路
-
-	if ( repin ) {
-		pin.Apply(*enemyEditor_, railField_.GetRails());
-		// マップ保存用データにも張り直した距離を反映（保存した時に位置がズレないように）
-		editorManager->SetEditorEnemyData(EnemyLevelConvert::ToLevelEnemies(enemyEditor_->GetSpawnDatas()));
-	}
-	SpawnEnemies();
-
-	// マップのスタート地点をプレイヤーへ（Initialize/リスポーンで使われる）
-	if ( player_ ) { player_->SetSpawn(railField_.GetStartRail(), railField_.GetStartDistance()); }
-	clear_.OnRailsSynced(); // ゴールの輪を置き直す
-
-	// カメラ演出ゾーン・コイン・ブロックもエディタの配置から作り直す
-	camCtrl_.Sync(editorManager->GetEditorCameraZones(), railField_.GetRails());
-	camCtrl_.SyncRailCameras(editorManager->GetEditorRailCameras()); // レールごとのカメラ
-	coinSystem_.Sync(editorManager->GetEditorCoins(), railField_.GetRails());
-	eggFlowers_.Sync(editorManager->GetEditorEggFlowers(), railField_.GetRails()); // たまご花も道について来る
-	lastEggFlowerVersion_ = editorManager->GetEditorEggFlowerVersion();
-	blockSystem_.Sync(editorManager->GetEditorBlocks(), &railField_.GetRails());
-	lastBlockVersion_ = editorManager->GetEditorBlockVersion();
-	if ( player_ ) { player_->SetBlocks(&blockSystem_); }
-}
-
-void GamePlayScene::SpawnEnemies(){
-	if ( !enemyEditor_ ) { enemyMgr_.Clear(); return; }
-	enemyMgr_.Spawn(enemyEditor_->GetSpawnDatas(), railField_.GetRails());
-}
-
 // =====================================================================
 //  更新
 // =====================================================================
 void GamePlayScene::OnPreUpdate(){
 	hitFeel_.UpdateHitStop();     // 踏みつけ等のヒットストップ
-	SyncFromEditors();            // エディタ編集（レール／敵／カメラ要求）をシーンへ反映
+	stageSync_.Update();          // エディタ編集（レール／敵／カメラ要求）をシーンへ反映
 }
 
 void GamePlayScene::OnUpdate(){
@@ -809,12 +487,11 @@ void GamePlayScene::HandleModeTransition(EngineMode current){
 
 // エディット → プレイ：最新レールで確定し、プレイヤーをスタートへ、エフェクト・卵を消す
 void GamePlayScene::OnPlayStart(){
-	flutterPuffTimer_ = 0.0f; // 動きの粒は、前のプレイの続きから始めない
-	wasOnTrain_ = false;
+	puffs_.Reset();             // 動きの粒は、前のプレイの続きから始めない
 	screenFx_.EnablePlayLook(); // クラフト世界観の常時ポストエフェクト（プレイ中だけ）
-	SyncRailsFromEditor();
+	stageSync_.Rebuild();
 	// 右クリック「ここからテストプレイ」：この1回だけ開始位置を上書きする
-	//   （SyncRailsFromEditor が通常スタートを SetSpawn した後に上書き。
+	//   （PlayStageSync::Rebuild が通常スタートを SetSpawn した後に上書き。
 	//     プレイ中に落ちた時のリスポーンもこの地点になる＝そこだけ何度も試せる）
 	editorTools_.ConsumeTestPlayRequest(testPlayRail_, testPlayDist_);
 	if ( testPlayRail_ >= 0 && testPlayRail_ < ( int ) railField_.GetRails().size() ) {
@@ -838,7 +515,7 @@ void GamePlayScene::OnPlayStart(){
 	swallow_.Reset();        // 舌アクションを解除（敵が作り直されるので target_ を確実に手放す）
 	coinSystem_.ResetPlay(); // コインを全部復活させる
 	eggFlowers_.ResetPlay(); // たまご花を全部実った状態に
-	trainRide_.Reset();
+	battle_.Reset();         // 列車パートの数・時間コンボ
 	coinFlight_.Clear();     // 飛んでいるコインを消す（表示を実際の数に合わせる）
 	hud_.HideNow();          // HUD は左に隠して始める（止まっていれば出てくる）
 	blockSystem_.ResetPlay(); // ？ブロックを未使用に戻す
@@ -860,7 +537,7 @@ void GamePlayScene::OnEditStart(){
 	testPlayRail_ = -1;      // テストプレイの開始位置上書きは1回で解除（次は通常スタート）
 	coinSystem_.ResetPlay(); // 取得済みコインを復活（エディタで配置が見えなくならないように）
 	eggFlowers_.ResetPlay();
-	trainRide_.Reset();
+	battle_.Reset();
 	coinFlight_.Clear();
 	// 後ろの卵・飛んでいる卵・けむりを片付ける。編集中は卵を更新しないので、残すと止めた瞬間のカメラの行列のまま描かれて、
 	//   デバッグカメラを動かすと卵だけ画面に貼り付いて付いて来る（プレイを始める時にどうせ最初からになる）
@@ -872,6 +549,24 @@ void GamePlayScene::OnEditStart(){
 	//   ・ゾーンで視野角を変えたまま戻るとエディタ画面が広角/望遠のままになるので標準に戻す
 	camCtrl_.Reset();
 	GetCamera()->SetFovY(kDefaultFovY);
+}
+
+// 卵で狙える物を集めて、構え（ロックオン）とコンボ（その後ろの背景をロックしない）へ渡す：
+//   時計（反転スイッチ）・まだ倒れていないレバー・まだ開いていない渡し板「折り紙」
+void GamePlayScene::UpdateAimTargets(){
+	std::vector<Vector3> centers; std::vector<float> radii;
+	flip_.GetSwitchSpheres(centers, radii);
+	lever_.GetLockSpheres(centers, radii); // まだ倒れていないレバー
+	// まだ開いていない渡し板「折り紙」も狙える（当てると開く）。列車・レバーで開く板は狙わない
+	for ( const SplineRail& rail : railField_.GetRails() ) {
+		if ( !rail.IsFoldBoard() || rail.IsTrainFoldBoard() || rail.IsLeverFoldBoard() || rail.Board().boardTriggered ) { continue; }
+		Vector3 center {}; float radius = 0.0f;
+		if ( FoldBoard::LockSphere(rail, center, radius) ) { centers.push_back(center); radii.push_back(radius); }
+	}
+	std::vector<EggCombo::Blocker> blockers;
+	for ( size_t i = 0; i < centers.size(); ++i ) { blockers.push_back({ centers[i], radii[i] }); }
+	eggCombo_.SetAimBlockers(blockers);
+	aimThrow_.SetLockSpheres(centers, radii); // 時計（反転スイッチ）にもロックオンする
 }
 
 // プレイ中（時間が動いている時）のゲーム進行
@@ -939,22 +634,7 @@ void GamePlayScene::UpdatePlayMode(){
 	player_->SetMoveSpeedScale(aimThrow_.IsAiming() ? kAimMoveSpeedScale : 1.0f);
 	// 構え中は後ろの列の先頭の卵を非表示（手に持っている扱い。キャンセルで列に戻る）
 	eggSystem_.SetAimHolding(aimThrow_.IsAiming());
-	// 卵の奥投げ：反転スイッチを狙っている時は、その後ろの背景をロックしない
-	{
-		std::vector<Vector3> centers; std::vector<float> radii;
-		flip_.GetSwitchSpheres(centers, radii);
-		lever_.GetLockSpheres(centers, radii); // まだ倒れていないレバー
-		// まだ開いていない渡し板「折り紙」も狙える（当てると開く）。列車・レバーで開く板は狙わない
-		for ( const SplineRail& rail : railField_.GetRails() ) {
-			if ( !rail.IsFoldBoard() || rail.IsTrainFoldBoard() || rail.IsLeverFoldBoard() || rail.Board().boardTriggered ) { continue; }
-			Vector3 center {}; float radius = 0.0f;
-			if ( FoldBoard::LockSphere(rail, center, radius) ) { centers.push_back(center); radii.push_back(radius); }
-		}
-		std::vector<EggCombo::Blocker> blockers;
-		for ( size_t i = 0; i < centers.size(); ++i ) { blockers.push_back({ centers[i], radii[i] }); }
-		eggCombo_.SetAimBlockers(blockers);
-		aimThrow_.SetLockSpheres(centers, radii); // 時計（反転スイッチ）にもロックオンする
-	}
+	UpdateAimTargets(); // 卵で狙える物（時計・レバー・折り紙）を、構えとコンボへ渡す
 	// 狙いの線・球（デバッグ）は「当たり判定を表示」の時だけ
 	aimThrow_.SetDebugVisible(showHitShapes_);
 	swallow_.SetDebugVisible(showHitShapes_);
@@ -962,25 +642,28 @@ void GamePlayScene::UpdatePlayMode(){
 	swallow_.SetActionBlocked(aimThrow_.IsAiming());
 	transferDebugger_.BeforePlayerUpdate(*player_, railField_.GetRails()); // 入力の記録・再生（乗り換えデバッガ）
 	player_->Update(railField_.GetRails());
-	UpdateMoveFx(deltaTime); // ふんばり中の足元の粒・列車の乗り降りの土ぼこり
+	puffs_.UpdateMove(*player_, railField_.GetRails(), deltaTime); // ふんばり中の足元の粒・列車の乗り降りの土ぼこり
 	// 敵の移動＋吸い込みTick。吸い込み完了 → お腹に+1（口元で緑がふわっと）。
 	//   ブロックを渡す＝パトロールの敵が壁で引き返す（貫通防止）
+	battle_.FeedEnemies(); // 投げる敵は、列車が進む分だけ先回りする
 	enemyMgr_.Update(railField_.GetRails(), player_->GetPosition(), deltaTime, [&](const Vector3& pos){
 		eggSystem_.AddToBelly();
 		eggSystem_.SpawnSwallowFx(pos);
 	}, &blockSystem_);
 
 	combat_.Update(*player_, enemyMgr_, eggSystem_, hitFeel_, GetCamera());               // 当たり判定＋踏みつけ
+	battle_.UpdateAfterCombat(deltaTime);                                                // はじけ飛ぶ敵の連鎖・時間コンボ
 	if ( gameOver_.UpdateAfterCombat() ) { return; }                                     // ぶつかった・落ちた → ♡が減る。最後の♡ならここで止まる
 	swallow_.Update(*player_, enemyMgr_, eggSystem_, hitFeel_, GetCamera(), deltaTime);  // 舌・産卵
-	{                                                                                    // たまご花：体が卵に触れたら取る（プレイ中だけ通る所）
-		const int touched = eggFlowers_.FindTouching(player_->GetPosition());
-		if ( touched >= 0 ) {
-			const Vector3 from = eggFlowers_.EggCenter(touched);
-			if ( eggFlowers_.Take(touched, eggSystem_.IsHeldFull()) ) { eggSystem_.AddHeldEgg(from); }
-		}
+	{                                                                                    // たまご花：体か、伸ばしたベロが卵に触れたら取る（プレイ中だけ通る所）
+		EggFlowerSystem::Reach reach;
+		reach.foot = player_->GetPosition();
+		reach.hasRod = swallow_.TongueRod(reach.rodFrom, reach.rodTo);
+		reach.rodRadius = SwallowAbility::kTongueHalfWidth;
+		Vector3 from;
+		if ( eggFlowers_.TakeTouched(reach, eggSystem_.IsHeldFull(), from) ) { eggSystem_.AddHeldEgg(from); }
 	}
-	aimThrow_.SetTrainAim(trainRide_.Riding()); // 的当ての列車の上では、構えた照準を一番近い的から始める
+	battle_.FeedAim();                                                                   // 列車の上での照準の始め方・卵に足す列車の速さ
 	aimThrow_.Update(*player_, enemyMgr_, eggSystem_, GetCamera(), deltaTime);           // 卵の構え・投げ
 	flip_.CheckEggHits();                                                                // 卵 ×「？」スイッチ → 反転
 	lever_.CheckEggHits();                                                               // 卵 × レバー → 倒れる
@@ -1026,7 +709,7 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	const bool playing = ( mode == EngineMode::Play );
 	const Vector3 playerPos = player_->GetPosition();
 	transferDebugger_.UpdateTimeControl(playing); // 乗り換えデバッガのスロー・一時停止・コマ送り（次のフレームに効く）
-	UpdateStartCue(Time::GetInstance()->GetUnscaledDeltaTime());
+	startCue_.Update(Time::GetInstance()->GetUnscaledDeltaTime());
 
 	// Editモード中も敵の見た目（WVP行列）を毎フレーム更新する。
 	//   Obj3d::Update は「呼ばれた時のカメラ行列」を焼き込むため、これが無いと
@@ -1098,14 +781,9 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	avatar_.Update(avatarContext);
 
 	UpdateHudAndCoins(playing, playerPos);
-	hud_.SetCombo(eggCombo_.ComboCount(), eggCombo_.ComboAlpha(), eggCombo_.ComboPop());
 	hud_.SetFlowers(eggCombo_.FlowersFound(), eggCombo_.FlowersTotal(), eggCombo_.FlowerPop());
 	hud_.SetComboFlowers(eggCombo_.ComboFlowersFound(), eggCombo_.ComboFlowersTotal(), eggCombo_.ComboFlowerPop());
-	if ( playing ) {
-		trainRide_.Update(player_->GetCurrentRail(), railField_.GetRails(), editorManager->GetEditorRailTrains(), backdrop_,
-		                  enemyMgr_.PopupCount(), Time::GetInstance()->GetUnscaledDeltaTime());
-	}
-	hud_.SetTrainTargets(trainRide_.Hit(), trainRide_.Total(), playing ? trainRide_.Shown() : 0.0f, trainRide_.Pop());
+	battle_.UpdateVisuals(playing, railField_.GetRails(), editorManager->GetEditorRailTrains()); // 列車パートの進行・HUD の「敵 n/m」・コンボ
 	if ( playing ) { StageRecords::GetInstance()->NoteCoins(kStageName, coinSystem_.CollectedCount()); } // ワールドマップの「コイン」
 	seeThrough_.Update(backdrop_, playerPos, GetCamera()->GetWorldPosition(), playing, Time::GetInstance()->GetUnscaledDeltaTime()); // 恐竜を隠す木を透かす
 	backdrop_.Update(GetCamera());
@@ -1213,6 +891,7 @@ void GamePlayScene::DrawGameUI(ID3D12GraphicsCommandList* commandList){
 	const bool playing = EditorManager::GetInstance()->GetMode() == EngineMode::Play;
 	if ( clear_.DrawUI() ) { return; }           // クリア演出の間は、HUD・♡・照準の代わりにリザルト画面
 	if ( gameOver_.DrawUI(playing) ) { return; } // ゲームオーバー演出の間は HUD の代わりにゲームオーバーの画面（それ以外は♡）
+	if ( playing ) { battle_.DrawOverlay(); } // 敵の攻撃の予測線（点線と着地の輪）
 	aimThrow_.DrawSprite(); // 構え中だけ紙の照準（投げた直後はぱっと開いて消える）
 	if ( playing ) { swallow_.DrawSprite(); } // 食べられる敵の頭の上のベロの印
 	// 卵・コインのHUD（プレイ中のみ。エディット中は編集の邪魔になるので出さない）
@@ -1221,7 +900,7 @@ void GamePlayScene::DrawGameUI(ID3D12GraphicsCommandList* commandList){
 		hud_.Draw(commandList);
 		coinFlight_.Draw2D(); // 所持数へ飛んでいるコイン・紙吹雪（HUD の上）
 	}
-	DrawStartCue(); // 操作開始の「スタート！」
+	startCue_.Draw(); // 操作開始の「スタート！」
 }
 
 // 最終画像ができた所：ゲームオーバー演出の写し取り（死んだ瞬間・再開する所）
@@ -1263,7 +942,7 @@ void GamePlayScene::RestartForTake(int rail, float dist){
 	testPlayDist_ = dist;
 	OnPlayStart();
 	railField_.ResetMotion();
-	SpawnEnemies();
+	stageSync_.SpawnEnemies();
 	// カメラは補間せずに追従の位置へ置く（遠くから寄ってくる所から始まらないように）。
 	//   プレイヤーの位置は次の Player::Update で決まるので、ここではレールの上の開始地点で置き、次のプレイの更新でもう一度置く
 	const auto& rails = railField_.GetRails();
@@ -1280,13 +959,13 @@ void GamePlayScene::ResetStageForRetry(){
 	aimThrow_.Reset();
 	eggCombo_.Reset();
 	swallow_.Reset();
-	SpawnEnemies();        // 敵は置き直し（倒した敵も戻る）
+	stageSync_.SpawnEnemies(); // 敵は置き直し（倒した敵も戻る）
 	clear_.OnPlayStart(enemyMgr_.SpawnedCount()); // 集計も最初から
 	combat_.ClearEffects();
 	eggSystem_.Initialize();
 	coinSystem_.ResetPlay();
 	eggFlowers_.ResetPlay(); // たまご花も全部実り直す
-	trainRide_.Reset();
+	battle_.Reset();
 	coinFlight_.Clear();
 	blockSystem_.ResetPlay();
 	flip_.ResetToFront();

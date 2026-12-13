@@ -1,5 +1,7 @@
 #include "Enemy.h"
+#include "game/enemy/AttackTelegraph.h"
 #include "game/enemy/EnemyBehavior.h"
+#include "game/enemy/EnemyCargo.h"
 #include "game/enemy/EnemyTrainFlyer.h"
 #include "game/combat/EnemyHit.h"
 #include "engine/base/TimeManager.h"
@@ -67,7 +69,15 @@ namespace {
     constexpr Vector4 kPopBoardColor = { 0.78f, 0.6f, 0.42f, 1.0f }; // 段ボールの色（linear）
     constexpr const char* kPopBoardModel = "enemyPopBoard";
     constexpr const char* kPopBoardTexture = "resources/craft/textures/kraft.png";
-    constexpr float kFlyDefaultHeight = 1.7f;   // 列車へ飛んで来る敵：横に並ぶ高さの既定値（屋根から m）
+    constexpr float kBlastSpin = 14.0f;         // はじけ飛ぶ間に回る速さ(rad/秒)
+    constexpr float kBlastGravity = 6.0f;       // はじけ飛ぶ間の落ち方(m/秒²)
+    constexpr float kHurtSeconds = 0.28f;       // 体力が残った時に、ひるむ時間(秒)
+    constexpr float kHurtSquash = 0.3f;         // ひるみで、縦につぶれる割合
+    constexpr float kHurtBrighten = 2.4f;       // ひるみの白い光：明るさ
+    constexpr float kHurtEmissive = 4.0f;       // ひるみの白い光：自分で光る量
+    constexpr float kWoundShrink = 0.1f;        // 体力が 1 減るごとに、しぼむ割合
+    constexpr float kCargoScale = 0.6f;         // 運んでいる荷物（ドングリン）の大きさ：運ぶ敵の大きさに掛ける
+    constexpr float kCargoStruckLift = 7.0f;    // 打ち返された荷物が当たって倒れる時に、上へはじけ飛ぶ速さ(m/秒)
 
     // 少し行き過ぎてから戻るイーズ（0→1。途中で 1 を少し超える）
     float BackOut(float t){
@@ -85,11 +95,16 @@ namespace {
         const char* modelFile;
         EnemyTypeSpec spec; // 速度・浮遊・下端・上端・横半径
     };
+    // ブメリンの体（tools/enemy/make_boomerin.py で作った形の実寸。耳は判定に入れない）
+    constexpr float kThrowerSpeed = 1.2f;       // 見回りの速さ(m/秒)
+    constexpr float kThrowerBodyTop = 0.93f;    // 体の上端（頭のてっぺん）(m)
+    constexpr float kThrowerBodyRadius = 0.30f; // 体の横半径(m)
     constexpr TypeData kTypeTable[] = {
         //  モデル名        ファイル             速度  浮遊  下端   上端   横半径
         { "enemyGround", "enemy_ground.glb", { 2.0f, 0.0f, 0.00f, 0.77f, 0.36f } }, // Zako   ドングリン
         { "enemyPlant",  "enemy_plant.glb",  { 1.0f, 0.0f, 0.00f, 1.15f, 0.32f } }, // Strong カミバナ
         { "enemyAir",    "enemy_air.glb",    { 1.6f, 1.4f, 0.15f, 0.77f, 0.40f } }, // Air    フワリン
+        { "enemyThrower", "enemy_thrower.glb", { kThrowerSpeed, 0.0f, 0.0f, kThrowerBodyTop, kThrowerBodyRadius } }, // Thrower ブメリン
     };
     // 種類 → 表の行（保存データが知らない番号だった時は、いちばん基本の種類）
     const TypeData& DataOf(EnemyType type){
@@ -107,6 +122,10 @@ namespace {
 
 Enemy::Enemy() = default;
 Enemy::~Enemy() = default;
+
+EnemyType Enemy::TypeOf(int number){
+    return ( number >= 0 && number < ( int ) std::size(kTypeTable) ) ? static_cast<EnemyType>( number ) : EnemyType::Zako;
+}
 
 // 種類ごとの既定値（表 kTypeTable から）
 EnemyTypeSpec Enemy::TypeSpecOf(EnemyType type){
@@ -141,6 +160,13 @@ void Enemy::ApplySpawn(const EnemySpawnData& spawn){
     bobAmp_    = ( std::max )( spawn.bobAmp, 0.0f );
     bobSpeed_  = spawn.bobSpeed;
     biteRange_ = ( spawn.biteRange >= 0.0f ) ? spawn.biteRange : kDefaultBiteRange;
+    throwSet_  = spawn.throwSet;
+    comboBonus_ = 0;
+    hp_ = 1;
+    maxHp_ = 1;
+    hurtT_ = 0.0f;
+    hurtFlash_ = false;
+    rideDefeated_ = false;
     scale_     = std::clamp(spawn.scale, kMinScale, kMaxScale);
     // 列車で飛び出す敵：置いた所で寝ている（動かない・浮かない）
     popTrain_ = spawn.popTrain;
@@ -151,17 +177,12 @@ void Enemy::ApplySpawn(const EnemySpawnData& spawn){
     popPhase_ = PopPhase::Down;
     popPrevTrainDist_ = -1.0f;
     popDefeated_ = false;
-    // 空から飛んで来る方：動きは EnemyTrainFlyer が決める（板は作らない）
-    if ( popTrain_ >= 0 && spawn.popKind == EnemySpawnData::kPopKindFly ) {
-        if ( !flyer_ ) { flyer_ = std::make_unique<EnemyTrainFlyer>(); }
-        flyer_->Reset();
-        flySeat_ = ( spawn.railIndex == spawn.popTrain ) ? spawn.distance : -1.0f; // 足場に置いていない時は、足場の真ん中
-        flyHeight_ = ( spawn.hoverHeight >= 0.0f ) ? spawn.hoverHeight : kFlyDefaultHeight;
-        patrol_ = false;
-        chaseRange_ = 0.0f;
-    } else {
-        flyer_.reset();
-    }
+    flyer_.reset(); // 列車の敵（ウェーブ）は、この後 StartTrainFlight で付ける
+    blasting_ = false;
+    rotation_.x = 0.0f; // はじけ飛んだ時の回りを戻す
+    eggDefeated_ = false;
+    blastChain_ = 0;
+    blastVelocity_ = {};
     if ( IsBoardPopup() ) {
         patrol_ = false;
         chaseRange_ = 0.0f;
@@ -254,43 +275,70 @@ bool Enemy::Reapply(const EnemySpawnData& spawn){
 }
 
 bool Enemy::IsAlive() const{
-    if ( flyer_ ) { return alive_ && !swallowing_ && flyer_->Hittable(); } // 飛んで来ている間だけ
+    if ( flyer_ ) { return alive_ && !swallowing_ && flyer_->Shown(); } // 出て来ている間だけ
     return alive_ && !swallowing_ && ( popTrain_ < 0 || popUp_ >= kPopHittableUp );
 }
 
 Vector3 Enemy::GetVelocity() const{
-    return ( flyer_ && alive_ ) ? flyer_->Velocity() : Vector3 {};
+    return ( flyer_ && alive_ && flyer_->Shown() ) ? flyer_->Velocity() : Vector3 {};
 }
 
-// 列車へ飛んで来る敵：位置と向きは EnemyTrainFlyer が決める。倒れた後は、列車が駅に止まっている間に元へ戻る
+// 列車の敵として飛ばし始める（ウェーブが生んだ敵。EnemyManager::SpawnTrainEnemy から）。配置データを入れた後に呼ぶ
+void Enemy::StartTrainFlight(const EnemyTrainFlyer::Plan& plan){
+    if ( !flyer_ ) { flyer_ = std::make_unique<EnemyTrainFlyer>(); }
+    flyer_->Launch(plan);
+    if ( plan.move == TrainWave::kMoveCarry ) { // 運んで落とす：荷物（ドングリン）を持たせる
+        if ( !cargo_ ) { cargo_ = std::make_unique<EnemyCargo>(); }
+        cargo_->Reset();
+    } else if ( cargo_ ) {
+        cargo_->Hide();
+    }
+    hp_ = maxHp_ = ( std::max )( plan.hp, 1 );
+    popTrain_ = plan.train; // 列車パートの敵（ステージの「倒した敵」には数えない）
+    patrol_ = false;
+    chaseRange_ = 0.0f;
+}
+
+void Enemy::DismissTrainFlight(){
+    if ( flyer_ && alive_ ) { flyer_->Dismiss(); }
+}
+
+// 列車の敵が、もう片付けてよいか（帰った・倒されて溶け終わった）
+bool Enemy::TrainFlightFinished() const{
+    if ( !flyer_ ) { return false; }
+    return alive_ ? flyer_->Finished() : meltT_ < -1.0f;
+}
+
+// 列車の敵：位置と向きは EnemyTrainFlyer が決める（レールの上は動かない）
 void Enemy::UpdateFlyer(const std::vector<SplineRail>& rails, const Vector3& playerPos, float dt){
-    if ( popTrain_ >= ( int ) rails.size() || !rails[popTrain_].IsTrain() ) { return; }
-    const bool running = rails[popTrain_].Train().trainState == SplineRail::TrainState::Run;
     if ( !alive_ ) {
-        if ( meltT_ >= 0.0f ) { TickMelt(dt); } // 倒された：溶けて消える途中
-        else if ( !running && meltT_ < -1.0f ) { // 溶け終わっていたら、次の周のために戻す
-            alive_ = true;
-            meltT_ = -1.0f;
-            if ( skinnedObj_ ) { skinnedObj_->SetDissolveThreshold(0.0f); }
-            flyer_->Reset();
-        }
+        if ( meltT_ >= 0.0f ) { TickMelt(dt); } // 倒された：はじけ飛びながら溶けて消える
+        if ( cargo_ ) { cargo_->Update(dt); }   // 持っていた荷物は、ぽんと縮んで消える
         return;
     }
     if ( swallowing_ ) { return; }
     EnemyTrainFlyer::Frame frame;
     frame.rails = &rails;
-    frame.train = popTrain_;
-    frame.triggerDist = popDist_;
-    frame.stay = popStay_;
-    frame.seat = ( flySeat_ >= 0.0f ) ? flySeat_ : rails[popTrain_].GetLength() * 0.5f;
-    frame.height = flyHeight_;
     frame.playerPos = playerPos;
     frame.deltaTime = dt;
     flyer_->Update(frame);
+    if ( flyer_->ConsumeCargoStruck() ) { // 打ち返された荷物が当たった：倒れる（卵で倒したのと同じ扱い。コンボは +2）。体力が残れば、ひるむだけ
+        if ( cargo_ ) { cargo_->Hide(); }
+        if ( !Wound() ) {
+            Defeat();
+            Blast({ 0.0f, kCargoStruckLift, 0.0f }, 0);
+            comboBonus_ = 1;
+            return;
+        }
+    }
+    if ( !flyer_->Shown() ) {
+        if ( cargo_ ) { cargo_->Hide(); }
+        return;
+    }
     footPos_ = flyer_->Foot();
     position_ = { footPos_.x, footPos_.y + ( bodyBottom_ + bodyTop_ ) * 0.5f, footPos_.z };
     rotation_.y = flyer_->Yaw();
-    if ( skinnedObj_ && behavior_ ) { // 羽ばたき（向きは飛び方が決めるので、ふるまいの返す向きは使わない）
+    if ( skinnedObj_ && behavior_ ) { // アニメ（向きは飛び方が決めるので、ふるまいの返す向きは使わない）
         EnemyBehavior::Frame look;
         look.deltaTime = dt;
         look.moving = true;
@@ -298,11 +346,80 @@ void Enemy::UpdateFlyer(const std::vector<SplineRail>& rails, const Vector3& pla
         look.position = position_;
         look.playerPos = playerPos;
         look.biteRange = biteRange_;
+        look.footPos = footPos_;
+        look.scale = scale_;
+        const bool riding = flyer_->Riding();
+        if ( riding ) { // 列車に乗っている敵：種類のふるまいで攻撃する（ブメリンは、同じ列車の上の恐竜へ投げる）
+            look.moving = flyer_->Walking();
+            look.riding = true;
+            look.selfCarrier = flyer_->Velocity();
+            look.playerCarrier = playerCarrier_;
+            look.throwSet = &throwSet_;
+            look.rails = &rails;
+        }
         float yaw = rotation_.y;
-        behavior_->Update(*skinnedObj_, look, yaw);
+        const bool facing = behavior_->Update(*skinnedObj_, look, yaw);
+        if ( riding && facing ) { rotation_.y = yaw; } // 構えている間は、投げる先を向く
+        Vector3 struck;
+        if ( behavior_->ConsumeSelfDefeat(struck) ) { // 自分のブーメランを打ち返されて倒れた（コンボは +2）
+            Defeat();
+            Blast(struck, 0);
+            comboBonus_ = 1;
+            return;
+        }
     }
     collider_.SetCenter(position_);
     ApplyLook(flyer_->Stretch(), 0.0f);
+    UpdateCargo(dt);
+}
+
+bool Enemy::ConsumeCargoLanded(float& seat, float& scale){
+    if ( !flyer_ || !flyer_->ConsumeCargoLanded(seat) ) { return false; }
+    if ( cargo_ ) { cargo_->Hide(); }
+    scale = ( std::max )( scale_ * kCargoScale, 1.0f ); // 歩く敵は、ふつうのドングリンの大きさより小さくしない（小さいと、ベロが頭の上を通ってしまう）
+    return true;
+}
+
+void Enemy::UpdateCargo(float dt){
+    if ( !cargo_ ) { return; }
+    const EnemyTrainFlyer::Cargo state = flyer_->CargoState();
+    if ( state == EnemyTrainFlyer::Cargo::None ) { cargo_->Hide(); return; }
+    cargo_->Show(flyer_->CargoPosition(), rotation_.y, scale_ * kCargoScale * flyer_->CargoSize(), state == EnemyTrainFlyer::Cargo::Falling, dt);
+}
+
+void Enemy::CollectTelegraph(AttackTelegraph& out) const{
+    if ( !alive_ ) { return; }
+    if ( behavior_ ) { behavior_->CollectTelegraph(out); }
+    Vector3 from, to;
+    float lock = 0.0f, landRadius = 0.0f, arcHeight = 0.0f;
+    if ( flyer_ && flyer_->AttackLine(from, to, lock, landRadius, arcHeight) ) {
+        if ( arcHeight > 0.0f ) { out.AddArc(from, to, arcHeight, lock, landRadius); }
+        else                    { out.AddStraight(from, to, lock, landRadius); }
+    }
+}
+
+bool Enemy::ProjectileHitsBody(const Vector3& foot, float radius, float height, Vector3& away) const{
+    if ( alive_ && cargo_ && cargo_->HitsBody(foot, radius, height, away) ) { return true; } // 落ちて来た荷物
+    return behavior_ && behavior_->ProjectileHitsBody(foot, radius, height, away);
+}
+
+bool Enemy::DeflectProjectile(const Vector3& from, const Vector3& to, float radius){
+    if ( !alive_ ) { return false; }
+    if ( cargo_ && flyer_ && cargo_->HitsSweptSphere(from, to, radius) ) { // 落ちている荷物に卵が当たった：運んでいた自分へ打ち返される
+        flyer_->KnockCargoBack();
+        return true;
+    }
+    return behavior_ && behavior_->DeflectProjectile(from, to, radius);
+}
+
+// 卵で倒された：velocity の速さで、はじけ飛びながら溶ける（途中の敵や背景に当たると連鎖する。EnemyManager が見る）
+void Enemy::Blast(const Vector3& velocity, int chain){
+    if ( alive_ ) { return; }
+    eggDefeated_ = true;
+    blastChain_ = chain;
+    if ( IsBoardPopup() ) { return; } // 段ボールの板は、その場で後ろへ倒れる
+    blastVelocity_ = velocity;
+    blasting_ = true;
 }
 
 // 列車で飛び出す敵：列車が popDist を通ったら立ち上がり、popStay 秒たったら引っ込む。
@@ -387,10 +504,11 @@ void Enemy::PlacePopBoard(const Vector3& rotation, float threshold){
 
 void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPos, float dt,
                    const BlockSystem* blocks){
-    if ( flyer_ ) { UpdateFlyer(rails, playerPos, dt); return; } // 列車へ飛んで来る敵：レールの上は動かない
+    if ( flyer_ ) { UpdateFlyer(rails, playerPos, dt); return; } // 列車の敵：レールの上は動かない
     UpdatePopup(rails, playerPos, dt);
     if ( !alive_ ) {
         if ( meltT_ >= 0.0f ) { TickMelt(dt); } // 倒された：溶けて消える途中
+        if ( behavior_ ) { behavior_->UpdateAfterDefeat(dt); } // 残った飛び道具（ひらひら落ちる葉っぱ）
         return;
     }
     if ( swallowing_ ) return; // 吸い込み中は TickSwallow が動かすのでレール移動はしない
@@ -446,6 +564,7 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
             }
         }
 
+        if ( behavior_ && behavior_->HoldsStill() ) { wantMove = false; } // 構えている・投げた物を待っている間は、その場から動かない
         if ( wantMove ) {
             float step = moveSpeed * dt;
             if ( !chasing && !patrol_ ) {
@@ -512,8 +631,21 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
         frame.position  = position_;
         frame.playerPos = playerPos;
         frame.biteRange = biteRange_;
+        frame.footPos   = footPos_;
+        frame.scale     = scale_;
+        frame.playerCarrier = playerCarrier_;
+        frame.throwSet  = &throwSet_;
+        frame.rails     = &rails;
         float yaw = rotation_.y;
         if ( behavior_->Update(*skinnedObj_, frame, yaw) ) { rotation_.y = yaw; }
+        // 自分の飛び道具を打ち返されて倒れた（卵で倒したのと同じ扱い。コンボは +2）
+        Vector3 struck;
+        if ( behavior_->ConsumeSelfDefeat(struck) ) {
+            Defeat();
+            Blast(struck, 0);
+            comboBonus_ = 1;
+            return;
+        }
     }
 
     // 当たり判定と見た目を追従（モデルは足元原点なので footPos に置く）
@@ -525,6 +657,7 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
 void Enemy::SetHighlight(bool on, float pulse){
     if ( on && !highlighted_ ) { highlightPop_ = 1.0f; }
     highlighted_ = on;
+    if ( hurtFlash_ ) { return; } // ひるみの白い光の間は、そちらを見せる（終わったら ApplyLook が戻す）
     const float brighten = kHighlightBrighten + kHighlightBrightenPulse * pulse, emissive = kHighlightEmissive + 2.0f * pulse; // 背景の物と同じ光り方（EggCombo）
     if ( skinnedObj_ ) { skinnedObj_->SetMaterialOverride(on, brighten, emissive); }
     if ( obj_ )        { obj_->SetMaterialOverride(on, brighten, emissive); }
@@ -535,10 +668,20 @@ void Enemy::ApplyLook(float squash, float melt){
     highlightPop_ = ( std::max )( 0.0f, highlightPop_ - Time::kFixedDeltaTime / kHighlightPopSeconds );
     const float pop = 1.0f + kHighlightPopScale * std::sin(( 1.0f - highlightPop_ ) * Math::kPi) * ( highlightPop_ > 0.0f ? 1.0f : 0.0f );
     squash *= pop;
+    // 体力が残った時のひるみ：ぺこっとつぶれて戻る・白く光る。減った体力の分だけ、しぼんで見せる（当たりの大きさは変えない）
+    if ( hurtT_ > 0.0f ) {
+        hurtT_ = ( std::max )( 0.0f, hurtT_ - Time::kFixedDeltaTime );
+        squash *= 1.0f - kHurtSquash * std::sin(( 1.0f - hurtT_ / kHurtSeconds ) * Math::kPi);
+    }
+    const bool flash = hurtT_ > 0.0f;
+    if ( flash && skinnedObj_ ) { skinnedObj_->SetMaterialOverride(true, kHurtBrighten, kHurtEmissive); }
+    if ( hurtFlash_ && !flash ) { hurtFlash_ = false; SetHighlight(highlighted_, 0.0f); } // 光り終わり：狙われている時の光へ戻す
+    hurtFlash_ = flash;
+    const float size = scale_ * ( 1.0f - kWoundShrink * ( float ) ( maxHp_ - hp_ ) );
     const float spread = ( 1.0f + ( 1.0f - squash / pop ) * kSquashSpread ) * pop; // つぶれた分だけ横へ広がる
     const float threshold = melt > 0.0f ? kDissolveStart + kDefeatDissolveRange * melt : 0.0f;
     Vector3 rotation = rotation_;
-    Vector3 scale { scale_ * spread, scale_ * squash, scale_ * spread };
+    Vector3 scale { size * spread, size * squash, size * spread };
     if ( IsBoardPopup() ) { // 列車で飛び出す敵：紙の板のように薄くして、根元を軸に倒す・立てる
         rotation = { PopTilt(), popYaw_, 0.0f };
         scale.z = scale_ * kPopFlat;
@@ -561,14 +704,28 @@ void Enemy::ApplyLook(float squash, float melt){
 
 // 何かが当たった：自分の種類のふるまいへ回す（ふるまいが、当たった物の「この種類の敵に当たった時」を呼ぶ）
 void Enemy::ReceiveHit(const EnemyHit& hit, EnemyHitContext& context){
-    if ( behavior_ ) { behavior_->ReceiveHit(hit, *this, context); }
-    else             { hit.OnWalker(*this, context); } // ふるまいを作る前：いちばん基本の敵として扱う
+    if ( flyer_ && !flyer_->Riding() ) { hit.OnTrainEnemy(*this, context); } // 飛んでいる列車の敵は、種類に関係なく同じ当たり方（卵・踏みつけが効く）。屋根に乗っている敵は、種類ごとの当たり方
+    else if ( behavior_ ) { behavior_->ReceiveHit(hit, *this, context); }
+    else                  { hit.OnWalker(*this, context); } // ふるまいを作る前：いちばん基本の敵として扱う
+}
+
+bool Enemy::Wound(){
+    if ( !alive_ || hp_ <= 1 ) { return false; }
+    --hp_;
+    hurtT_ = kHurtSeconds;
+    return true;
 }
 
 void Enemy::Defeat(){
     if ( !alive_ ) { return; }
     alive_ = false;
+    if ( IsWaveEnemy() ) { rideDefeated_ = true; } // 列車の敵は、どう倒しても列車の数とコンボに数える
     meltT_ = 0.0f; // ここから溶けて消える（Update が進める。溶け終わるまで Draw する）
+    if ( skinnedObj_ && behavior_ ) { behavior_->OnDefeated(*skinnedObj_); }
+    if ( cargo_ ) { // 荷物を持ったまま倒された：荷物もいっしょに消える（2 体ぶん＝コンボ +2）
+        if ( flyer_ && flyer_->CargoState() == EnemyTrainFlyer::Cargo::Held ) { comboBonus_ = 1; }
+        cargo_->Pop();
+    }
     if ( popTrain_ >= 0 ) { popDefeated_ = true; popPhase_ = PopPhase::Lowering; } // 飛び出す敵：後ろへ倒れながら消える（飛んで来る方は、その場で溶ける）
 }
 
@@ -576,15 +733,24 @@ void Enemy::Defeat(){
 void Enemy::TickMelt(float dt){
     meltT_ += dt;
     if ( IsBoardPopup() ) { popUp_ = ( std::max )( 0.0f, popUp_ - dt / kPopFallSeconds ); } // 飛び出す敵は倒れながら
+    if ( blasting_ ) { // はじけ飛ぶ：回りながら飛んで、少しずつ落ちる
+        blastVelocity_.y -= kBlastGravity * dt;
+        footPos_ = footPos_ + blastVelocity_ * dt;
+        position_ = position_ + blastVelocity_ * dt;
+        rotation_.x += kBlastSpin * dt;
+        collider_.SetCenter(position_);
+    }
     const float k = ( std::min )( meltT_ / kMeltTime, 1.0f );
     const float squash = 1.0f - 0.5f * k * k;      // だんだん速くつぶれる
     ApplyLook(squash, k);
-    if ( k >= 1.0f ) { meltT_ = -2.0f; }            // 溶け切った（もう描かない）
+    if ( k >= 1.0f ) { meltT_ = -2.0f; blasting_ = false; } // 溶け切った（もう描かない）
 }
 
 void Enemy::Draw(){
+    if ( behavior_ ) { behavior_->Draw(); } // 飛び道具（本人が溶けた後も、落ち切るまで描く）
+    if ( cargo_ ) { cargo_->Draw(); }       // 運んでいる荷物（落ちている間・ぽんと消える間も）
     if ( visualHidden_ ) return;
-    if ( flyer_ && alive_ && !flyer_->Shown() ) return; // 列車へ飛んで来る敵：まだ来ていない・帰った
+    if ( flyer_ && alive_ && !flyer_->Shown() ) return; // 列車の敵：まだ出て来ていない・帰った
     if ( !alive_ && meltT_ < 0.0f ) return; // 倒されて溶けている間は描く。吸い込み中も alive_ は true のまま → 縮む様子を描画する
     if ( skinnedObj_ )   { skinnedObj_->Draw(); }
     else if ( obj_ )     { obj_->Draw(); }
@@ -639,7 +805,14 @@ void Enemy::DrawHitShape(const Vector4& color) const{
 // 飲み込み開始：今いる場所を起点に、縮みながらプレイヤーへ吸い込まれる。
 void Enemy::StartSwallow(){
     if ( swallowing_ || !alive_ ) return;
-    if ( popTrain_ >= 0 ) { Defeat(); return; } // 段ボールの敵は食べられない（ベロが当たったら倒れる。次の周にまた立つため消さない）
+    if ( IsBoardPopup() ) { Defeat(); return; }                      // 段ボールの敵は食べられない（ベロが当たったら倒れる）
+    if ( behavior_ && !behavior_->Edible() ) { return; }             // 食べられない種類（ブメリン）
+    if ( Wound() ) { return; }                                       // 体力が残る敵（大きな敵）：食べられないが、ベロが当たると 1 回ぶん効く
+    // 列車の敵も、ベロが届けば食べられる（屋根の上の敵・体当たりして来た敵）。持っている荷物は、ぽんと消える
+    if ( cargo_ && flyer_ ) {
+        if ( flyer_->CargoState() == EnemyTrainFlyer::Cargo::Held ) { comboBonus_ = 1; }
+        cargo_->Pop();
+    }
     swallowing_   = true;
     swallowT_     = 0.0f;
     swallowStart_ = position_;
@@ -648,6 +821,7 @@ void Enemy::StartSwallow(){
 // 吸い込み中の更新：プレイヤーの口元へ寄りながらスケールを 1→0 へ縮める。
 void Enemy::TickSwallow(const Vector3& playerPos, float dt){
     if ( !swallowing_ ) return;
+    if ( cargo_ ) { cargo_->Update(dt); } // 持っていた荷物が、ぽんと消える間
     swallowT_ += dt;
     float t = swallowT_ / kSwallowTime; // 口へ吸い込まれながら、縮んで溶けていく
     if ( t > 1.0f ) t = 1.0f;

@@ -16,6 +16,7 @@ struct StageRecord {
     int clearCount = 0;             // クリアした回数
     std::set<std::string> stars;    // 取った星（"combo"・"health"・"enemies"）
     bool hanamaru = false;          // 全部そろえて、花丸をもらった
+    int trainPerfects = 0;          // 列車パートでパーフェクトを取った回数
 };
 
 // =====================================================================
@@ -23,6 +24,7 @@ struct StageRecord {
 //   ・bestCoins     … 1回のプレイでためたコインのいちばん多い数
 //   ・comboFlowers  … 見つけたコンボ花（コンボの的ごとの名前）。一度見つけたら、やり直しても残る
 //   ・clearCount    … クリアした回数（2 回目からクリア演出を縮める・ワールドマップで次のマスへ道が伸びる）
+//   ・trainPerfects … 列車パートでパーフェクトを取った回数
 //   ・stars         … 取った星（リザルトの 3 行ごとの名前。1 ステージに 3 つ）。一度取ったら残る
 //   本編（GamePlayScene / EggCombo / ClearFlow）が書き、ワールドマップ（StageSelectScene → WorldMapPanel）が読む
 //   ヘッダだけ（.cpp は無い）
@@ -65,6 +67,12 @@ public:
         std::string stage;
         stage.swap(justCleared_);
         return stage;
+    }
+    // 列車パート：出た敵を全部倒して駅に着いた（回数を足す）
+    void NoteTrainPerfect(const std::string& stage){ ++records_[stage].trainPerfects; }
+    int TrainPerfects(const std::string& stage) const{
+        auto found = records_.find(stage);
+        return found == records_.end() ? 0 : found->second.trainPerfects;
     }
     // 1 ステージで取れる星の数（リザルトの 3 行）
     static constexpr int kStarsPerStage = 3;

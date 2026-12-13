@@ -1,5 +1,6 @@
 #include "game/enemy/EnemyBehavior.h"
 #include "game/enemy/Enemy.h"
+#include "game/enemy/ThrowerBehavior.h"
 #include "game/combat/EnemyHit.h"
 
 #include "engine/3d/obj/SkinnedObj3d.h"
@@ -76,6 +77,7 @@ std::unique_ptr<EnemyBehavior> EnemyBehavior::Create(EnemyType type){
     switch ( type ) {
     case EnemyType::Strong: return std::make_unique<BiterBehavior>();
     case EnemyType::Air:    return std::make_unique<FlyerBehavior>();
+    case EnemyType::Thrower: return std::make_unique<ThrowerBehavior>();
     default:                return std::make_unique<WalkerBehavior>();
     }
 }

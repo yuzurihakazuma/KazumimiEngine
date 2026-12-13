@@ -61,16 +61,18 @@ public:
         float   aimX = 0.0f, aimY = 0.0f;     // 当てる所の画面の位置
         KazumimiEngine::Vector3 bounceDir {};                // その所に当てた時に、物がはじける向き（水平）
     };
+    //   reach＝恐竜からこれより遠い物は狙えない(m)。今ロックしている物は、カーソルが少し外れても持ち続ける（となりの物へ次々に移らない）
     bool PickForAim(const KazumimiEngine::Camera& camera, float cursorX, float cursorY, float screenWidth, float screenHeight,
-                    const KazumimiEngine::Vector3& playerPos, Pick& out);
+                    const KazumimiEngine::Vector3& playerPos, float reach, Pick& out);
     // 列車の的（背景の物の「列車の的」の印）のうち、今当てられて画面に映っている物で、恐竜に一番近い物の画面の位置と距離。
     //   列車に乗って構えた時、照準をそこから始める（矢印キーで的まで運ばなくても、構えればもう狙えている）
     bool NearestTrainTarget(const KazumimiEngine::Camera& camera, float screenWidth, float screenHeight,
-                            const KazumimiEngine::Vector3& playerPos, float& outX, float& outY, float& outDistance);
+                            const KazumimiEngine::Vector3& playerPos, float reach, float& outX, float& outY, float& outDistance);
     // 狙っている物を光らせる（構え中は毎フレーム。-1 で消す）。ロックした瞬間に一度だけぽんと大きくなる
     void SetAimHighlight(int target);
     // 投げた卵を的の aimPoint へ向かわせる（AimThrowController が投げた直後に呼ぶ）
-    void Launch(Egg* egg, int target, const KazumimiEngine::Vector3& aimPoint);
+    //   carry＝恐竜が乗っている列車の速さ（卵はこの速さを持って飛ぶので、止まっている的には列車が進む分だけ先回りして投げる）
+    void Launch(Egg* egg, int target, const KazumimiEngine::Vector3& aimPoint, const KazumimiEngine::Vector3& carry = {});
     // 背景エディタ：選んだ物（背景の番号）から、真ん中・左・右のふちに当てた時のはじける順を線で見せる（DebugDraw）
     void DrawPreview(const std::vector<int>& items, const KazumimiEngine::Camera& camera);
     // 狙ってほしいゲームの物（反転スイッチなど）。カーソルがこれに重なっている間は背景をロックしない（毎フレーム渡す）
@@ -84,6 +86,8 @@ public:
     void Draw();
 
     // HUD 用
+    // はじけ飛んでいる敵が通った所（from → to・太さ radius）に「列車の的」の印が付いた背景があれば、はじけさせる（敵からの連鎖）
+    bool StrikeTrainTarget(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float radius, const KazumimiEngine::Vector3& direction);
     int   ComboCount() const{ return shownCombo_; }   // 今見せているコンボ数（0＝出さない）
     float ComboAlpha() const;                          // コンボの札の濃さ（最後に当ててから時間で薄くなる）
     float ComboPop() const{ return comboPop_; }        // 当てた瞬間 1 → 0（札をぽんと大きく）

@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.normpath(os.path.join(HERE, "..", "..", "project"))
 ENEMY = os.path.join(PROJECT, "resources", "enemy")
 SOURCE = os.path.join(HERE, "source")
-NAMES = ["enemy_ground", "enemy_air", "enemy_plant"]
+NAMES = ["enemy_ground", "enemy_air", "enemy_plant", "enemy_thrower"]  # enemy_thrower（ブメリン）の元は tools/enemy/make_boomerin.py が作る
 CELL, GRID = 16, 4  # 1色 16px の四角を 4×4 に並べる（16色まで）
 
 

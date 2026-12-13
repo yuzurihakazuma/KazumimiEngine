@@ -83,7 +83,7 @@ void EnemyEditorInspector::DrawSelected(EnemySpawnModel& model, const std::vecto
     spawn = model.Datas()[index]; // 動かした後の中身に合わせる
     DrawMotionSection(model, spawn, railLength);
     DrawBodySection(model, spawn);
-    DrawTypeSection(model, spawn);
+    DrawTypeSection(model, spawn, splineRails);
     DrawPopupSection(model, spawn, splineRails);
     model.SetEntry(index, spawn);
     DrawCopyMotionSection(model, index);
@@ -252,11 +252,48 @@ void EnemyEditorInspector::DrawBodySection(EnemySpawnModel& model, EnemySpawnDat
 }
 
 // ================= 種類ごとの設定 =================
-void EnemyEditorInspector::DrawTypeSection(EnemySpawnModel& model, EnemySpawnData& spawn){
+void EnemyEditorInspector::DrawTypeSection(EnemySpawnModel& model, EnemySpawnData& spawn, const std::vector<SplineRail>& splineRails){
+    if ( spawn.type == EnemyType::Thrower ) { DrawThrowSection(model, spawn, splineRails); return; }
     if ( spawn.type != EnemyType::Strong ) return;
     ImGui::SeparatorText("カミバナ");
     if ( EnemyEditorWidgets::DrawOptionalFloat("噛みつく距離(m)", &spawn.biteRange, 2.6f, -0.0001f,
                                                0.05f, 0.0f, 10.0f, "%.2f") ) {
+        model.MarkChanged();
+    }
+}
+
+// ブメリン：投げ方（ブメリン 企画書）。数は全部ここで変えられる
+void EnemyEditorInspector::DrawThrowSection(EnemySpawnModel& model, EnemySpawnData& spawn, const std::vector<SplineRail>& splineRails){
+    ImGui::SeparatorText("ブメリン（ブーメランを投げる）");
+    ImGui::TextWrapped("奥のレールに置くと、手前のレールの恐竜へ葉っぱのブーメランを投げます。踏めません・食べられません（卵でだけ倒せます）。"
+                       "飛んでいるブーメランに卵を当てると、投げた本人へ戻って倒せます。構えている間と、葉っぱが戻るまでは、その場から動きません。");
+    EnemyThrowSetting set = spawn.throwSet;
+    bool changed = false;
+    const int lastRail = ( int ) splineRails.size() - 1;
+    changed |= ImGui::SliderInt("投げる先のレール（-1＝決めない）", &set.targetRail, -1, lastRail);
+    ImGui::SetItemTooltip("恐竜がこのレールのそばにいる時だけ投げます。\n-1 の時は、奥行きが近ければ、どのレールにいても投げます。");
+    changed |= ImGui::SliderFloat("見つける幅(±m)", &set.detectWidth, 1.0f, 15.0f, "%.1f");
+    ImGui::SetItemTooltip("正面から左右、この中に恐竜が入ると、山なりに投げます。");
+    changed |= ImGui::SliderFloat("同じ X とみなす幅(±m)", &set.sameXWidth, 0.2f, 3.0f, "%.1f");
+    ImGui::SetItemTooltip("恐竜がこの幅の中（真正面）にいると、まっすぐ低く速く投げます（下の「真正面」の数を使います）。");
+    ImGui::SeparatorText("山なりに投げる時");
+    changed |= ImGui::SliderFloat("構える時間(秒)", &set.windup, 0.2f, 2.0f, "%.2f");
+    changed |= ImGui::SliderFloat("行きの時間(秒)", &set.outSec, 0.3f, 3.0f, "%.2f");
+    changed |= ImGui::SliderFloat("山なりの高さ(m)", &set.arcHeight, 0.0f, 6.0f, "%.1f");
+    changed |= ImGui::SliderFloat("帰りのふくらみ(m)", &set.bulge, 0.0f, 8.0f, "%.1f");
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("0＝低くまっすぐ戻る（立っている恐竜に当たる。跳べばよけられる）。大きくすると、横へよけて戻る"); }
+    ImGui::SetItemTooltip("帰りは、行きと反対の側へ、この幅だけ横にふくらんで戻ります（行きをよけても、帰りに当たります）。");
+    ImGui::SeparatorText("真正面へ投げる時");
+    changed |= ImGui::SliderFloat("構える時間(秒)##fast", &set.windupFast, 0.2f, 2.0f, "%.2f");
+    changed |= ImGui::SliderFloat("行きの時間(秒)##fast", &set.outSecFast, 0.3f, 3.0f, "%.2f");
+    changed |= ImGui::SliderFloat("山なりの高さ(m)##fast", &set.arcHeightFast, 0.0f, 6.0f, "%.1f");
+    ImGui::SeparatorText("どちらも同じ");
+    changed |= ImGui::SliderFloat("帰りの時間(秒)", &set.backSec, 0.3f, 3.0f, "%.2f");
+    changed |= ImGui::SliderFloat("ひと休み(秒)", &set.rest, 0.0f, 5.0f, "%.1f");
+    ImGui::SetItemTooltip("キャッチしてから、次に投げられるようになるまでの時間です。");
+    if ( ImGui::Button("初めの値に戻す##throw") ) { set = EnemyThrowSetting {}; changed = true; }
+    if ( changed ) {
+        spawn.throwSet = set;
         model.MarkChanged();
     }
 }
@@ -295,20 +332,11 @@ void EnemyEditorInspector::DrawPopupSection(EnemySpawnModel& model, EnemySpawnDa
         model.MarkChanged();
     }
     if ( ImGui::IsItemHovered() ) {
-        ImGui::SetTooltip("列車が「出て来る所」を通ると出て来る。出方は下で選ぶ。\n"
-            "列車パートの的に数える（ステージの倒した敵には数えない）。列車が駅に止まると、倒した敵も元に戻る");
+        ImGui::SetTooltip("置いた所で寝ていて、列車が「出て来る所」を通ると、段ボールの板でパタンと立つ。当てないと「いる時間」で引っ込む。\n"
+            "列車パートの数に入る（ステージの倒した敵には数えない）。列車が駅に止まると、倒した敵も元に戻る。\n"
+            "列車に飛んで来る敵は、ここでは置かない：列車のレールの動きタブ →「列車の敵（ウェーブ）」で決める");
     }
     if ( spawn.popTrain < 0 ) { return; }
-    // 出方
-    if ( ImGui::RadioButton("段ボールの板で立ち上がる##popup", spawn.popKind == EnemySpawnData::kPopKindBoard) ) { spawn.popKind = EnemySpawnData::kPopKindBoard; model.MarkChanged(); }
-    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("置いた所で寝ていて、パタンと立つ。当てないと「いる時間」で引っ込む"); }
-    ImGui::SameLine();
-    if ( ImGui::RadioButton("空から飛んで来る##popup", spawn.popKind == EnemySpawnData::kPopKindFly) ) { spawn.popKind = EnemySpawnData::kPopKindFly; model.MarkChanged(); }
-    if ( ImGui::IsItemHovered() ) {
-        ImGui::SetTooltip("線路の内側の空から飛んで来て、列車の横に並び、「いる時間」の後に恐竜へ体当たりして帰る。\n"
-            "列車の足場のレールに置くと、置いた距離が「横に並ぶ席」になる（ほかのレールに置いた時は足場の真ん中）。\n"
-            "「浮く高さ」が屋根からの高さ（決めていない時は 1.7m）");
-    }
     // 列車の選択（列車が 2 本以上ある時）
     if ( trains.size() > 1 ) {
         char current[32];
@@ -333,7 +361,7 @@ void EnemyEditorInspector::DrawPopupSection(EnemySpawnModel& model, EnemySpawnDa
     if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("線路のうち、この敵にいちばん近い所の 8m 手前（列車が来る前に立っている）"); }
     ImGui::SetNextItemWidth(180.0f);
     if ( ImGui::SliderFloat("いる時間##popup", &spawn.popStay, 0.5f, 10.0f, "%.1f秒") ) { model.MarkChanged(); }
-    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("板：立っている時間 / 飛んで来る敵：横に並んでから体当たりするまでの時間"); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("立っている時間（当てないと、この時間で引っ込む）"); }
 }
 
 void EnemyEditorInspector::DrawCopyMotionSection(EnemySpawnModel& model, int index){

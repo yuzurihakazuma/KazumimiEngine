@@ -61,6 +61,23 @@ public:
         sections[section].startDist = ( std::max )( 0.0f, dist );
         ++cameraVersion_;
     }
+    // --- 列車の敵のウェーブ（動きタブの列車の設定「的当て」の下）---
+    // 「このウェーブを見る」の頼み（読むと消える）。outDist＝列車を走らせ始める線路の距離（ウェーブの少し手前）
+    bool ConsumeTrainWaveRequest(int& outRail, float& outDist){
+        if ( !waveRequestPending_ ) { return false; }
+        waveRequestPending_ = false;
+        outRail = waveRequestRail_; outDist = waveRequestDist_;
+        return true;
+    }
+    // ウェーブの旗（Game View）：選んでいるウェーブ・出る所を変える
+    int  GetSelectedTrainWave() const{ return selectedTrainWave_; }
+    void SelectTrainWave(int wave){ selectedTrainWave_ = wave; }
+    void SetTrainWaveDist(int rail, int wave, float dist){
+        if ( !data_ || rail < 0 || rail >= ( int ) data_->railTrains.size() ) { return; }
+        auto& waves = data_->railTrains[rail].waves;
+        if ( wave < 0 || wave >= ( int ) waves.size() ) { return; }
+        waves[wave].dist = ( std::max )( 0.0f, dist );
+    }
     // 路線リストの行をダブルクリックした：その路線へカメラを飛ばす頼み（読むと消える。シーンがカメラを動かす）
     bool ConsumeRailFocusRequest(int& outRail);
 
@@ -449,6 +466,12 @@ private:
     void RequestTrainSection(int section, bool run){
         sectionRequestRail_ = currentEditRailIndex_; sectionRequestIndex_ = section; sectionRequestRun_ = run; sectionRequestPending_ = true;
     }
+    void DrawTrainWaves(RailTrain& train); // 列車の敵のウェーブ（出る所・種類・数・間隔・方向・飛び方）
+    void SortTrainWaves();            // ウェーブを出る所の近い順に並べ直す（マウスを離している時だけ。選んでいるウェーブは付いて行く）
+    int  selectedTrainWave_ = -1;     // 選んでいるウェーブ（旗を白く・パネルで開く）
+    bool waveRequestPending_ = false; // 「このウェーブを見る」
+    int  waveRequestRail_ = -1;
+    float waveRequestDist_ = 0.0f;
     int  cameraVersion_ = 0;          // レールのカメラの編集のたびに増やす
     int  selectedTrainSection_ = -1;  // 選んでいる区間（旗を白く・パネルで開く）
     bool sectionRequestPending_ = false;

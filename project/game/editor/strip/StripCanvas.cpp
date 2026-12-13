@@ -224,12 +224,12 @@ void StripCanvas::HandleKeys(const StripContext& context, StripState& state, con
             if ( ImGui::IsKeyPressed(ImGuiKey_H, false) ) { requested = StripTool::Flower; } // H＝花
             if ( requested != state.tool ) { state.tool = requested; CancelInteractions(); }
 
-            // 数字キー：置く物の種類（ブロック 1〜9 / 敵 1〜3）
+            // 数字キー：置く物の種類（ブロック 1〜9 / 敵 1〜4）
             for ( int number = 0; number < 9; ++number ) {
                 if ( !ImGui::IsKeyPressed(( ImGuiKey ) ( ImGuiKey_1 + number ), false) ) continue;
                 if ( state.tool == StripTool::Block ) {
                     context.railEditor->SetBlockPaintType(number);
-                } else if ( state.tool == StripTool::Enemy && number < 3 ) {
+                } else if ( state.tool == StripTool::Enemy && number < kEnemyTypeCount ) {
                     state.enemyType = kEnemyTypes[number];
                 }
             }

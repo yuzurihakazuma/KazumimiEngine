@@ -27,8 +27,9 @@ namespace railstrip {
 
     inline constexpr const char* kBlockTypeNames[kBlockTypeCount] = {
         "スポンジ", "段ボール", "斜面45°", "斜面26°", "バネ", "？", "すり抜け床", "横長2m", "台座2×2" };
-    // 敵の道具で選べる種類（ボタンの並び・数字キー 1〜3 の順）
-    inline constexpr EnemyType kEnemyTypes[3] = { EnemyType::Zako, EnemyType::Strong, EnemyType::Air };
+    // 敵の道具で選べる種類（ボタンの並び・数字キー 1〜4 の順）
+    inline constexpr int kEnemyTypeCount = 4;
+    inline constexpr EnemyType kEnemyTypes[kEnemyTypeCount] = { EnemyType::Zako, EnemyType::Strong, EnemyType::Air, EnemyType::Thrower };
 
     // 見えないレールに新しく置こうとした時の説明（ブロック・敵・コインで同じ文）
     inline constexpr const char* kInvisibleRailMessage =
@@ -102,6 +103,7 @@ namespace railstrip {
         { 255, 90, 64 },  // Zako：赤
         { 190, 102, 255 }, // Strong：紫
         { 90, 204, 255 },  // Air：水色
+        { 255, 158, 50 },  // Thrower：オレンジ
     };
     inline ImU32 EnemyColor(EnemyType type, int alpha){
         const int index = std::clamp(static_cast<int>( type ), 0, static_cast<int>( std::size(kEnemyRgb) ) - 1);

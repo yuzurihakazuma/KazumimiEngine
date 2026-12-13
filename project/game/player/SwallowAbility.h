@@ -22,6 +22,7 @@ class Sprite;
 //  SwallowAbility：ヨッシーの「舌で捕まえて食べる／産む／吐き出す」アクション。
 //   ・E      … 舌を正面へ伸ばす（Shooting→Retractingの3段動作）。
 //              届く範囲に敵がいれば捕まえて食べる／いなければ空振りで引っ込む。
+//              たまご花の卵にも届く（TongueRod で棒を渡す。取るのは EggFlowerSystem。取ってもベロは止まらない＝花の向こうの敵にも届く）。
 //              「どこでも」出せる演出なので、敵の有無に関わらず必ず舌は伸びる。
 //              Idle中は「今Eを押したら捕まえられる敵」を脈動リングで常時プレビュー表示する
 //              （DebugDrawのワイヤーフレーム。食える判定の分かりづらさ対策）。
@@ -92,6 +93,8 @@ public:
     bool IsTongueLimp() const{ return limp_; }
     // ベロの先（ワールド）。見た目のベロの骨をここへ向ける
     const KazumimiEngine::Vector3& GetTongueTip() const{ return tongueTip_; }
+    // 何もつかまずに出ているベロの棒（付け根 → 先）。出していない・敵を捕まえて戻している間は false
+    bool TongueRod(KazumimiEngine::Vector3& from, KazumimiEngine::Vector3& to) const;
     // ベロの形（見た目と同じ）。player.gltf の TongueOut で伸びきった時の、付け根の位置と伸びる向き（足元・向きからの相対）
     static constexpr float kTongueRootForward = 0.37f; // 付け根：足元から前へ(m)
     static constexpr float kTongueRootHeight  = 0.84f; // 付け根：足元から上へ(m)
@@ -136,6 +139,7 @@ private:
     void BuildLimpCurve(const KazumimiEngine::Vector3& root, const KazumimiEngine::Vector3& dir, float length, float floorY);
     KazumimiEngine::Vector3 aimDir_ { 0.0f, 0.0f, 1.0f };   // ベロを伸ばす向き（いつも今の正面。敵の方へは向けない）
     KazumimiEngine::Vector3 tongueTip_ { 0.0f, 0.0f, 0.0f }; // 今のベロの先
+    KazumimiEngine::Vector3 tongueRoot_ { 0.0f, 0.0f, 0.0f }; // 今のベロの付け根（口）
     int     lastBelly_       = 0;           // 前のフレームのお腹の数（増えた＝食べた）
     float   autoLayTimer_    = -1.0f;       // 食べてから自動で産むまでの残り秒（-1＝待っていない）
     float   highlightPulseT_ = 0.0f;        // 「捕まえられる」プレビューリングの脈動タイマー

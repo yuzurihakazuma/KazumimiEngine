@@ -101,7 +101,7 @@ void PlaceContextMenu::DrawPlaceItems(const SceneEditContext& context){
 	}
 	if ( context.enemyEditor && ImGui::BeginMenu("敵を配置") ) {
 		// 種類を選んで置く。置いた敵は選択状態になる＝敵エディタですぐ動きを決められる
-		const EnemyType placeTypes[3] = { EnemyType::Zako, EnemyType::Strong, EnemyType::Air };
+		const EnemyType placeTypes[] = { EnemyType::Zako, EnemyType::Strong, EnemyType::Air, EnemyType::Thrower };
 		for ( EnemyType placeType : placeTypes ) {
 			if ( ImGui::MenuItem(EnemyEditor::GetTypeName(placeType)) ) {
 				EnemySpawnData placed;
@@ -139,9 +139,9 @@ void PlaceContextMenu::DrawExistingItems(const SceneEditContext& context){
 			enemyEditor->RemoveEntry(enemyIndex_); // 選択中の番号の付け替えも行う
 			enemyIndex_ = -1;
 		}
-		if ( enemyIndex_ >= 0 && ImGui::MenuItem("敵の種類を切替（ドングリン→カミバナ→フワリン）") ) {
+		if ( enemyIndex_ >= 0 && ImGui::MenuItem("敵の種類を切替（ドングリン→カミバナ→フワリン→ブメリン）") ) {
 			EnemySpawnData spawnData = enemyEditor->GetSpawnDatas()[enemyIndex_];
-			spawnData.type = ( EnemyType ) ( ( ( int ) spawnData.type + 1 ) % 3 ); // 3種を順番に切替
+			spawnData.type = Enemy::TypeOf(( ( int ) spawnData.type + 1 ) % ( int ) EnemyType::Count); // 順番に切替
 			enemyEditor->SetSpawnData(enemyIndex_, spawnData);
 			enemyEditor->MarkChanged();
 		}

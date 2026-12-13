@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-stage1 の列車パートの的・飛び出す敵・車両の上のたまご花・区間ごとのカメラを置く（列車パート 企画書 2026-12-12）。何度流しても同じ結果になる。
+stage1 の列車パートの敵のウェーブ・車両の上のたまご花・区間ごとのカメラを置く（列車パート（カメラとシューティング）企画書）。何度流しても同じ結果になる。
 
   python tools/train/make_train_targets.py
 
@@ -13,7 +13,7 @@ stage1 の列車パートの的・飛び出す敵・車両の上のたまご花�
     奥の直線の的は x 127〜171 に置かない（はじめの直線で、線路の 9m 外にいるカメラのすぐ前に来る）
   ・マップ resources/map/stage1.json
       "enemies" に、列車で飛び出す敵（popTrain あり）を 4 匹（前の飛び出す敵は消してから）。手前の直線の内側の道（レール 13・8）
-      同じく "enemies" に、空から飛んで来て体当たりする敵（"popKind": 1）を 13 匹。列車の足場（レール 16）に置く（距離＝横に並ぶ席）
+      "railTrains"[16] の "waves" に、列車の敵のウェーブ（敵はステージに置かず、列車が通った時にその場で生まれる）
       "eggFlowers" に、車両（レール 16）の上のたまご花を 2 本（前の、レール 16 の花は消してから）。乗っている間ずっと卵を補充できる
       "railTrains"[16] に "targetGame": 1（的当てあり）
       "railCameras"[16] の "sections"（区間ごとのカメラ）
@@ -72,27 +72,25 @@ POPUPS = []
 #       (8, 2.0, 0, 4.0, 11.0),
 #   ]
 POPUP_SCALE = 2.0
-# 空から飛んで来る敵（フワリン）：(列車がこの距離を通ったら飛んで来る m, 横に並ぶ席＝足場の上の距離 m, 屋根からの高さ m, 横に並んでいる秒)
-#   線路の内側（畑の真ん中の空）から来て、列車の横に並び、時間が来ると身を引いてから恐竜へ体当たりして帰る。
-#   カメラが線路の内側にいる終わりの 60m（300m〜）には置かない（カメラの後ろから来ることになる）
-# 2026-12-13：ユーザー「一旦、的の部分と敵を消して」→ 今は 1 匹も置かない。前の並びは下に残してある（# を外せば戻る）
-FLYERS = []
-#   FLYERS = [
-#       (30.0, 4.0, 1.3, 4.5),     # はじめの直線：1 匹だけ、ゆっくり（やり方が分かるように）
-#       (52.0, 1.5, 1.5, 4.0),     # 右のカーブ：2 匹
-#       (58.0, 6.5, 1.2, 4.5),
-#       (122.0, 2.0, 1.3, 3.5),    # 手前の直線（段ボールの敵の後）：3 匹が続けて
-#       (128.0, 6.0, 1.7, 4.0),
-#       (134.0, 4.0, 1.1, 4.5),
-#       (172.0, 1.5, 1.4, 3.5),    # 左のカーブ：2 匹
-#       (180.0, 6.5, 1.2, 4.0),
-#       (226.0, 4.0, 1.3, 3.0),    # 奥の直線：5 匹（山場）
-#       (234.0, 1.5, 1.7, 3.5),
-#       (242.0, 6.5, 1.1, 3.5),
-#       (256.0, 2.5, 1.5, 3.0),
-#       (264.0, 5.5, 1.2, 3.5),
-#   ]
-FLYER_SCALE = 1.5   # 小さいと、遠くにいるように見える
+# 列車の敵のウェーブ（列車パート 企画書）：列車が線路の「出る所」を通ると、敵がその場で生まれる（ステージには置かない）。
+#   (出る所 m, 種類 0 ドングリン / 1 カミバナ / 2 フワリン / 3 ブメリン, 数, 間隔 秒, 方向, 飛び方, いる秒, 大きさ)
+#   方向   0 内側の奥 / 1 空の上 / 2 前から / 3 後ろから
+#   飛び方 0 並んで体当たり / 1 横切る / 2 編隊 / 3 回り込む / 4 正面から突っ込む / 5 運んで落とす / 6 列車に乗る（屋根の上。出る所 0＝発車の時から）
+#   体力は書かない＝自動（大きさ 2.5 以上は卵 3 回）。足場（レール 16）は、まっすぐな 4 両（このスクリプトは足場を書き換えない）
+#   一周で 27 体（企画書の「20〜30 体」）。エディタ：列車のレール → 動きタブ →「列車の敵（ウェーブ）」で変えられる
+WAVES = [
+    (0.0, 0, 2, 0.0, 2, 6, 4.0, 1.0),     # 発車の時から：ドングリン 2 体が、前の 2 両の屋根に乗っている（歩く・踏める）
+    (30.0, 2, 3, 0.0, 0, 0, 4.0, 1.5),    # はじめの直線：3 体が横に並ぶ（やり方が分かるように、ゆっくり）
+    (62.0, 2, 4, 0.0, 2, 2, 3.0, 1.5),    # 右のカーブ：前から、4 体の編隊が飛び抜ける
+    (95.0, 2, 2, 0.0, 1, 5, 2.0, 1.5),    # 手前の直線：空の上から、ドングリンを運んで来て落とす（予測線が出る。前は「1 体ずつ横切る ×3」）
+    (125.0, 2, 2, 0.0, 3, 3, 4.0, 1.5),   # 手前の直線：後ろから回り込んで、前に出る
+    (140.0, 3, 1, 0.0, 3, 6, 4.0, 1.0),   # 手前の直線の終わり：ブメリンが、いちばん後ろの車両の屋根に降りて来る（駅に着くまで、ブーメランを投げて来る）
+    (160.0, 2, 4, 0.0, 3, 2, 3.0, 1.5),   # 左のカーブ：後ろから、4 体の編隊
+    (200.0, 2, 1, 0.0, 1, 0, 5.0, 3.0),   # 左のカーブの出口：大きな敵が 1 体（空の上から降りて来て、体当たり）
+    (235.0, 2, 3, 0.0, 0, 5, 1.5, 1.5),   # 奥の直線（見下ろし）：3 体がドングリンを運んで来て、順に落とす（前は「3 体が横に並ぶ」）
+    (265.0, 2, 2, 0.0, 2, 4, 0.0, 1.5),   # 奥の直線：正面から突っ込んで来る
+    (298.0, 2, 3, 0.5, 0, 1, 2.5, 1.5),   # 向こうの駅の手前：横切る
+]
 # 車両の上のたまご花：(足場のレールの上の距離 m, 実るまでの秒)。足場の両はしの車両に 1 本ずつ
 FLOWERS = [(0.9, 1.0), (7.1, 1.0)]
 RUN_CAMERA = (9.0, 5.0)  # 列車カメラの初めの設定（区間の前）：(外へ離れる m, 高さ m)
@@ -284,15 +282,9 @@ def main():
         pop_dist = max(0.0, side - lead)
         enemies.append({"biteRange": -1.0, "bobAmp": 0.0, "bobSpeed": 2.0, "chaseRange": 0.0, "chaseSpeedMul": 1.5,
                         "distance": dist, "hoverHeight": -1.0, "name": "", "patrol": 0, "patrolMax": -1.0, "patrolMin": -1.0,
-                        "popDist": round(pop_dist, 2), "popKind": 0, "popStay": stay, "popTrain": TRAIN, "railIndex": rail, "scale": POPUP_SCALE,
+                        "popDist": round(pop_dist, 2), "popStay": stay, "popTrain": TRAIN, "railIndex": rail, "scale": POPUP_SCALE,
                         "speed": 0.0, "startDir": 1, "turnWait": 0.0, "type": kind})
         print(f"popup rail {rail} d={dist:5.1f} at=({e[0]:7.2f}, {e[2]:7.2f}) side={side:6.1f} popDist={pop_dist:6.1f}")
-    # 空から飛んで来る敵：列車の足場のレールに置く（距離＝横に並ぶ席）
-    for pop_dist, seat, height, stay in FLYERS:
-        enemies.append({"biteRange": -1.0, "bobAmp": 0.0, "bobSpeed": 2.0, "chaseRange": 0.0, "chaseSpeedMul": 1.5,
-                        "distance": seat, "hoverHeight": height, "name": "", "patrol": 0, "patrolMax": -1.0, "patrolMin": -1.0,
-                        "popDist": pop_dist, "popKind": 1, "popStay": stay, "popTrain": TRAIN, "railIndex": TRAIN, "scale": FLYER_SCALE,
-                        "speed": 0.0, "startDir": 1, "turnWait": 0.0, "type": 2})
 
     nl = "\r\n" if "\r\n" in stage_raw else "\n"
 
@@ -336,11 +328,16 @@ def main():
     a, b = array_span(stage_raw, "railTrains")
     trains = json.loads(stage_raw[a:b])
     trains[TRAIN]["targetGame"] = 1
+    trains[TRAIN]["waves"] = [
+        {"count": count, "dist": dist, "from": from_side, "interval": interval, "move": move, "scale": scale, "stay": stay, "type": kind}
+        for dist, kind, count, interval, from_side, move, stay, scale in WAVES]
+    if not WAVES:
+        del trains[TRAIN]["waves"]
     body = json.dumps(trains, indent=4, ensure_ascii=False, sort_keys=True).replace("\n", nl + " " * 4)
     stage_raw = stage_raw[:a] + body + stage_raw[b:]
     json.loads(stage_raw)
     open(STAGE, "wb").write(stage_raw.encode("utf-8"))
-    print(f"wrote {len(placed)} targets (group {GROUP}), {len(POPUPS)} popups, {len(FLYERS)} flyers, {len(FLOWERS)} flowers, {len(SECTIONS)} camera sections; railTrains[{TRAIN}].targetGame = 1")
+    print(f"wrote {len(placed)} targets (group {GROUP}), {len(POPUPS)} popups, {len(WAVES)} waves ({sum(w[2] for w in WAVES)} enemies), {len(FLOWERS)} flowers, {len(SECTIONS)} camera sections; railTrains[{TRAIN}].targetGame = 1")
 
 
 if __name__ == "__main__":

@@ -64,7 +64,8 @@ public:
     // 保持中の卵を1個、指定方向へ投げる（Held → Flying）。speed=初速。投げられたら true。
     bool TryThrow(const KazumimiEngine::Vector3& playerPos, const KazumimiEngine::Vector3& dir, float speed = kDefaultThrowSpeed);
     // TryThrow と同じ。投げた卵を返す（無ければ nullptr）。奥投げコンボ（EggCombo）が卵を追うのに使う
-    class Egg* ThrowEgg(const KazumimiEngine::Vector3& playerPos, const KazumimiEngine::Vector3& dir, float speed);
+    //   carry＝恐竜が乗っている列車の速さ（卵に足す。止まっている所から投げる時は 0）
+    class Egg* ThrowEgg(const KazumimiEngine::Vector3& playerPos, const KazumimiEngine::Vector3& dir, float speed, const KazumimiEngine::Vector3& carry = {});
     // その卵がまだあるか（割れて消えた卵を指したままにしない）
     bool Contains(const class Egg* egg) const;
 

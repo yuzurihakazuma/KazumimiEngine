@@ -24,17 +24,17 @@ LevelEnemyData ToLevelEnemy(const EnemySpawnData& spawn){
 	data.bobAmp        = spawn.bobAmp;
 	data.bobSpeed      = spawn.bobSpeed;
 	data.biteRange     = spawn.biteRange;
+	data.throwSet      = spawn.throwSet;
 	data.scale         = spawn.scale;
 	data.popTrain      = spawn.popTrain;
 	data.popDist       = spawn.popDist;
 	data.popStay       = spawn.popStay;
-	data.popKind       = spawn.popKind;
 	return data;
 }
 
 EnemySpawnData ToSpawnData(const LevelEnemyData& data){
 	EnemySpawnData spawn;
-	spawn.type          = static_cast<EnemyType>( std::clamp(data.type, 0, 2) );
+	spawn.type          = Enemy::TypeOf(data.type); // 知らない番号はドングリンにする
 	spawn.railIndex     = data.railIndex;
 	spawn.distance      = data.distance;
 	spawn.patrol        = ( data.patrol != 0 );
@@ -50,11 +50,11 @@ EnemySpawnData ToSpawnData(const LevelEnemyData& data){
 	spawn.bobAmp        = data.bobAmp;
 	spawn.bobSpeed      = data.bobSpeed;
 	spawn.biteRange     = data.biteRange;
+	spawn.throwSet      = data.throwSet;
 	spawn.scale         = data.scale;
 	spawn.popTrain      = data.popTrain;
 	spawn.popDist       = data.popDist;
 	spawn.popStay       = data.popStay;
-	spawn.popKind       = data.popKind;
 	return spawn;
 }
 

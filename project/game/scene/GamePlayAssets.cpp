@@ -51,6 +51,8 @@ namespace {
         modelManager->LoadModel("enemyGround", "resources/enemy", "enemy_ground.glb"); // 地上「ドングリン」(Idle/Walk)
         modelManager->LoadModel("enemyAir",    "resources/enemy", "enemy_air.glb");    // 空中「フワリン」(Fly)
         modelManager->LoadModel("enemyPlant",  "resources/enemy", "enemy_plant.glb");  // 植物「カミバナ」(Idle/Bite)
+        modelManager->LoadModel("enemyThrower", "resources/enemy", "enemy_thrower.glb"); // 投げる「ブメリン」(Idle/Walk/Windup/Throw/Wait/Catch/Down)
+        modelManager->LoadModel("boomerangLeaf", "resources/enemy", "boomerang_leaf.obj"); // ブメリンの頭の葉っぱ＝ブーメラン
         modelManager->LoadModel("roadJoint", "resources/road", "road_joint.obj"); // 接続ノードの凸ジョイント（プラレール風）
     }
 

@@ -731,12 +731,12 @@ bool EggSystem::Contains(const Egg* target) const{
     return false;
 }
 
-Egg* EggSystem::ThrowEgg(const Vector3& playerPos, const Vector3& dir, float speed){
+Egg* EggSystem::ThrowEgg(const Vector3& playerPos, const Vector3& dir, float speed, const Vector3& carry){
     for ( auto& egg : eggs_ ) {
         if ( !egg->IsHeld() ) continue;
         Vector3 from = { playerPos.x, playerPos.y + 0.5f, playerPos.z };
         egg->SetPosition(from);
-        egg->Throw(dir, speed);
+        egg->Throw(dir, speed, carry);
         // 「ぽいっ」と投げる時の白い煙ひと吹き
         for ( int i = 0; i < kThrowSmokeCount; ++i ) {
             SpawnPuff(from, { Rand11() * kThrowSmokeSpread, 0.5f + Rand11() * 0.5f, Rand11() * kThrowSmokeSpread },

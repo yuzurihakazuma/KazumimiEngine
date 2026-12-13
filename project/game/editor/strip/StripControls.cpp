@@ -222,7 +222,7 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
             }
         }
     } else if ( state.tool == StripTool::Enemy ) {
-        for ( int i = 0; i < 3; ++i ) {
+        for ( int i = 0; i < kEnemyTypeCount; ++i ) {
             const char* name = EnemyEditor::GetTypeName(kEnemyTypes[i]);
             if ( i > 0 ) { SameLineIfFits(name, 0.0f, rowRight); }
             if ( TypeButton(i, name, EnemyColor(kEnemyTypes[i], 255), state.enemyType == kEnemyTypes[i], false) ) {

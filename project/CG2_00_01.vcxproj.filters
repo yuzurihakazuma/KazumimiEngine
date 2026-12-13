@@ -459,7 +459,16 @@
     <ClCompile Include="game\combat\CombatSystem.cpp">
       <Filter>game\combat</Filter>
     </ClCompile>
+    <ClCompile Include="game\combat\EggBattle.cpp">
+      <Filter>game\combat</Filter>
+    </ClCompile>
+    <ClCompile Include="game\combat\EnemyCombo.cpp">
+      <Filter>game\combat</Filter>
+    </ClCompile>
     <ClCompile Include="game\combat\EnemyHit.cpp">
+      <Filter>game\combat</Filter>
+    </ClCompile>
+    <ClCompile Include="game\combat\HeartDrops.cpp">
       <Filter>game\combat</Filter>
     </ClCompile>
     <ClCompile Include="game\combat\HitFeel.cpp">
@@ -540,10 +549,16 @@
     <ClCompile Include="game\editor\TrainSectionFlagTool.cpp">
       <Filter>game\editor</Filter>
     </ClCompile>
+    <ClCompile Include="game\editor\TrainWaveFlagTool.cpp">
+      <Filter>game\editor</Filter>
+    </ClCompile>
     <ClCompile Include="game\effect\PaperFx.cpp">
       <Filter>game\effect</Filter>
     </ClCompile>
     <ClCompile Include="game\effect\PlayScreenEffects.cpp">
+      <Filter>game\effect</Filter>
+    </ClCompile>
+    <ClCompile Include="game\effect\PuffFx.cpp">
       <Filter>game\effect</Filter>
     </ClCompile>
     <ClCompile Include="game\egg\Egg.cpp">
@@ -554,6 +569,9 @@
     </ClCompile>
     <ClCompile Include="game\egg\EggSystem.cpp">
       <Filter>game\egg</Filter>
+    </ClCompile>
+    <ClCompile Include="game\enemy\AttackTelegraph.cpp">
+      <Filter>game\enemy</Filter>
     </ClCompile>
     <ClCompile Include="game\enemy\editor\EnemyEditorAddPanel.cpp">
       <Filter>game\enemy\editor</Filter>
@@ -579,6 +597,12 @@
     <ClCompile Include="game\enemy\EnemyBehavior.cpp">
       <Filter>game\enemy</Filter>
     </ClCompile>
+    <ClCompile Include="game\enemy\EnemyBoomerang.cpp">
+      <Filter>game\enemy</Filter>
+    </ClCompile>
+    <ClCompile Include="game\enemy\EnemyCargo.cpp">
+      <Filter>game\enemy</Filter>
+    </ClCompile>
     <ClCompile Include="game\enemy\EnemyEditor.cpp">
       <Filter>game\enemy</Filter>
     </ClCompile>
@@ -592,6 +616,9 @@
       <Filter>game\enemy</Filter>
     </ClCompile>
     <ClCompile Include="game\enemy\EnemyTrainFlyer.cpp">
+      <Filter>game\enemy</Filter>
+    </ClCompile>
+    <ClCompile Include="game\enemy\ThrowerBehavior.cpp">
       <Filter>game\enemy</Filter>
     </ClCompile>
     <ClCompile Include="game\flip\FlipDial.cpp">
@@ -717,6 +744,9 @@
     <ClCompile Include="game\scene\PictureBookLook.cpp">
       <Filter>game\scene</Filter>
     </ClCompile>
+    <ClCompile Include="game\scene\PlayStageSync.cpp">
+      <Filter>game\scene</Filter>
+    </ClCompile>
     <ClCompile Include="game\scene\SceneFactory.cpp">
       <Filter>game\scene</Filter>
     </ClCompile>
@@ -796,6 +826,9 @@
       <Filter>game\ui</Filter>
     </ClCompile>
     <ClCompile Include="game\ui\HeartRing.cpp">
+      <Filter>game\ui</Filter>
+    </ClCompile>
+    <ClCompile Include="game\ui\StartCue.cpp">
       <Filter>game\ui</Filter>
     </ClCompile>
     <ClCompile Include="game\worldmap\DioramaTrain.cpp">
@@ -1175,7 +1208,16 @@
     <ClInclude Include="game\combat\CombatSystem.h">
       <Filter>game\combat</Filter>
     </ClInclude>
+    <ClInclude Include="game\combat\EggBattle.h">
+      <Filter>game\combat</Filter>
+    </ClInclude>
+    <ClInclude Include="game\combat\EnemyCombo.h">
+      <Filter>game\combat</Filter>
+    </ClInclude>
     <ClInclude Include="game\combat\EnemyHit.h">
+      <Filter>game\combat</Filter>
+    </ClInclude>
+    <ClInclude Include="game\combat\HeartDrops.h">
       <Filter>game\combat</Filter>
     </ClInclude>
     <ClInclude Include="game\combat\HitFeel.h">
@@ -1271,10 +1313,16 @@
     <ClInclude Include="game\editor\TrainSectionFlagTool.h">
       <Filter>game\editor</Filter>
     </ClInclude>
+    <ClInclude Include="game\editor\TrainWaveFlagTool.h">
+      <Filter>game\editor</Filter>
+    </ClInclude>
     <ClInclude Include="game\effect\PaperFx.h">
       <Filter>game\effect</Filter>
     </ClInclude>
     <ClInclude Include="game\effect\PlayScreenEffects.h">
+      <Filter>game\effect</Filter>
+    </ClInclude>
+    <ClInclude Include="game\effect\PuffFx.h">
       <Filter>game\effect</Filter>
     </ClInclude>
     <ClInclude Include="game\egg\Egg.h">
@@ -1285,6 +1333,9 @@
     </ClInclude>
     <ClInclude Include="game\egg\EggSystem.h">
       <Filter>game\egg</Filter>
+    </ClInclude>
+    <ClInclude Include="game\enemy\AttackTelegraph.h">
+      <Filter>game\enemy</Filter>
     </ClInclude>
     <ClInclude Include="game\enemy\editor\EnemyEditorAddPanel.h">
       <Filter>game\enemy\editor</Filter>
@@ -1310,6 +1361,12 @@
     <ClInclude Include="game\enemy\EnemyBehavior.h">
       <Filter>game\enemy</Filter>
     </ClInclude>
+    <ClInclude Include="game\enemy\EnemyBoomerang.h">
+      <Filter>game\enemy</Filter>
+    </ClInclude>
+    <ClInclude Include="game\enemy\EnemyCargo.h">
+      <Filter>game\enemy</Filter>
+    </ClInclude>
     <ClInclude Include="game\enemy\EnemyEditor.h">
       <Filter>game\enemy</Filter>
     </ClInclude>
@@ -1323,6 +1380,9 @@
       <Filter>game\enemy</Filter>
     </ClInclude>
     <ClInclude Include="game\enemy\EnemyTrainFlyer.h">
+      <Filter>game\enemy</Filter>
+    </ClInclude>
+    <ClInclude Include="game\enemy\ThrowerBehavior.h">
       <Filter>game\enemy</Filter>
     </ClInclude>
     <ClInclude Include="game\flip\FlipDial.h">
@@ -1448,6 +1508,9 @@
     <ClInclude Include="game\scene\PictureBookLook.h">
       <Filter>game\scene</Filter>
     </ClInclude>
+    <ClInclude Include="game\scene\PlayStageSync.h">
+      <Filter>game\scene</Filter>
+    </ClInclude>
     <ClInclude Include="game\scene\SceneFactory.h">
       <Filter>game\scene</Filter>
     </ClInclude>
@@ -1536,6 +1599,9 @@
       <Filter>game\ui</Filter>
     </ClInclude>
     <ClInclude Include="game\ui\HeartRing.h">
+      <Filter>game\ui</Filter>
+    </ClInclude>
+    <ClInclude Include="game\ui\StartCue.h">
       <Filter>game\ui</Filter>
     </ClInclude>
     <ClInclude Include="game\ui\UiScale.h">

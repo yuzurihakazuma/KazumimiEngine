@@ -3,6 +3,7 @@
 
 #include "game/player/Player.h"
 #include "game/enemy/EnemyManager.h"
+#include "game/egg/Egg.h"
 #include "game/egg/EggSystem.h"
 #include "game/egg/EggCombo.h"
 #include "engine/2d/Sprite.h"
@@ -15,6 +16,7 @@
 #include "game/enemy/Enemy.h"
 #include "engine/math/VectorMath.h"
 #include "engine/math/Matrix4x4.h"
+#include "engine/utils/GlobalVariables.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +34,25 @@ namespace {
     const Vector4 kReticleColor { 0.97f, 0.50f, 0.38f, 1.0f };
     const Vector4 kDotColor     { 0.92f, 0.24f, 0.20f, 1.0f };
     const Vector4 kTrailColor   { 1.00f, 0.97f, 0.90f, 1.0f };
+    const Vector4 kTooFarColor  { 0.66f, 0.68f, 0.72f, 1.0f }; // 届かない敵に合わせた時の照準の色（灰色）
+
+    const char* const kTuningGroup = "AimThrow";     // GlobalVariables のグループ名（保存ファイル名にもなる）
+    constexpr float kDefaultReach = 12.0f;           // 届く距離の初めの値(m)。恐竜からこれより遠い物は狙えない
+    constexpr float kMinReach = 2.0f;                // 届く距離の下限(m)
+    constexpr float kEnemyLockMarginPx = 46.0f;      // 敵にロックする距離：敵の画面での半径に足す余白(1080p の画素)
+    constexpr float kEnemyUnlockExtraPx = 50.0f;     // ロック中の敵から外れる距離：ロックする距離に足す量(1080p の画素)
+    constexpr float kEnemySwitchMarginPx = 30.0f;    // 別の敵へ移るのに、今の敵よりこれだけ近くなければいけない(1080p の画素)
+    constexpr float kEnemyGuardPx = 170.0f;          // 届く敵がこの距離にいる間は、背景の物をロックしない(1080p の画素)
+    constexpr float kTooFarNotchSpread = 0.2f;       // 届かない時：切れ込みを真ん中へ寄せて × に見せる半径(照準の大きさに対する割合)
+
+    // ワールドの点 → 画面の画素（カメラの後ろは false）
+    bool ToScreen(const Camera& camera, const Vector3& world, float screenWidth, float screenHeight, float& outX, float& outY){
+        Vector2 ndc;
+        if ( !WorldToNdc(world, camera.GetViewProjectionMatrix(), ndc) ) { return false; }
+        outX = ( ndc.x * 0.5f + 0.5f ) * screenWidth;
+        outY = ( 1.0f - ( ndc.y * 0.5f + 0.5f ) ) * screenHeight;
+        return true;
+    }
 
     constexpr float kDotFollowRate = 24.0f;          // 真ん中の点がカーソルへ寄る速さ(1/秒)
     constexpr float kReticleFollowLocked = 22.0f;    // ロック中に照準が目標へ寄る速さ(1/秒)
@@ -52,10 +73,8 @@ namespace {
     constexpr float kStartAimDistance = 5.0f;        // 構え始めのカーソルを置く前方の距離(m)
     constexpr float kStartAimScreenY = 0.45f;        // 投影できない時のカーソルの高さ(画面の高さに対する割合)
     constexpr float kTrainAimInside = 6.0f;          // 列車の上で的が無い時：カーソルを置く、恐竜から画面の奥（線路の内側）への距離(m)
-    constexpr int   kLeadSteps = 2;                  // 動く敵への先回り：届くまでの時間を求め直す回数（2 回で十分に合う）
     constexpr float kBurstSeconds = 0.16f;           // 投げた後に照準が開いて消えるまでの時間(秒)
-    constexpr float kEnemyLockPx = 80.0f;            // 敵にロックするカーソルとの距離(px)
-    constexpr float kEnemyUnlockPx = 120.0f;         // ロック中の敵から外れる距離(px)
+    constexpr float kEnemyLockPx = 80.0f;            // 敵にロックするカーソルとの距離の下限(1080p の画素)
     constexpr float kSphereDefaultScreenRadius = 40.0f; // 時計の画面上の半径が分からない時の値(px)
     constexpr float kSphereLockReach = 70.0f;        // 時計の球の外側で吸い付く距離(px)
     constexpr float kSphereUnlockReach = 110.0f;     // ロック中の時計から外れる距離(px)
@@ -112,6 +131,44 @@ void AimThrowController::Initialize(){
     aimLocked_ = false;
     burstT_ = -1.0f;
     reticleShown_ = false;
+    GlobalVariables::GetInstance()->AddItem(kTuningGroup, "reach", kDefaultReach);
+}
+
+float AimThrowController::Reach(){
+    return ( std::max )( GlobalVariables::GetInstance()->GetFloat(kTuningGroup, "reach"), kMinReach );
+}
+
+// カーソルに一番近い、届く敵を探す。今ロックしている敵は少し優先する（となりの敵と行ったり来たりしない）
+AimThrowController::EnemyLock AimThrowController::FindEnemyLock(EnemyManager& enemies, const Camera& camera, const Vector3& playerPos,
+                                                              float screenWidth, float screenHeight, float uiScale) const{
+    EnemyLock result;
+    const float reach = Reach();
+    float bestScore = 1e9f;
+    for ( auto& enemy : enemies.GetEnemies() ) {
+        if ( !enemy->IsAlive() ) { continue; }
+        if ( enemy->IsWaveEnemy() ) { result.waveBattle = true; }
+        float x, y;
+        if ( !ToScreen(camera, enemy->GetPosition(), screenWidth, screenHeight, x, y) ) { continue; } // 後方は対象外
+        const float pixelDist = std::sqrt(( x - cursorX_ ) * ( x - cursorX_ ) + ( y - cursorY_ ) * ( y - cursorY_ ));
+        // ロックする距離：敵の画面での大きさに合わせる（大きい敵・近い敵ほど、合わせやすい）
+        float lockPx = kEnemyLockPx * uiScale;
+        float edgeX, edgeY;
+        const Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, Subtract(enemy->GetPosition(), camera.GetWorldPosition())));
+        if ( ToScreen(camera, Add(enemy->GetPosition(), Multiply(enemy->GetRadius(), right)), screenWidth, screenHeight, edgeX, edgeY) ) {
+            lockPx = ( std::max )( lockPx, std::abs(edgeX - x) + kEnemyLockMarginPx * uiScale );
+        }
+        if ( Length(enemy->GetPosition() - playerPos) > reach ) { // 遠すぎる：ロックしない（カーソルを合わせた時だけ、届かない合図）
+            if ( pixelDist < lockPx ) { result.tooFar = true; }
+            continue;
+        }
+        if ( pixelDist < kEnemyGuardPx * uiScale ) { result.nearCursor = true; }
+        const bool keeping = ( enemy.get() == lockedEnemy_ );
+        if ( pixelDist >= lockPx + ( keeping ? kEnemyUnlockExtraPx * uiScale : 0.0f ) ) { continue; } // 粘り（付く<外れる）
+        const float score = pixelDist - ( keeping ? kEnemySwitchMarginPx * uiScale : 0.0f );
+        if ( score < bestScore ) { bestScore = score; result.enemy = enemy.get(); result.screenX = x; result.screenY = y; }
+    }
+    if ( result.enemy ) { result.tooFar = false; }
+    return result;
 }
 
 // 照準を目標へ寄せる：位置は少し遅れて追い、ロックで物の大きさに伸び縮みし、切れ込みがすぼまる
@@ -137,15 +194,18 @@ void AimThrowController::PlaceReticle(float uiScale, float open, float alpha){
     //   スプライトは α で薄くしない（α が画面の α に書かれて黒っぽく抜けるため。出す/出さないで切り替える）
     ( void ) alpha;
     ringVisible_ = lockAmount_ < 0.5f && open <= 0.0f;
+    // 届かない敵に合わせている間：灰色にして、切れ込みを真ん中へ寄せる（× に見える）
+    const bool tooFar = tooFar_ && open <= 0.0f;
+    const Vector4& color = tooFar ? kTooFarColor : kReticleColor;
     if ( ringSprite_ ) {
         const float ring = size * breathe;
         ringSprite_->SetPosition({ reticleX_, reticleY_ });
         ringSprite_->SetSize({ ring, ring });
-        ringSprite_->SetColor(kReticleColor);
+        ringSprite_->SetColor(color);
         ringSprite_->Update();
     }
     // 4つの切れ込み：斜め 4 方向。ロックで内側へすぼまり、投げると外へ開く
-    const float spread = size * ( kNotchSpread - kNotchSpreadLockShrink * lockAmount_ + 0.5f * open ) * breathe;
+    const float spread = size * ( tooFar ? kTooFarNotchSpread : kNotchSpread - kNotchSpreadLockShrink * lockAmount_ + 0.5f * open ) * breathe;
     const float notch = ( kNotchSize + kNotchSizeLockGrow * lockAmount_ ) * uiScale;
     const float kQuarter = 1.5707963f;
     for ( int i = 0; i < kNotchCount; ++i ) {
@@ -155,14 +215,14 @@ void AimThrowController::PlaceReticle(float uiScale, float open, float alpha){
         sprite->SetPosition({ reticleX_ + std::sin(angle) * spread, reticleY_ - std::cos(angle) * spread });
         sprite->SetSize({ notch, notch });
         sprite->SetRotation(angle); // 絵は下（真ん中）を向いている
-        sprite->SetColor(kReticleColor);
+        sprite->SetColor(color);
         sprite->Update();
     }
     if ( dotSprite_ ) {
         const float dot = ( kDotSize + kDotSizeLockGrow * lockAmount_ ) * uiScale;
         dotSprite_->SetPosition({ dotX_, dotY_ });
         dotSprite_->SetSize({ dot, dot });
-        dotSprite_->SetColor(kDotColor);
+        dotSprite_->SetColor(tooFar ? kTooFarColor : kDotColor);
         dotSprite_->Update();
     }
 }
@@ -211,13 +271,13 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
                 }
                 float nearest = 1e9f;
                 float targetX = 0.0f, targetY = 0.0f, targetDistance = 0.0f;
-                if ( combo_ && combo_->NearestTrainTarget(*camera, screenWidth, screenHeight, playerPos, targetX, targetY, targetDistance) ) {
+                if ( combo_ && combo_->NearestTrainTarget(*camera, screenWidth, screenHeight, playerPos, Reach(), targetX, targetY, targetDistance) ) {
                     nearest = targetDistance; cursorX_ = targetX; cursorY_ = targetY;
                 }
                 for ( auto& enemy : enemies.GetEnemies() ) {
                     if ( !enemy->IsPopup() || !enemy->IsAlive() ) { continue; }
                     const float distance = Length(enemy->GetPosition() - playerPos);
-                    if ( distance >= nearest || !project(enemy->GetPosition(), targetX, targetY) ) { continue; }
+                    if ( distance >= nearest || distance > Reach() || !project(enemy->GetPosition(), targetX, targetY) ) { continue; }
                     if ( targetX < 0.0f || targetX > screenWidth || targetY < 0.0f || targetY > screenHeight ) { continue; }
                     nearest = distance; cursorX_ = targetX; cursorY_ = targetY;
                 }
@@ -225,6 +285,8 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
             // 照準は今のカーソルの所から出す（遠くから寄ってこない）
             reticleShown_ = false;
             burstT_ = -1.0f;
+            lockedEnemy_ = nullptr;
+            tooFar_ = false;
         } else {
             // 構えていない：光らせていた物を戻す。投げた直後なら、照準をぱっと開いて消す
             if ( combo_ ) { combo_->SetAimHighlight(-1); }
@@ -242,6 +304,7 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
     // --- 構え中（Aiming）---
     // 矢印キーで「画面上のカーソル」を動かす（直感的：上=上 / 右=右 / 等速）。
     const float kCursorSpeed = 620.0f; // px/s
+    const bool steering = input->PushKey(DIK_UP) || input->PushKey(DIK_DOWN) || input->PushKey(DIK_LEFT) || input->PushKey(DIK_RIGHT);
     if ( input->PushKey(DIK_UP) )    cursorY_ -= kCursorSpeed * dt;
     if ( input->PushKey(DIK_DOWN) )  cursorY_ += kCursorSpeed * dt;
     if ( input->PushKey(DIK_LEFT) )  cursorX_ -= kCursorSpeed * dt;
@@ -249,18 +312,20 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
     cursorX_ = std::clamp(cursorX_, 0.0f, screenWidth);
     cursorY_ = std::clamp(cursorY_, 0.0f, screenHeight);
 
-    // --- ロックオン対象を探す：カーソル(自由位置)に画面上で一番近い敵（吸いつき無し）---
-    Enemy* lockEnemy = nullptr;
-    float  bestPixelDist = 1e9f, bestEnemyX = 0.0f, bestEnemyY = 0.0f;
-    for ( auto& enemy : enemies.GetEnemies() ) {
-        if ( !enemy->IsAlive() ) continue;
-        float enemyScreenX, enemyScreenY;
-        if ( !project(enemy->GetPosition(), enemyScreenX, enemyScreenY) ) continue; // 後方は対象外
-        float pixelDist = std::sqrt(( enemyScreenX - cursorX_ ) * ( enemyScreenX - cursorX_ ) + ( enemyScreenY - cursorY_ ) * ( enemyScreenY - cursorY_ ));
-        if ( pixelDist < bestPixelDist ) { bestPixelDist = pixelDist; lockEnemy = enemy.get(); bestEnemyX = enemyScreenX; bestEnemyY = enemyScreenY; }
+    // --- ロックオン対象を探す：カーソルに画面上で一番近い、届く敵 ---
+    const float reach = Reach();
+    const EnemyLock enemyLock = FindEnemyLock(enemies, *camera, playerPos, screenWidth, screenHeight, UiScale::FromHeight(screenHeight));
+    Enemy* lockEnemy = enemyLock.enemy;
+    const float bestEnemyX = enemyLock.screenX, bestEnemyY = enemyLock.screenY;
+    aimLocked_ = ( lockEnemy != nullptr );
+    lockedEnemy_ = lockEnemy;
+    tooFar_ = enemyLock.tooFar;
+    // ロックオン：キーを離している間は、カーソルが敵に付いて行く（敵が動いても外れない。前は、止まったカーソルから敵が離れると外れていた）。
+    //   キーを押せば、そこから動いて外せる
+    if ( aimLocked_ && !steering ) {
+        cursorX_ = std::clamp(bestEnemyX, 0.0f, screenWidth);
+        cursorY_ = std::clamp(bestEnemyY, 0.0f, screenHeight);
     }
-    float lockThreshold = aimLocked_ ? kEnemyUnlockPx : kEnemyLockPx; // 粘り（付く<外れる）
-    aimLocked_ = ( lockEnemy != nullptr && bestPixelDist < lockThreshold );
 
     // 敵にロックしていない時：時計（反転スイッチ）などの球。画面で球の大きさ＋少しの所まで吸い付く
     Vector3 sphereCenter {};
@@ -271,14 +336,14 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
         float bestSphereDist = 1e9f;
         for ( size_t i = 0; !aimLocked_ && i < lockCenters_.size(); ++i ) {
             float sx, sy, ex, ey;
-            if ( !project(lockCenters_[i], sx, sy) ) { continue; }
+            if ( !project(lockCenters_[i], sx, sy) || Length(lockCenters_[i] - playerPos) > reach ) { continue; } // 遠すぎる物は狙えない
             const float radius = i < lockRadii_.size() ? lockRadii_[i] : 1.0f;
             const Vector3 right = Normalize(Cross({ 0.0f, 1.0f, 0.0f }, Subtract(lockCenters_[i], camera->GetWorldPosition())));
             float screenRadius = kSphereDefaultScreenRadius;
             if ( project(Add(lockCenters_[i], Multiply(radius, right)), ex, ey) ) { screenRadius = std::abs(ex - sx); }
             const float pixelDist = std::sqrt(( sx - cursorX_ ) * ( sx - cursorX_ ) + ( sy - cursorY_ ) * ( sy - cursorY_ ));
-            const float reach = screenRadius + ( wasLocked ? kSphereUnlockReach : kSphereLockReach ); // 粘り（付く<外れる）
-            if ( pixelDist < reach && pixelDist < bestSphereDist ) {
+            const float lockPx = screenRadius + ( wasLocked ? kSphereUnlockReach : kSphereLockReach ); // 粘り（付く<外れる）
+            if ( pixelDist < lockPx && pixelDist < bestSphereDist ) {
                 bestSphereDist = pixelDist;
                 sphereLocked_ = true;
                 sphereCenter = lockCenters_[i];
@@ -287,10 +352,12 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
         }
     }
 
-    // 敵にも時計にもロックしていない時：カーソルの先の背景（木・柵・岩・看板・花）をロック＝奥へ投げる
+    // 敵にも時計にもロックしていない時：カーソルの先の背景（木・柵・岩・看板・花）をロック＝奥へ投げる。
+    //   届く敵がカーソルのそばにいる間と、列車の敵が出ている間は、背景をロックしない（敵に合わせる途中で、手前の柵や花に取られない）
     EggCombo::Pick depthPick;
-    depthLocked_ = !aimLocked_ && !sphereLocked_ && combo_
-        && combo_->PickForAim(*camera, cursorX_, cursorY_, screenWidth, screenHeight, playerPos, depthPick);
+    const bool enemyFirst = enemyLock.nearCursor || enemyLock.tooFar || ( trainAim_ && enemyLock.waveBattle );
+    depthLocked_ = !aimLocked_ && !sphereLocked_ && !enemyFirst && combo_
+        && combo_->PickForAim(*camera, cursorX_, cursorY_, screenWidth, screenHeight, playerPos, reach, depthPick);
     depthTarget_ = depthLocked_ ? depthPick.target : -1;
 
     Vector3 origin = { playerPos.x, playerPos.y + 0.5f, playerPos.z };
@@ -303,31 +370,22 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
         // 背景の物にロック：照準は物に吸い付き、卵はカーソルが指す所（当てる所）へ。どこに当てるかで、はじける向きが変わる
         displayX = depthPick.screenX; displayY = depthPick.screenY;
         cursorWorld = depthPick.aimPoint;
-        Vector3 toTarget = cursorWorld - origin;
-        float targetDist = Length(toTarget);
-        if ( targetDist > kMinDirLength ) throwDir = { toTarget.x / targetDist, toTarget.y / targetDist, toTarget.z / targetDist };
+        throwDir = Egg::LeadDirection(origin, cursorWorld, carrier_ * -1.0f, throwSpeedLock_); // 止まっている物：列車が進む分だけ先回り
         throwSpeed = throwSpeedLock_;
         depthRingSize_ = std::clamp(depthPick.screenRadius * kDepthRingScale, kDepthRingMin, kDepthRingMax);
     } else if ( sphereLocked_ ) {
         // 時計にロック：照準は時計に吸い付き、卵は時計の真ん中へ速く
         displayX = sphereX; displayY = sphereY;
         cursorWorld = sphereCenter;
-        Vector3 toTarget = cursorWorld - origin;
-        float targetDist = Length(toTarget);
-        if ( targetDist > kMinDirLength ) throwDir = { toTarget.x / targetDist, toTarget.y / targetDist, toTarget.z / targetDist };
+        throwDir = Egg::LeadDirection(origin, cursorWorld, carrier_ * -1.0f, throwSpeedLock_);
         throwSpeed = throwSpeedLock_;
     } else if ( aimLocked_ ) {
         // ロック中：その敵へ。命中しやすいよう速度を上げる。カーソルは敵にピタッと合わせる。
         displayX = bestEnemyX; displayY = bestEnemyY;
         cursorWorld = lockEnemy->GetPosition();
-        // 動いている敵（列車と一緒に飛ぶ敵）には、卵が届く頃にいる所へ投げる。照準と点線は、今いる所のまま
-        Vector3 toTarget = cursorWorld - origin;
-        const Vector3 enemyVelocity = lockEnemy->GetVelocity();
-        for ( int i = 0; i < kLeadSteps; ++i ) {
-            toTarget = cursorWorld + enemyVelocity * ( Length(toTarget) / throwSpeedLock_ ) - origin;
-        }
-        float targetDist = Length(toTarget);
-        if ( targetDist > kMinDirLength ) throwDir = { toTarget.x / targetDist, toTarget.y / targetDist, toTarget.z / targetDist };
+        // 卵は列車の速さを持って飛ぶので、敵の動きは「列車から見た速さ」で先回りする（列車に並んで飛ぶ敵は、ほぼ 0）。
+        //   照準と点線は、今いる所のまま
+        throwDir = Egg::LeadDirection(origin, cursorWorld, lockEnemy->GetVelocity() - carrier_, throwSpeedLock_);
         throwSpeed = throwSpeedLock_; // ★敵ロック時は速く（ノードエディタから調整可）
         if ( debugVisible_ ) { DebugDraw::GetInstance()->Sphere(cursorWorld, lockEnemy->GetRadius() + kDebugLockMargin, kDebugLockColor, kDebugLockSegments); }
     } else {
@@ -445,9 +503,9 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
             Vector3 rotation = player.GetRotation();
             player.SetRotation({ rotation.x, yaw, rotation.z });
         }
-        if ( Egg* egg = eggs.ThrowEgg(playerPos, throwDir, throwSpeed) ) {
+        if ( Egg* egg = eggs.ThrowEgg(playerPos, throwDir, throwSpeed, carrier_) ) {
             AudioManager::GetInstance()->PlayWave("resources/se/eggThrow.wav", false, kThrowSeVolume); // 投擲音
-            if ( depthLocked_ && combo_ ) { combo_->Launch(egg, depthTarget_, depthPick.aimPoint); } // 奥の物の当てる所へ（当たるとはじけてコンボ）
+            if ( depthLocked_ && combo_ ) { combo_->Launch(egg, depthTarget_, depthPick.aimPoint, carrier_); } // 奥の物の当てる所へ（当たるとはじけてコンボ）
         }
         state_ = State::Idle;
         aimLocked_ = false;

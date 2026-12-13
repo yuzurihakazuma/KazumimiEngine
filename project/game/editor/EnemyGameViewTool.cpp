@@ -14,10 +14,11 @@
 using namespace KazumimiEngine;
 
 namespace {
-	// 種類別のピンの色（ドングリン=赤 / カミバナ=紫 / フワリン=水色）
+	// 種類別のピンの色（ドングリン=赤 / カミバナ=紫 / フワリン=水色 / ブメリン=オレンジ）
 	Vector4 PinColorOf(EnemyType type){
 		if ( type == EnemyType::Zako )   { return { 1.0f, 0.35f, 0.25f, 1.0f }; }
 		if ( type == EnemyType::Strong ) { return { 0.75f, 0.4f, 1.0f, 1.0f }; }
+		if ( type == EnemyType::Thrower ) { return { 1.0f, 0.62f, 0.2f, 1.0f }; }
 		return { 0.35f, 0.8f, 1.0f, 1.0f };
 	}
 }

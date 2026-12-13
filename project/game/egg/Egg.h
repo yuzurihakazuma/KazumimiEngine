@@ -30,9 +30,14 @@ public:
     void Draw() const;
 
     // --- 状態遷移 ---
-    void Throw(const KazumimiEngine::Vector3& dir, float speed); // Held → Flying
+    // carry＝投げた人が乗っている物の速さ（走っている列車）。足すと、乗っている人から見て狙いの向きへまっすぐ飛ぶ
+    void Throw(const KazumimiEngine::Vector3& dir, float speed, const KazumimiEngine::Vector3& carry = {}); // Held → Flying
     // 飛んでいる卵の向きと速さを変える（奥の背景へ・跳ね返り）。flyTime＝ここから飛べる秒
-    void Redirect(const KazumimiEngine::Vector3& dir, float speed, float flyTime);
+    void Redirect(const KazumimiEngine::Vector3& dir, float speed, float flyTime, const KazumimiEngine::Vector3& carry = {});
+    // 動いている物へ投げる向き：速さ speed の卵が from から出て、targetVelocity で動く target に届く向き（長さ 1）。
+    //   列車の上から投げる時は、targetVelocity に「狙う物の速さ − 列車の速さ」を入れる（卵は列車の速さを持って飛ぶので）
+    static KazumimiEngine::Vector3 LeadDirection(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& target,
+                                                 const KazumimiEngine::Vector3& targetVelocity, float speed);
     void Break();                                // → Broken
 
     // 並ぶ目標位置（後ろのスロット）。Held の間、ここへ滑らかに寄っていく。

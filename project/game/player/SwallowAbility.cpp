@@ -81,6 +81,14 @@ void SwallowAbility::Reset(){
     autoLayTimer_ = -1.0f;
 }
 
+bool SwallowAbility::TongueRod(Vector3& from, Vector3& to) const{
+    const bool reaching = state_ == State::Shooting || ( state_ == State::Retracting && !retractCaught_ );
+    if ( !reaching ) { return false; }
+    from = tongueRoot_;
+    to = tongueTip_;
+    return true;
+}
+
 // E=舌を伸ばして捕まえる / 左Ctrl=産卵 / F=吐き出す。
 //   敵を知るのは EnemyManager、卵を知るのは EggSystem。ここは入力・対象選択・舌の演出を行う。
 void SwallowAbility::Update(Player& player, EnemyManager& enemies, EggSystem& eggs, HitFeel& hitFeel,
@@ -356,6 +364,7 @@ void SwallowAbility::BuildLimpCurve(const Vector3& root, const Vector3& dir, flo
 void SwallowAbility::UpdateTongueMesh(const Vector3& mouth, const Vector3& tip, Camera* camera){
     tongueLength_ = Length(tip - mouth); // モデルの Tongue ボーンの伸び制御に使う実距離
     tongueTip_ = tip;                    // 見た目のベロの骨をここへ向ける
+    tongueRoot_ = mouth;
     if ( !limp_ && !tongueModel_ ) { return; }
     // 遅延生成：初めて必要になった時に動的メッシュを1回だけ確保する
     if ( !tongueModel_ ) {

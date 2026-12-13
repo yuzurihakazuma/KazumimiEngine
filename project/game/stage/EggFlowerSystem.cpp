@@ -175,6 +175,33 @@ int EggFlowerSystem::FindTouching(const Vector3& foot) const{
     return -1;
 }
 
+// 伸ばしたベロの棒と、実っている卵の球が触れているか（付け根にいちばん近い卵）
+int EggFlowerSystem::FindOnRod(const Vector3& from, const Vector3& to, float radius) const{
+    const Vector3 rod { to.x - from.x, to.y - from.y, to.z - from.z };
+    const float lengthSq = rod.x * rod.x + rod.y * rod.y + rod.z * rod.z;
+    const float reach = EggRadius() + radius;
+    int found = -1;
+    float best = 0.0f;
+    for ( int i = 0; i < ( int ) flowers_.size(); ++i ) {
+        if ( !flowers_[i].ripe ) { continue; }
+        const Vector3 center = EggCenterOf(flowers_[i], true);
+        const Vector3 toCenter { center.x - from.x, center.y - from.y, center.z - from.z };
+        const float t = lengthSq > 0.0f ? std::clamp(( toCenter.x * rod.x + toCenter.y * rod.y + toCenter.z * rod.z ) / lengthSq, 0.0f, 1.0f) : 0.0f;
+        const Vector3 gap { toCenter.x - rod.x * t, toCenter.y - rod.y * t, toCenter.z - rod.z * t };
+        if ( gap.x * gap.x + gap.y * gap.y + gap.z * gap.z >= reach * reach ) { continue; }
+        if ( found < 0 || t < best ) { found = i; best = t; }
+    }
+    return found;
+}
+
+bool EggFlowerSystem::TakeTouched(const Reach& reach, bool eggsFull, Vector3& from){
+    int touched = FindTouching(reach.foot);
+    if ( touched < 0 && reach.hasRod ) { touched = FindOnRod(reach.rodFrom, reach.rodTo, reach.rodRadius); }
+    if ( touched < 0 ) { return false; }
+    from = EggCenter(touched);
+    return Take(touched, eggsFull);
+}
+
 void EggFlowerSystem::Update(const std::vector<SplineRail>& rails, const Camera* camera, bool playing, float deltaTime){
     playing_ = playing;
     time_ += deltaTime;

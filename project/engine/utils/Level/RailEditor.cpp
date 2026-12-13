@@ -2504,6 +2504,7 @@ void RailEditor::TickEditing(){
 	if ( ghostRun_ ) { ghostDist_ += ghostSpeed_ * ImGui::GetIO().DeltaTime; }
 	TickTrainPreview(ImGui::GetIO().DeltaTime); // 列車をためしに走らせている間、位置を進める
 	SortTrainSections();
+	SortTrainWaves();
 	// 自動再チェック：レールを編集したら経路を作り直す（毎回ボタンを押す手間をなくす）
 	if ( routeChecked_ && routeAutoRecheck_ && lastRouteVersion_ != railVersion_ ) { BuildRouteCheck(); }
 	hoveredListRail_ = -1; // リストのホバーは毎フレーム取り直す
@@ -4532,14 +4533,15 @@ void RailEditor::DrawRailMotionSection(){
 					motionChanged = true;
 				}
 				bool trainTargets = ( train.targetGame != 0 );
-				if ( ImGui::Checkbox("的当て##trainTargets", &trainTargets) ) {
+				if ( ImGui::Checkbox("敵と撃ち合う（列車パート）##trainTargets", &trainTargets) ) {
 					train.targetGame = trainTargets ? 1 : 0;
 					motionChanged = true;
 				}
 				if ( ImGui::IsItemHovered() ) {
-					ImGui::SetTooltip("乗っている間、背景エディタで「列車の的」の印を付けた物に当てた数を「的 N / M」で出す。\n"
+					ImGui::SetTooltip("乗っている間、下のウェーブで出て来る敵を卵で倒す（倒した数を「敵 N / M」で出す）。\n"
 						"カメラは「このレールのカメラを決める」→「列車（外から真ん中を向く）」で");
 				}
+				if ( trainTargets ) { DrawTrainWaves(train); }
 				ImGui::SetNextItemWidth(120.0f);
 				if ( ImGui::SliderFloat("速さ (m/秒)##trainSpeed", &train.speed, 0.5f, 20.0f, "%.1f") ) {
 					train.speed = ( std::max )( train.speed, 0.1f );
@@ -6588,6 +6590,137 @@ void RailEditor::SortTrainSections(){
 		sections = sorted;
 		++cameraVersion_;
 	}
+}
+
+void RailEditor::SortTrainWaves(){
+	if ( !data_ || Input::GetInstance()->PushMouseButton(0) ) { return; }
+	for ( int rail = 0; rail < ( int ) data_->railTrains.size(); ++rail ) {
+		std::vector<TrainWave>& waves = data_->railTrains[rail].waves;
+		if ( std::is_sorted(waves.begin(), waves.end(), [](const TrainWave& a, const TrainWave& b){ return a.dist < b.dist; }) ) { continue; }
+		std::vector<int> order(waves.size());
+		for ( int i = 0; i < ( int ) order.size(); ++i ) { order[i] = i; }
+		std::stable_sort(order.begin(), order.end(), [&](int a, int b){ return waves[a].dist < waves[b].dist; });
+		std::vector<TrainWave> sorted;
+		for ( int index : order ) { sorted.push_back(waves[index]); }
+		if ( rail == currentEditRailIndex_ ) {
+			for ( int i = 0; i < ( int ) order.size(); ++i ) {
+				if ( order[i] == selectedTrainWave_ ) { selectedTrainWave_ = i; break; }
+			}
+		}
+		waves = sorted;
+	}
+}
+
+// 列車の敵のウェーブ：線路（ガイド）の「出る所」を列車が通ると、敵がその場で生まれる。敵はステージには置かない
+void RailEditor::DrawTrainWaves(RailTrain& train){
+#ifdef USE_IMGUI
+	ImGui::SeparatorText("列車の敵（ウェーブ）");
+	ImGui::TextWrapped("列車が「出る所」を通ると、敵が出て来ます。Game View のひし形の旗をドラッグすると、出る所を動かせます。");
+	const int guide = ( currentEditRailIndex_ < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[currentEditRailIndex_] : -1;
+	if ( guide < 0 || guide >= ( int ) data_->railLines.size() || data_->railLines[guide].size() < 2 ) {
+		ImGui::TextDisabled("（列車の線路（ガイド）が決まると使えます）");
+		return;
+	}
+	// 線路のおよその長さ（点を結んだ長さ。つまみの上限に使う）
+	float guideLength = 0.0f;
+	const auto& line = data_->railLines[guide];
+	for ( size_t i = 1; i < line.size(); ++i ) {
+		const Vector3 d { line[i].x - line[i - 1].x, line[i].y - line[i - 1].y, line[i].z - line[i - 1].z };
+		guideLength += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+	}
+	int total = 0;
+	for ( const TrainWave& wave : train.waves ) { total += std::clamp(wave.count, 1, TrainWave::kMaxCount); }
+	ImGui::Text("列車の敵：一周で %d 体（ウェーブ %d 個）", total, ( int ) train.waves.size());
+	if ( ImGui::Button("ウェーブを足す##trainWave") ) {
+		TrainWave wave;
+		const float last = train.waves.empty() ? 0.0f : train.waves.back().dist;
+		wave.dist = ( std::min )( last + 25.0f, guideLength );
+		train.waves.push_back(wave);
+		selectedTrainWave_ = ( int ) train.waves.size() - 1;
+	}
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("今の最後のウェーブの 25m 先に、フワリン 3 体のウェーブを足す"); }
+
+	// EnemyType の並びと同じ（ドングリンとカミバナは歩く敵なので、飛ばすと見た目が合わない。飛ばすのはフワリン向け。「列車に乗る」はどの種類でも合う）
+	const char* const typeNames[] = { "ドングリン", "カミバナ", "フワリン", "ブメリン" };
+	const char* const fromNames[] = { "内側の奥", "空の上", "前から", "後ろから" };
+	const char* const moveNames[] = { "並んで体当たり", "横切る", "編隊", "回り込む", "正面から突っ込む", "運んで落とす", "列車に乗る" };
+	const char* const moveNotes[] = {
+		"横に並んで浮き、「いる時間」のあと、身を引いて震えてから恐竜へ体当たりする。屋根の上を動けばよけられる",
+		"遠くの片側から列車のそばを通って、反対側へ飛び抜ける。「いる時間」＝飛び抜けるのにかける時間",
+		"列になって同じ道を、上下に波打ちながら飛び抜ける。「いる時間」＝飛び抜けるのにかける時間",
+		"列車の後ろから内側を半周して前へ出て、そこに「いる時間」だけ浮く",
+		"線路の先（方向が「後ろから」なら後ろ）で震えてから、恐竜へまっすぐ来る。「いる時間」は使わない",
+		"ドングリンをぶら下げて離れた所に浮き、「いる時間」のあと、山なりの予測線で狙いをつけてから投げて来る。線が赤くなったら動けばよけられる。飛んで来るドングリンに卵を当てると打ち返せる",
+		"空から車両の屋根へ降りて来て、駅に着くまで居すわる（「いる時間」は使わない）。ドングリンは歩く・踏める、カミバナは噛みつく、ブメリンはブーメランを投げる。"
+		"乗る所は「出て来る方向」で決まる：前から＝足場の終わりの側から順に / 後ろから＝始まりの側から順に / ほか＝等しい間で。「出る所」を 0m にすると、発車の時にもう乗っている",
+	};
+	int removeIndex = -1;
+	for ( int i = 0; i < ( int ) train.waves.size(); ++i ) {
+		TrainWave& wave = train.waves[i];
+		const int typeIndex = std::clamp(wave.type, 0, IM_ARRAYSIZE(typeNames) - 1);
+		const int moveIndex = std::clamp(wave.move, 0, IM_ARRAYSIZE(moveNames) - 1);
+		ImGui::PushID(i);
+		char label[128];
+		std::snprintf(label, sizeof(label), "ウェーブ %d：%.0fm・%s ×%d・%s###trainWave", i + 1, wave.dist, typeNames[typeIndex],
+			std::clamp(wave.count, 1, TrainWave::kMaxCount), moveNames[moveIndex]);
+		if ( i == selectedTrainWave_ ) { ImGui::SetNextItemOpen(true, ImGuiCond_Always); }
+		const bool open = ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanAvailWidth);
+		if ( ImGui::IsItemClicked() ) { selectedTrainWave_ = ( i == selectedTrainWave_ ) ? -1 : i; }
+		if ( open ) {
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::SliderFloat("出る所", &wave.dist, 0.0f, guideLength, "%.1fm");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("列車が線路（ガイド）のこの距離を通ったら、このウェーブが始まる"); }
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::Combo("敵の種類", &wave.type, typeNames, IM_ARRAYSIZE(typeNames));
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::SliderInt("数", &wave.count, 1, TrainWave::kMaxCount, "%d 体");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("席と高さは自動でずれる。同時に画面に出るのは、全部のウェーブを合わせて 6 体まで（越える分は空くまで待つ）"); }
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::SliderFloat("間隔", &wave.interval, 0.0f, 3.0f, "%.2f秒");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("1 体ずつ出す時の間。0＝同時（横切る・編隊などは、重ならないように自動で少し間をあける）"); }
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::Combo("出て来る方向", &wave.from, fromNames, IM_ARRAYSIZE(fromNames));
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("内側の奥＝カメラの向こう側の空 / 空の上＝真上 / 前から・後ろから＝線路の先・後ろ"); }
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::Combo("飛び方", &wave.move, moveNames, IM_ARRAYSIZE(moveNames));
+			ImGui::TextWrapped("%s", moveNotes[std::clamp(wave.move, 0, IM_ARRAYSIZE(moveNotes) - 1)]);
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::SliderFloat("いる時間", &wave.stay, 0.5f, 12.0f, "%.1f秒");
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::SliderFloat("大きさ", &wave.scale, 0.5f, 4.0f, "×%.1f");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("ふつうは 1.5。大きな敵にしたい時は 3 くらい（大きいほど、列車から少し離れて飛ぶ）"); }
+			ImGui::SetNextItemWidth(220.0f);
+			ImGui::SliderInt("体力", &wave.hp, 0, 8, wave.hp <= 0 ? "自動" : "卵 %d 回");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("卵を何回当てたら倒れるか。自動＝大きさ 2.5 以上は 3 回・ほかは 1 回。当てるたびに、ひるんで少ししぼむ"); }
+			if ( ImGui::Button("このウェーブを見る") ) {
+				waveRequestRail_ = currentEditRailIndex_;
+				waveRequestDist_ = ( std::max )( wave.dist - 12.0f, 0.0f );
+				waveRequestPending_ = true;
+			}
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("恐竜を列車の上に立たせて、このウェーブの 12m 手前から列車を走らせる（プレイが始まる）"); }
+			ImGui::SameLine();
+			if ( ImGui::Button("写しを足す") ) {
+				TrainWave copy = wave;
+				copy.dist = ( std::min )( wave.dist + 15.0f, guideLength );
+				train.waves.push_back(copy);
+				selectedTrainWave_ = ( int ) train.waves.size() - 1;
+				ImGui::TreePop();
+				ImGui::PopID();
+				break; // 並びが変わったので、このフレームはここまで
+			}
+			ImGui::SameLine();
+			if ( ImGui::Button("消す") ) { removeIndex = i; }
+			ImGui::TreePop();
+		}
+		ImGui::PopID();
+	}
+	if ( removeIndex >= 0 ) {
+		train.waves.erase(train.waves.begin() + removeIndex);
+		selectedTrainWave_ = -1;
+	}
+#else
+	( void ) train;
+#endif
 }
 
 // 列車カメラ：区間ごとのカメラ。線路（ガイド）の距離で区間を分け、区間ごとに種類・距離・高さなどを決める

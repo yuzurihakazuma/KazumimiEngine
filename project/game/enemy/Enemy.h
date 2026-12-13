@@ -1,6 +1,8 @@
 #pragma once
 #include "engine/math/struct.h"
 #include "engine/collision/Collider.h"
+#include "engine/utils/Level/LevelData.h" // EnemyThrowSetting
+#include "game/enemy/EnemyTrainFlyer.h"
 
 #include <memory>
 #include <string>
@@ -11,9 +13,10 @@ class Obj3d;
 class SkinnedObj3d;
 class SplineRail;
 }
+class AttackTelegraph;
 class BlockSystem;
 class EnemyBehavior;
-class EnemyTrainFlyer;
+class EnemyCargo;
 class EnemyHit;
 struct EnemyHitContext;
 
@@ -22,6 +25,8 @@ enum class EnemyType{
     Zako,   // 地上「ドングリン」：よちよち歩き（Idle/Walk）
     Strong, // 植物「カミバナ」：その場でゆらゆら、近づくと噛みつく（Idle/Bite）
     Air,    // 空中「フワリン」：レールの上を浮遊しながら羽ばたく（Fly）
+    Thrower, // 投げる「ブメリン」：奥のレールから、葉っぱのブーメランを投げてくる（踏めない・食べられない。卵でだけ倒せる）
+    Count,   // 種類の数（種類ではない。順番に切り替える時などに使う）
 };
 
 // 敵1体ぶんの配置＋動きの設定（エディタで個体ごとに編集する）。
@@ -45,17 +50,13 @@ struct EnemySpawnData {
     float bobAmp      = 0.0f;    // 上下にふわふわ揺れる幅(m)。0=揺れない
     float bobSpeed    = 2.0f;    // ふわふわの速さ
     float biteRange   = -1.0f;   // カミバナ：噛みつきが出る距離(m)。負=既定2.6
+    KazumimiEngine::EnemyThrowSetting throwSet; // ブメリン：投げ方の数値（見つける幅・構える時間・行き帰りの時間・高さ・ふくらみ・投げる先のレール）
     float scale       = 1.0f;    // 大きさの倍率（見た目と当たり判定の両方に掛かる）
 
     // --- 列車で飛び出す敵（列車パート）：ふだんは段ボールの板になって寝ていて、列車が来ると立ち上がる ---
     int   popTrain    = -1;      // 列車（足場のレール番号）。-1＝ふつうの敵
     float popDist     = 0.0f;    // 列車がガイドのこの距離(m)を通ったら立ち上がる
     float popStay     = 3.0f;    // 立っている時間(秒)。当てないと引っ込む（もう一度列車が通るとまた立つ）
-    // 出方：kPopKindBoard＝置いた所で段ボールの板が立ち上がる / kPopKindFly＝空から列車へ飛んで来て、横に並び、体当たりする。
-    //   飛んで来る敵は、列車の足場のレールに置く（distance＝横に並ぶ席・hoverHeight＝屋根からの高さ・popStay＝横に並ぶ秒）
-    static constexpr int kPopKindBoard = 0;
-    static constexpr int kPopKindFly = 1;
-    int   popKind     = kPopKindBoard;
 
     bool operator==(const EnemySpawnData&) const = default; // Undo履歴の変化検知用
 };
@@ -82,6 +83,8 @@ public:
 
     // 種類ごとの既定値を返す
     static EnemyTypeSpec TypeSpecOf(EnemyType type);
+    // 保存データの番号 → 種類（知らない番号は、いちばん基本の種類）
+    static EnemyType TypeOf(int number);
     // 配置データでの実際の浮遊高さ（個体の指定が無ければ種類の既定）
     static float HoverOf(const EnemySpawnData& spawn);
     // エディタ上で敵をつかむ/印を付ける高さ（レール線から）。見えている体の中心に合わせる
@@ -109,8 +112,41 @@ public:
     bool IsAlive() const; // 吸い込み中・寝ている飛び出す敵は、踏み・ロック・卵の対象外
     // 列車で飛び出す敵（EnemySpawnData::popTrain）か。この敵はステージの「倒した敵」には数えず、列車パートの的に数える
     bool IsPopup() const{ return popTrain_ >= 0; }
-    // そのうち、空から列車へ飛んで来る敵か（EnemySpawnData::kPopKindFly）
-    bool IsTrainFlyer() const{ return flyer_ != nullptr; }
+    // そのうち、置いた所で段ボールの板で立ち上がる敵か
+    bool IsBoardPopup() const{ return popTrain_ >= 0 && !flyer_; }
+    // そのうち、列車のウェーブが生んだ敵か（ステージには置いていない。列車の席の横を飛ぶ）
+    bool IsWaveEnemy() const{ return flyer_ != nullptr; }
+    // そのうち、列車の車両の屋根に乗っている敵か（踏める種類は踏める。同時に出す数には数えない）
+    bool IsRider() const{ return flyer_ && flyer_->Riding(); }
+    bool IsBonus() const{ return flyer_ && flyer_->Bonus(); } // おまけの敵（投げられて屋根に着いた敵。列車の「敵 N / M」には数えない）
+    // 運んでいた荷物が屋根に着いた（読むと消える）。seat＝足場の上の距離・scale＝荷物の大きさ。EnemyManager が、そこから歩く敵を生む
+    bool ConsumeCargoLanded(float& seat, float& scale);
+    // 体力が残っていれば 1 減らして true（倒れない。ひるんで、少ししぼむ）。残り 1 の時は false＝呼んだ側が倒す
+    bool Wound();
+    void StartTrainFlight(const EnemyTrainFlyer::Plan& plan); // 列車の敵として飛ばし始める（配置データを入れた後に呼ぶ）
+    void DismissTrainFlight();                                // 帰らせる（列車が駅に着いた）
+    bool TrainFlightFinished() const;                         // 帰った・倒されて溶け終わった（片付けてよい）
+    // 卵で倒された後：はじけ飛ばす（velocity m/秒）。飛んでいる間、途中の敵や背景に当たると連鎖する
+    //   chain＝連鎖の何番目か（0＝卵が直に当たった）。倒した後に呼ぶ
+    void Blast(const KazumimiEngine::Vector3& velocity, int chain);
+    bool IsBlasting() const{ return blasting_ && !alive_ && meltT_ >= 0.0f; }
+    const KazumimiEngine::Vector3& BlastVelocity() const{ return blastVelocity_; }
+    int  BlastChain() const{ return blastChain_; }
+    // コンボにいっしょに足す数（自分のブーメランを打ち返されて倒れた時は 1＝コンボ +2）
+    int  ComboBonus() const{ return comboBonus_; }
+    // --- 敵の飛び道具（ブメリンのブーメラン・運んで落とす敵の荷物。持たない敵は、いつも false）---
+    // 恐竜の体（足元 foot から立つ筒）に当たっているか。away＝弾く向き
+    bool ProjectileHitsBody(const KazumimiEngine::Vector3& foot, float radius, float height, KazumimiEngine::Vector3& away) const;
+    // 卵（from → to）が飛び道具に当たったら、打ち返す（当たったら true）
+    bool DeflectProjectile(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float radius);
+    // 攻撃の予測線（どこへ来るか）を out へ足す。出していない間は、何も足さない
+    void CollectTelegraph(AttackTelegraph& out) const;
+    // 恐竜が乗っている列車の速さ（EnemyManager が毎フレーム入れる。先回りして投げるのに使う）
+    void SetPlayerCarrier(const KazumimiEngine::Vector3& velocity){ playerCarrier_ = velocity; }
+    // 卵（とその連鎖）で倒された知らせを 1 回だけ受け取る（EnemyManager が読んで、コンボと列車の数へ知らせる）
+    bool ConsumeEggDefeat(){ const bool defeated = eggDefeated_; eggDefeated_ = false; return defeated; }
+    // 列車に乗っている敵が、卵でない倒され方（踏まれた・吐いた敵が当たった・食べられた）をした知らせ（1 回だけ。列車の数に数える）
+    bool ConsumeRideDefeat(){ const bool defeated = rideDefeated_; rideDefeated_ = false; return defeated; } // 列車の敵が倒された（卵・踏みつけ・ベロ。1 回だけ）
     int  PopTrain() const{ return popTrain_; }
     // 飛び出す敵が倒れた（読むと消える。EnemyManager が列車パートへ知らせる）
     bool ConsumePopDefeat(){ const bool defeated = popDefeated_; popDefeated_ = false; return defeated; }
@@ -134,7 +170,7 @@ public:
 
     // 体の中心（ロックオン・演出・舌の狙い先）
     const KazumimiEngine::Vector3& GetPosition() const{ return position_; }
-    // 今の速さ(m/秒)。列車へ飛んで来る敵だけ（列車と一緒に動くので、卵を先回りして投げるのに使う）。ほかの敵は 0
+    // 今の速さ(m/秒)。列車の敵だけ（列車と一緒に動くので、卵を先回りして投げるのに使う）。ほかの敵は 0
     KazumimiEngine::Vector3 GetVelocity() const;
     // 体を包む球の半径（演出の大きさ・ロックオンリング用。当たり判定は下のカプセルを使う）
     float     GetRadius() const{ return radius_; }
@@ -211,12 +247,25 @@ private:
     void RearmPopup();                // 倒れた飛び出す敵を、寝た形に戻す（列車が駅に止まっている間）
     float PopTilt() const;            // 寝ている角度（X 回り。0＝立っている / −90°＝あおむけ）
     void PlacePopBoard(const KazumimiEngine::Vector3& rotation, float threshold);
-    bool IsBoardPopup() const{ return popTrain_ >= 0 && !flyer_; } // 段ボールの板で立ち上がる方
 
-    // --- 列車へ飛んで来る敵（動きは EnemyTrainFlyer）---
+    // --- 列車の敵（ウェーブが生んだ敵。動きは EnemyTrainFlyer）---
     std::unique_ptr<EnemyTrainFlyer> flyer_;
-    float flySeat_ = 0.0f;            // 横に並ぶ席（足場の上の距離 m）
-    float flyHeight_ = 0.0f;          // 屋根からの高さ(m)
+    std::unique_ptr<EnemyCargo> cargo_; // 運んでいる荷物（「運んで落とす」の敵だけ。位置は flyer_ が決める）
+    void UpdateCargo(float dt);         // 荷物を、飛び方の決めた所へ置く
+    // --- 卵で倒された後のはじけ飛び ---
+    bool blasting_ = false;
+    bool eggDefeated_ = false;        // 卵で倒された（ConsumeEggDefeat）
+    bool rideDefeated_ = false;       // 列車の敵が倒された（ConsumeRideDefeat。倒し方は問わない）
+    // --- 体力（列車の敵の大きな物だけ 2 以上。ほかは 1＝一発で倒れる）---
+    int   hp_ = 1;                    // 残りの体力
+    int   maxHp_ = 1;                 // 出て来た時の体力（減った分だけ、しぼんで見せる）
+    float hurtT_ = 0.0f;              // ひるんでいる残り時間(秒)
+    bool  hurtFlash_ = false;         // ひるみの白い光を出している（終わったら戻す）
+    int  comboBonus_ = 0;             // コンボにいっしょに足す数（ComboBonus）
+    KazumimiEngine::EnemyThrowSetting throwSet_; // ブメリンの投げ方
+    KazumimiEngine::Vector3 playerCarrier_ {};   // 恐竜が乗っている列車の速さ
+    int  blastChain_ = 0;             // 連鎖の何番目か
+    KazumimiEngine::Vector3 blastVelocity_ {};
     void UpdateFlyer(const std::vector<KazumimiEngine::SplineRail>& rails, const KazumimiEngine::Vector3& playerPos, float dt);
 
     KazumimiEngine::Vector3 footPos_  { 0.0f, 0.0f, 0.0f }; // 足元（モデル原点）

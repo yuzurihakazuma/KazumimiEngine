@@ -30,6 +30,9 @@ namespace {
     constexpr float kNearTopBand = 0.15f;     // 頭のすぐ近くとみなす帯の幅(m)
     constexpr size_t kMaxPooledStomps = 8;    // プールに残す踏みつけエフェクトの最大数
     constexpr int kWireVerticalEvery = 4;     // 縦の線を何分割ごとに引くか
+    constexpr float kDeflectStopSeconds = 0.05f; // ブーメランを打ち返した時のヒットストップ(秒)
+    constexpr float kDeflectShake = 0.18f;       // その時のカメラの揺れ(m)
+    constexpr float kDeflectSeVolume = 0.7f;     // その時の音の大きさ
 }
 
 CombatSystem::CombatSystem() = default;
@@ -118,9 +121,18 @@ void CombatSystem::Update(Player& player, EnemyManager& enemies, EggSystem& eggs
         const bool stomp = !player.IsGrounded()
             && ( sweptFromAbove || ( onUpperHalf && ( descending || ( nearTop && !wasInside ) ) ) );
         if ( stomp ) {
-            enemy->ReceiveHit(StompHit {}, hitContext); // 踏みつけ
+            enemy->ReceiveHit(StompHit({ dx, 0.0f, dz }), hitContext); // 踏みつけ（踏めない敵は、踏んだ側が弾かれる）
         } else if ( contactKnockback_ && !player.IsInvincible() ) {
             enemy->ReceiveHit(BodyHit({ dx, 0.0f, dz }), hitContext); // 横や下からぶつかった
+        }
+    }
+
+    // --- 敵の飛び道具（ブメリンのブーメラン）× プレイヤー：ぶつかったのと同じ（弾かれて、少しの間だけ無敵）---
+    for ( auto& enemy : enemies.GetEnemies() ) {
+        Vector3 away;
+        if ( timeFrozen || !contactKnockback_ || player.IsInvincible() ) { break; }
+        if ( enemy->ProjectileHitsBody(playerFoot, kPlayerBodyRadius, kPlayerBodyHeight, away) ) {
+            enemy->ReceiveHit(BodyHit(away), hitContext);
         }
     }
 
@@ -138,10 +150,17 @@ void CombatSystem::Update(Player& player, EnemyManager& enemies, EggSystem& eggs
 
     // --- 飛行中の卵 × 敵：当たったら敵を倒して卵を割る（割れ演出は卵の Update が出す）---
     eggs.ResolveHits([&](const Vector3& eggFrom, const Vector3& eggTo, float eggRadius) -> bool {
+        for ( auto& enemy : enemies.GetEnemies() ) { // 飛んでいるブーメランに当たった：投げた本人へ打ち返す
+            if ( !enemy->DeflectProjectile(eggFrom, eggTo, eggRadius) ) { continue; }
+            hitFeel.Trigger(kDeflectStopSeconds, kDeflectShake);
+            eggs.SpawnHitFx(eggTo);
+            AudioManager::GetInstance()->PlayWave("resources/se/eggHit.wav", false, kDeflectSeVolume);
+            return true;
+        }
         for ( auto& enemy : enemies.GetEnemies() ) {
             if ( !enemy->IsAlive() ) continue;
             if ( enemy->HitsSweptSphere(eggFrom, eggTo, eggRadius) ) {
-                enemy->ReceiveHit(EggHit {}, hitContext);
+                enemy->ReceiveHit(EggHit(Normalize(eggTo - eggFrom)), hitContext);
                 return true; // 命中（殻の緑＋黄身は卵の割れ演出が別に出す）
             }
         }

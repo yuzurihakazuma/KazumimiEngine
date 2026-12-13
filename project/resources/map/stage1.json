@@ -915,14 +915,14 @@
     ],
     "eggFlowers": [
         {
-            "dist": 0.9,
+            "dist": 0.8999999761581421,
             "height": 0.0,
             "rail": 16,
             "regrow": 1.0,
             "side": 0.0
         },
         {
-            "dist": 7.1,
+            "dist": 7.099999904632568,
             "height": 0.0,
             "rail": 16,
             "regrow": 1.0,
@@ -993,7 +993,7 @@
             "bobSpeed": 2.0,
             "chaseRange": 0.0,
             "chaseSpeedMul": 1.5,
-            "distance": 31.973709106445312,
+            "distance": 31.973709106445313,
             "hoverHeight": -1.0,
             "name": "",
             "patrol": 1,
@@ -1305,7 +1305,7 @@
         },
         {
             "blendSec": 5.0,
-            "centerMix": 0.35,
+            "centerMix": 0.3499999940395355,
             "centerX": 0.0,
             "centerZ": 0.0,
             "dist": 9.0,
@@ -1316,7 +1316,7 @@
             "sections": [
                 {
                     "blendSec": 2.0,
-                    "centerMix": 0.45,
+                    "centerMix": 0.44999998807907104,
                     "dist": 11.0,
                     "fov": 45.0,
                     "height": 6.5,
@@ -1326,7 +1326,7 @@
                 },
                 {
                     "blendSec": 1.5,
-                    "centerMix": 0.3,
+                    "centerMix": 0.30000001192092896,
                     "dist": 9.0,
                     "fov": 45.0,
                     "height": 4.5,
@@ -1346,7 +1346,7 @@
                 },
                 {
                     "blendSec": 2.0,
-                    "centerMix": 0.3,
+                    "centerMix": 0.30000001192092896,
                     "dist": 8.0,
                     "fov": 50.0,
                     "height": 10.0,
@@ -2277,6 +2277,11 @@
                 134.85311889648438,
                 3.5,
                 28.25493621826172
+            ],
+            [
+                139.75311889648438,
+                3.5,
+                28.25493621826172
             ]
         ],
         [
@@ -2974,6 +2979,7 @@
             0,
             0,
             0,
+            0,
             0
         ],
         [
@@ -3481,6 +3487,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3499,6 +3506,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3517,6 +3525,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3535,6 +3544,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3553,6 +3563,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3571,6 +3582,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3589,6 +3601,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3607,6 +3620,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3625,6 +3639,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3643,6 +3658,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3661,6 +3677,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3679,6 +3696,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3697,6 +3715,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3715,6 +3734,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3733,6 +3753,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3751,6 +3772,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3781,7 +3803,119 @@
                 1.0
             ],
             "targetGame": 1,
-            "use": 1
+            "use": 1,
+            "waves": [
+                {
+                    "count": 2,
+                    "dist": 0.0,
+                    "from": 2,
+                    "interval": 0.0,
+                    "move": 6,
+                    "scale": 1.0,
+                    "stay": 4.0,
+                    "type": 0
+                },
+                {
+                    "count": 3,
+                    "dist": 30.0,
+                    "from": 0,
+                    "interval": 0.0,
+                    "move": 0,
+                    "scale": 1.5,
+                    "stay": 4.0,
+                    "type": 2
+                },
+                {
+                    "count": 4,
+                    "dist": 62.0,
+                    "from": 2,
+                    "interval": 0.0,
+                    "move": 2,
+                    "scale": 1.5,
+                    "stay": 3.0,
+                    "type": 2
+                },
+                {
+                    "count": 2,
+                    "dist": 95.0,
+                    "from": 1,
+                    "interval": 0.0,
+                    "move": 5,
+                    "scale": 1.5,
+                    "stay": 2.0,
+                    "type": 2
+                },
+                {
+                    "count": 2,
+                    "dist": 125.0,
+                    "from": 3,
+                    "interval": 0.0,
+                    "move": 3,
+                    "scale": 1.5,
+                    "stay": 4.0,
+                    "type": 2
+                },
+                {
+                    "count": 1,
+                    "dist": 140.0,
+                    "from": 3,
+                    "interval": 0.0,
+                    "move": 6,
+                    "scale": 1.0,
+                    "stay": 4.0,
+                    "type": 3
+                },
+                {
+                    "count": 4,
+                    "dist": 160.0,
+                    "from": 3,
+                    "interval": 0.0,
+                    "move": 2,
+                    "scale": 1.5,
+                    "stay": 3.0,
+                    "type": 2
+                },
+                {
+                    "count": 1,
+                    "dist": 200.0,
+                    "from": 1,
+                    "interval": 0.0,
+                    "move": 0,
+                    "scale": 3.0,
+                    "stay": 5.0,
+                    "type": 2
+                },
+                {
+                    "count": 3,
+                    "dist": 235.0,
+                    "from": 0,
+                    "interval": 0.0,
+                    "move": 5,
+                    "scale": 1.5,
+                    "stay": 1.5,
+                    "type": 2
+                },
+                {
+                    "count": 2,
+                    "dist": 265.0,
+                    "from": 2,
+                    "interval": 0.0,
+                    "move": 4,
+                    "scale": 1.5,
+                    "stay": 0.0,
+                    "type": 2
+                },
+                {
+                    "count": 3,
+                    "dist": 298.0,
+                    "from": 0,
+                    "interval": 0.5,
+                    "move": 1,
+                    "scale": 1.5,
+                    "stay": 2.5,
+                    "type": 2
+                }
+            ]
         },
         {
             "appearStyle": 0,
@@ -3799,6 +3933,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3817,6 +3952,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3835,6 +3971,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3853,6 +3990,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3871,6 +4009,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3895,6 +4034,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3919,6 +4059,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         },
         {
@@ -3937,6 +4078,7 @@
             "return": 4.0,
             "speed": 5.0,
             "speedMuls": [],
+            "targetGame": 0,
             "use": 0
         }
     ],

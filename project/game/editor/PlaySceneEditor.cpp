@@ -104,7 +104,8 @@ void PlaySceneEditor::UpdateGameView(const SceneEditContext& context){
 	// --- 右クリックメニュー（ブロック配置モード中は右クリック＝削除なので出さない）---
 	if ( editing && !paintMode ) {
 		const bool anyDragActive = enemyTool_.IsDragging() || coinTool_.IsDragging() || blockDragTool_.IsDragging()
-			|| guideTool_.IsDragging() || guideTool_.IsHovering() || sectionFlagTool_.IsDragging() || sectionFlagTool_.IsHovering();
+			|| guideTool_.IsDragging() || guideTool_.IsHovering() || sectionFlagTool_.IsDragging() || sectionFlagTool_.IsHovering()
+			|| waveFlagTool_.IsDragging() || waveFlagTool_.IsHovering();
 		contextMenu_.Update(context, anyDragActive);
 	}
 
@@ -113,6 +114,7 @@ void PlaySceneEditor::UpdateGameView(const SceneEditContext& context){
 		RailEditOverlay::DrawMotionRanges(context.Rails());
 		guideTool_.Update(context);
 		sectionFlagTool_.Update(context); // 列車カメラの区間の旗
+		if ( !sectionFlagTool_.IsDragging() ) { waveFlagTool_.Update(context); } // 列車の敵のウェーブの旗
 		DrawPopupTriggers(context);       // 列車で飛び出す敵の、立ち上がる所
 		RailEditOverlay::DrawAppearRoads(context.Rails());
 	}

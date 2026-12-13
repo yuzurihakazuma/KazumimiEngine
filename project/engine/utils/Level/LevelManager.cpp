@@ -240,13 +240,22 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
     json trainArray = json::array();
     for ( size_t i = 0; i < levelData.railLines.size(); ++i ) {
         const RailTrain train = ( i < levelData.railTrains.size() ) ? levelData.railTrains[i] : RailTrain {};
-        trainArray.push_back({ { "use", train.enabled }, { "depart", train.departSec }, { "return", train.returnSec },
-                               { "engine", train.engine }, { "board", train.boardFor }, { "boardMode", train.boardMode },
-                               { "speed", train.speed }, { "speedMuls", train.speedMuls },
-                               { "foldRoot", train.foldRoot }, { "foldOrder", train.foldOrder }, { "foldTime", train.foldTime },
-                               { "foldWings", train.foldWings }, { "foldAngles", train.foldAngles }, { "foldPreset", train.foldPreset },
-                               { "foldTrigger", train.foldTrigger }, { "appearStyle", train.appearStyle },
-                               { "targetGame", train.targetGame } });
+        json trainJson = { { "use", train.enabled }, { "depart", train.departSec }, { "return", train.returnSec },
+                           { "engine", train.engine }, { "board", train.boardFor }, { "boardMode", train.boardMode },
+                           { "speed", train.speed }, { "speedMuls", train.speedMuls },
+                           { "foldRoot", train.foldRoot }, { "foldOrder", train.foldOrder }, { "foldTime", train.foldTime },
+                           { "foldWings", train.foldWings }, { "foldAngles", train.foldAngles }, { "foldPreset", train.foldPreset },
+                           { "foldTrigger", train.foldTrigger }, { "appearStyle", train.appearStyle },
+                           { "targetGame", train.targetGame } };
+        if ( !train.waves.empty() ) { // 列車の敵のウェーブ（在る時だけ書く）
+            json waveArray = json::array();
+            for ( const TrainWave& wave : train.waves ) {
+                waveArray.push_back({ { "dist", wave.dist }, { "type", wave.type }, { "count", wave.count }, { "interval", wave.interval },
+                                      { "from", wave.from }, { "move", wave.move }, { "stay", wave.stay }, { "scale", wave.scale }, { "hp", wave.hp } });
+            }
+            trainJson["waves"] = waveArray;
+        }
+        trainArray.push_back(trainJson);
     }
     rootJson["railTrains"] = trainArray;
 
@@ -316,11 +325,17 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
         enemyJson["bobSpeed"]      = enemy.bobSpeed;
         enemyJson["biteRange"]     = enemy.biteRange;
         enemyJson["scale"]         = enemy.scale;
+        if ( !( enemy.throwSet == EnemyThrowSetting {} ) ) { // ブメリンの投げ方（初めの値から変えた時だけ書く）
+            const EnemyThrowSetting& set = enemy.throwSet;
+            enemyJson["throw"] = { { "targetRail", set.targetRail }, { "sameXWidth", set.sameXWidth }, { "detectWidth", set.detectWidth },
+                                   { "windup", set.windup }, { "windupFast", set.windupFast }, { "outSec", set.outSec }, { "outSecFast", set.outSecFast },
+                                   { "backSec", set.backSec }, { "arcHeight", set.arcHeight }, { "arcHeightFast", set.arcHeightFast },
+                                   { "bulge", set.bulge }, { "rest", set.rest } };
+        }
         if ( enemy.popTrain >= 0 ) { // 列車で飛び出す敵（ふつうの敵には書かない）
             enemyJson["popTrain"] = enemy.popTrain;
             enemyJson["popDist"]  = enemy.popDist;
             enemyJson["popStay"]  = enemy.popStay;
-            enemyJson["popKind"]  = enemy.popKind;
         }
         enemiesArray.push_back(enemyJson);
     }
@@ -614,6 +629,21 @@ LevelData LevelManager::Load(const std::string& fileName){
                 train.foldTrigger = trainJson.value("foldTrigger", train.foldTrigger);
                 train.appearStyle = trainJson.value("appearStyle", train.appearStyle);
                 train.targetGame = trainJson.value("targetGame", train.targetGame);
+                if ( trainJson.contains("waves") && trainJson["waves"].is_array() ) {
+                    for ( const auto& waveJson : trainJson["waves"] ) {
+                        TrainWave wave;
+                        wave.dist     = waveJson.value("dist", wave.dist);
+                        wave.type     = waveJson.value("type", wave.type);
+                        wave.count    = waveJson.value("count", wave.count);
+                        wave.interval = waveJson.value("interval", wave.interval);
+                        wave.from     = waveJson.value("from", wave.from);
+                        wave.move     = waveJson.value("move", wave.move);
+                        wave.stay     = waveJson.value("stay", wave.stay);
+                        wave.scale    = waveJson.value("scale", wave.scale);
+                        wave.hp       = waveJson.value("hp", wave.hp);
+                        train.waves.push_back(wave);
+                    }
+                }
                 if ( trainJson.contains("foldAngles") && trainJson["foldAngles"].is_array() ) {
                     train.foldAngles = trainJson["foldAngles"].get<std::vector<float>>();
                 }
@@ -701,10 +731,25 @@ LevelData LevelManager::Load(const std::string& fileName){
             enemy.bobSpeed      = enemyJson.value("bobSpeed", 2.0f);
             enemy.biteRange     = enemyJson.value("biteRange", -1.0f);
             enemy.scale         = enemyJson.value("scale", 1.0f);
+            if ( enemyJson.contains("throw") && enemyJson["throw"].is_object() ) {
+                const auto& throwJson = enemyJson["throw"];
+                EnemyThrowSetting& set = enemy.throwSet;
+                set.targetRail    = throwJson.value("targetRail", set.targetRail);
+                set.sameXWidth    = throwJson.value("sameXWidth", set.sameXWidth);
+                set.detectWidth   = throwJson.value("detectWidth", set.detectWidth);
+                set.windup        = throwJson.value("windup", set.windup);
+                set.windupFast    = throwJson.value("windupFast", set.windupFast);
+                set.outSec        = throwJson.value("outSec", set.outSec);
+                set.outSecFast    = throwJson.value("outSecFast", set.outSecFast);
+                set.backSec       = throwJson.value("backSec", set.backSec);
+                set.arcHeight     = throwJson.value("arcHeight", set.arcHeight);
+                set.arcHeightFast = throwJson.value("arcHeightFast", set.arcHeightFast);
+                set.bulge         = throwJson.value("bulge", set.bulge);
+                set.rest          = throwJson.value("rest", set.rest);
+            }
             enemy.popTrain      = enemyJson.value("popTrain", enemy.popTrain);
             enemy.popDist       = enemyJson.value("popDist", enemy.popDist);
             enemy.popStay       = enemyJson.value("popStay", enemy.popStay);
-            enemy.popKind       = enemyJson.value("popKind", enemy.popKind);
             levelData.enemies.push_back(enemy);
         }
     }

@@ -405,6 +405,17 @@ exit 0</Command>
     <ClCompile Include="game\editor\TrainSectionFlagTool.cpp" />
     <ClCompile Include="game\enemy\EnemyTrainFlyer.cpp" />
     <ClCompile Include="game\rail\TrainRoute.cpp" />
+    <ClCompile Include="game\combat\EnemyCombo.cpp" />
+    <ClCompile Include="game\editor\TrainWaveFlagTool.cpp" />
+    <ClCompile Include="game\enemy\EnemyBoomerang.cpp" />
+    <ClCompile Include="game\enemy\ThrowerBehavior.cpp" />
+    <ClCompile Include="game\combat\EggBattle.cpp" />
+    <ClCompile Include="game\effect\PuffFx.cpp" />
+    <ClCompile Include="game\scene\PlayStageSync.cpp" />
+    <ClCompile Include="game\ui\StartCue.cpp" />
+    <ClCompile Include="game\enemy\AttackTelegraph.cpp" />
+    <ClCompile Include="game\enemy\EnemyCargo.cpp" />
+    <ClCompile Include="game\combat\HeartDrops.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -654,6 +665,17 @@ exit 0</Command>
     <ClInclude Include="game\editor\TrainSectionFlagTool.h" />
     <ClInclude Include="game\enemy\EnemyTrainFlyer.h" />
     <ClInclude Include="game\rail\TrainRoute.h" />
+    <ClInclude Include="game\combat\EnemyCombo.h" />
+    <ClInclude Include="game\editor\TrainWaveFlagTool.h" />
+    <ClInclude Include="game\enemy\EnemyBoomerang.h" />
+    <ClInclude Include="game\enemy\ThrowerBehavior.h" />
+    <ClInclude Include="game\combat\EggBattle.h" />
+    <ClInclude Include="game\effect\PuffFx.h" />
+    <ClInclude Include="game\scene\PlayStageSync.h" />
+    <ClInclude Include="game\ui\StartCue.h" />
+    <ClInclude Include="game\enemy\AttackTelegraph.h" />
+    <ClInclude Include="game\enemy\EnemyCargo.h" />
+    <ClInclude Include="game\combat\HeartDrops.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

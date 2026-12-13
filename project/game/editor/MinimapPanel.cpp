@@ -171,6 +171,7 @@ void MinimapPanel::DrawObjects(const SceneEditContext& context, const MapView& m
 			ImU32 pinColor;
 			if      ( spawnData.type == EnemyType::Zako )   { pinColor = IM_COL32(255, 90, 70, 255); }
 			else if ( spawnData.type == EnemyType::Strong ) { pinColor = IM_COL32(190, 100, 255, 255); }
+			else if ( spawnData.type == EnemyType::Thrower ) { pinColor = IM_COL32(255, 158, 50, 255); }
 			else                                            { pinColor = IM_COL32(90, 205, 255, 255); }
 			draw->AddCircleFilled(map.ToCanvas(p.x, p.z), 3.5f, pinColor);
 		}

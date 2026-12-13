@@ -14,6 +14,7 @@ ImVec4 TypeColorOf(EnemyType type){
         ImVec4(1.0f, 0.35f, 0.25f, 1.0f), // Zako：赤
         ImVec4(0.75f, 0.4f, 1.0f, 1.0f),  // Strong：紫
         ImVec4(0.35f, 0.8f, 1.0f, 1.0f),  // Air：水色
+        ImVec4(1.0f, 0.62f, 0.2f, 1.0f),  // Thrower：オレンジ
     };
     return kTypeColors[std::clamp(( int ) type, 0, kTypeCount - 1)];
 }

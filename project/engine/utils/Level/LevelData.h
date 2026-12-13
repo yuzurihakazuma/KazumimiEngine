@@ -17,6 +17,23 @@ struct LevelObjectData{
 };
 
 // 敵の配置1体分のデータ（マップ保存用）。
+// 投げる敵「ブメリン」の数値（ブメリン 企画書）。配置データに持つ（敵ごとに変えられる）。旧マップは項目なし＝ここの初めの値
+struct EnemyThrowSetting {
+    int   targetRail = -1;      // 投げる先のレール（恐竜がこのレールのそばにいる時だけ投げる）。-1＝決めない（奥行きが近ければ投げる）
+    float sameXWidth = 1.0f;    // 同じ X とみなす幅(±m)。ここにいる恐竜には、まっすぐ低く速く投げる
+    float detectWidth = 6.0f;   // 見つける幅(±m)。正面の左右、この中にいる恐竜には山なりに投げる
+    float windup = 0.7f;        // 構える時間(秒)
+    float windupFast = 0.5f;    // 構える時間(秒)：同じ X の時
+    float outSec = 1.0f;        // 行きの時間(秒)
+    float outSecFast = 0.7f;    // 行きの時間(秒)：同じ X の時
+    float backSec = 0.9f;       // 帰りの時間(秒)
+    float arcHeight = 2.5f;     // 山なりの高さ(m)
+    float arcHeightFast = 1.0f; // 山なりの高さ(m)：同じ X の時
+    float bulge = 0.0f;         // 帰りの、横へのふくらみ(m)。0＝低くまっすぐ戻る（恐竜に当たる）。同じ X の時は 0
+    float rest = 1.5f;          // キャッチした後のひと休み(秒)
+    bool operator==(const EnemyThrowSetting&) const = default;
+};
+
 //   type は game 側 EnemyType と対応する整数(0=Zako, 1=Strong ...)。
 //   engine が game の enum に依存しないよう、ここでは int で持つ。
 struct LevelEnemyData{
@@ -37,11 +54,11 @@ struct LevelEnemyData{
     float bobAmp        = 0.0f;  // 上下に揺れる幅(m)
     float bobSpeed      = 2.0f;  // 揺れの速さ
     float biteRange     = -1.0f; // カミバナの噛みつき距離(m)。負=既定
+    EnemyThrowSetting throwSet;  // ブメリンの投げ方
     float scale         = 1.0f;  // 大きさの倍率
     int   popTrain      = -1;    // 列車で飛び出す敵：この列車（足場のレール番号）がガイドの popDist を通ったら立ち上がる（-1＝ふつうの敵）
     float popDist       = 0.0f;  // 立ち上がる所（列車のガイドの上の距離 m）
     float popStay       = 3.0f;  // 立っている時間（秒）。当てないと引っ込む
-    int   popKind       = 0;     // 出方：0＝置いた所で段ボールの板が立ち上がる / 1＝空から列車へ飛んで来て体当たりする
     bool operator==(const LevelEnemyData&) const = default; // 未保存判定（dirty）用
 };
 
@@ -123,6 +140,37 @@ struct RailCamera {
     bool operator==(const RailCamera&) const = default;
 };
 
+// 列車の敵のウェーブ（列車パート 企画書）：列車が線路の dist を通ったら、敵を count 体その場で生む。
+//   敵はステージには置かない。位置は列車の席の横を原点に決まるので、列車と一緒に動く（RailTrain::waves。並びは出る所の近い順）
+struct TrainWave {
+    // 出て来る方向（列車から見て）
+    static constexpr int kFromInner = 0; // 内側の奥
+    static constexpr int kFromSky   = 1; // 空の上
+    static constexpr int kFromFront = 2; // 前から
+    static constexpr int kFromBack  = 3; // 後ろから
+    static constexpr int kFromCount = 4;
+    // 飛び方
+    static constexpr int kMoveRam       = 0; // 並んで体当たり：横に並び、身を引く合図のあと恐竜へ体当たり
+    static constexpr int kMoveCross     = 1; // 横切る：遠くの片側から反対側へ、弧を描いて飛び抜ける
+    static constexpr int kMoveFormation = 2; // 編隊：列になって同じ道をたどる
+    static constexpr int kMoveOrbit     = 3; // 回り込む：列車の周りを半周して前へ出る
+    static constexpr int kMoveCharge    = 4; // 正面から突っ込む：線路の先から恐竜へまっすぐ来る
+    static constexpr int kMoveCarry     = 5; // 運んで落とす：別の敵（ドングリン）をぶら下げて屋根の上に来て、予測線を出してから恐竜へ落とす
+    static constexpr int kMoveRide      = 6; // 列車に乗る：空から車両の屋根へ降りて来て、駅に着くまで居すわる（歩く・噛みつく・ブーメランを投げる。踏める種類は踏める）
+    static constexpr int kMoveCount     = 7;
+    static constexpr int kMaxCount = 6;      // 1 つのウェーブで出せる数
+    float dist = 0.0f;      // 出る所：列車がガイドのこの距離(m)を通ったら始まる
+    int   type = 2;         // 敵の種類（EnemyType の番号。初め＝フワリン）
+    int   count = 3;        // 数（1〜kMaxCount）
+    float interval = 0.0f;  // 1 体ずつ出す時の間(秒)。0＝同時
+    int   from = kFromInner;
+    int   move = kMoveRam;
+    float stay = 4.0f;      // いる時間(秒)。倒されなければ、この時間で帰る（体当たりは、この時間のあとに突っ込む）
+    float scale = 1.5f;     // 大きさ（大きな敵は 3 など）
+    int   hp = 0;           // 体力（卵を当てる回数）。0＝大きさで決める（大きさ 2.5 以上は 3 回・ほかは 1 回）
+    bool operator==(const TrainWave&) const = default;
+};
+
 // レールごとの列車の設定（railLines と同じ並び）。enabled の足場（ガイド追従のレール）は列車になる：
 //   駅（ガイドの区間の両はし）で待つ → 乗ると発車 → 次の駅で止まる。走っている間は降りられない。
 //   ガイドのレールは線路になる（枕木とレールを描き、歩けない）
@@ -136,6 +184,8 @@ struct RailTrain {
     int   appearStyle = 0;
     // 1＝的当てあり：乗っている間、背景の「列車の的」に当てた数を「的 N / M」で出す（0＝ただ移動するだけの列車）
     int   targetGame = 0;
+    // 列車の敵のウェーブ（的当てありの列車だけ使う）
+    std::vector<TrainWave> waves;
     // 線路（ガイド）の点ごとの速さの倍率（1＝そのまま。点と点の間はなめらかにつなぐ。足りない点は 1）
     std::vector<float> speedMuls;
     // 渡し板（列車ではないレールの設定）：このレールを、列車 boardFor の駅の渡し板にする（-1＝しない）。
