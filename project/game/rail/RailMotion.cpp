@@ -276,6 +276,33 @@ bool RailMotion::PreviewTrain(std::vector<SplineRail>& rails, int trainRail, flo
     return true;
 }
 
+// 「この区間から走らせる」：列車を、元の駅から向こうの駅へ向かう途中のガイドの距離 guideDist に置いて、走っている状態にする
+//   （guideDist が負なら元の駅から。駅と駅の間に収める）
+bool RailMotion::StartTrainAt(std::vector<SplineRail>& rails, int trainRail, float guideDist){
+    if ( trainRail < 0 || trainRail >= ( int ) rails.size() || !rails[trainRail].IsTrain() ) { return false; }
+    SplineRail& train = rails[trainRail];
+    const SplineRail* guide = GuideOf(train, rails);
+    const TrainLayout layout = MakeTrainLayout(train, rails);
+    if ( !guide || !layout.valid ) { return false; }
+    const int home = train.Train().trainHome, away = 1 - home;
+    const float from = layout.station[home], to = layout.station[away];
+    const float d = ( guideDist < 0.0f ) ? from : std::clamp(guideDist, ( std::min )( from, to ), ( std::max )( from, to ));
+    const float total = std::abs(to - from);
+    PlaceTrain(train, *guide, d);
+    train.SetTrainFrom(home);
+    train.SetTrainAt(away);
+    train.SetTrainProgress(( total > 0.0f ) ? std::abs(d - from) / total : 1.0f);
+    train.SetTrainSpeedNow(0.0f);
+    train.SetTrainTimer(0.0f);
+    train.SetTrainNeedsLeave(false);
+    train.SetTrainState(SplineRail::TrainState::Run);
+    for ( SplineRail& board : rails ) { // 走っている間は、その列車の渡し板を閉じる
+        const bool byTrain = board.Board().boardKind == 1 || board.IsTrainFoldBoard();
+        if ( byTrain && board.Board().boardTrain == trainRail ) { board.SetBoardOpen(BoardShouldOpen(board, rails) ? 1.0f : 0.0f); }
+    }
+    return true;
+}
+
 bool RailMotion::StationDeck(const std::vector<SplineRail>& rails, int trainRail, int station, Vector3& outA, Vector3& outB){
     if ( trainRail < 0 || trainRail >= ( int ) rails.size() || !rails[trainRail].IsTrain() || station < 0 || station > 1 ) { return false; }
     const SplineRail& train = rails[trainRail];

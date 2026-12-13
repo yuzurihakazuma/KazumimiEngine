@@ -84,6 +84,7 @@ void EnemyEditorInspector::DrawSelected(EnemySpawnModel& model, const std::vecto
     DrawMotionSection(model, spawn, railLength);
     DrawBodySection(model, spawn);
     DrawTypeSection(model, spawn);
+    DrawPopupSection(model, spawn, splineRails);
     model.SetEntry(index, spawn);
     DrawCopyMotionSection(model, index);
 
@@ -261,6 +262,80 @@ void EnemyEditorInspector::DrawTypeSection(EnemySpawnModel& model, EnemySpawnDat
 }
 
 // ================= まとめて反映 =================
+// ================= 列車で飛び出す（列車パート） =================
+void EnemyEditorInspector::DrawPopupSection(EnemySpawnModel& model, EnemySpawnData& spawn, const std::vector<SplineRail>& splineRails){
+    ImGui::SeparatorText("列車で飛び出す");
+    // 列車（足場のレール）と、その線路（ガイド）
+    std::vector<int> trains;
+    for ( int i = 0; i < ( int ) splineRails.size(); ++i ) { if ( splineRails[i].IsTrain() ) { trains.push_back(i); } }
+    if ( trains.empty() ) { ImGui::TextDisabled("（列車があると使えます）"); return; }
+    auto guideOf = [&](int train) -> const SplineRail* {
+        if ( train < 0 || train >= ( int ) splineRails.size() ) { return nullptr; }
+        const int guide = splineRails[train].Motion().guideRail;
+        return ( guide >= 0 && guide < ( int ) splineRails.size() && splineRails[guide].GetLength() > 0.0f ) ? &splineRails[guide] : nullptr;
+    };
+    // この敵の位置にいちばん近い、線路の上の距離（そこより少し手前で立つ＝列車が来る前に立っている）
+    auto nearestStart = [&](int train) -> float {
+        const SplineRail* guide = guideOf(train);
+        if ( !guide || spawn.railIndex < 0 || spawn.railIndex >= ( int ) splineRails.size() ) { return 0.0f; }
+        const Vector3 at = splineRails[spawn.railIndex].GetPositionByDistance(spawn.distance);
+        float best = 0.0f, bestSq = 1e30f;
+        for ( float d = 0.0f; d <= guide->GetLength(); d += 0.5f ) {
+            const Vector3 p = guide->GetPositionByDistance(d);
+            const float sq = ( p.x - at.x ) * ( p.x - at.x ) + ( p.z - at.z ) * ( p.z - at.z );
+            if ( sq < bestSq ) { bestSq = sq; best = d; }
+        }
+        const float lead = ( splineRails[train].Train().trainHome == 0 ) ? -8.0f : 8.0f; // 元の駅から来る向きの、8m 手前
+        return std::clamp(best + lead, 0.0f, guide->GetLength());
+    };
+    bool popup = spawn.popTrain >= 0;
+    if ( ImGui::Checkbox("列車が来たら出て来る##popup", &popup) ) {
+        spawn.popTrain = popup ? trains.front() : -1;
+        if ( popup ) { spawn.popDist = nearestStart(spawn.popTrain); }
+        model.MarkChanged();
+    }
+    if ( ImGui::IsItemHovered() ) {
+        ImGui::SetTooltip("列車が「出て来る所」を通ると出て来る。出方は下で選ぶ。\n"
+            "列車パートの的に数える（ステージの倒した敵には数えない）。列車が駅に止まると、倒した敵も元に戻る");
+    }
+    if ( spawn.popTrain < 0 ) { return; }
+    // 出方
+    if ( ImGui::RadioButton("段ボールの板で立ち上がる##popup", spawn.popKind == EnemySpawnData::kPopKindBoard) ) { spawn.popKind = EnemySpawnData::kPopKindBoard; model.MarkChanged(); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("置いた所で寝ていて、パタンと立つ。当てないと「いる時間」で引っ込む"); }
+    ImGui::SameLine();
+    if ( ImGui::RadioButton("空から飛んで来る##popup", spawn.popKind == EnemySpawnData::kPopKindFly) ) { spawn.popKind = EnemySpawnData::kPopKindFly; model.MarkChanged(); }
+    if ( ImGui::IsItemHovered() ) {
+        ImGui::SetTooltip("線路の内側の空から飛んで来て、列車の横に並び、「いる時間」の後に恐竜へ体当たりして帰る。\n"
+            "列車の足場のレールに置くと、置いた距離が「横に並ぶ席」になる（ほかのレールに置いた時は足場の真ん中）。\n"
+            "「浮く高さ」が屋根からの高さ（決めていない時は 1.7m）");
+    }
+    // 列車の選択（列車が 2 本以上ある時）
+    if ( trains.size() > 1 ) {
+        char current[32];
+        std::snprintf(current, sizeof(current), "列車（レール %d）", spawn.popTrain);
+        ImGui::SetNextItemWidth(180.0f);
+        if ( ImGui::BeginCombo("列車##popup", current) ) {
+            for ( int train : trains ) {
+                char label[32];
+                std::snprintf(label, sizeof(label), "列車（レール %d）", train);
+                if ( ImGui::Selectable(label, train == spawn.popTrain) ) { spawn.popTrain = train; model.MarkChanged(); }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    const SplineRail* guide = guideOf(spawn.popTrain);
+    const float guideLength = guide ? guide->GetLength() : 100.0f;
+    ImGui::SetNextItemWidth(180.0f);
+    if ( ImGui::SliderFloat("出て来る所##popup", &spawn.popDist, 0.0f, guideLength, "%.1fm") ) { model.MarkChanged(); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("列車が線路のこの距離を通ったら出て来る。Game View に、線路のその所から敵へ黄色い線が出ます"); }
+    ImGui::SameLine();
+    if ( ImGui::SmallButton("この敵の少し手前##popup") ) { spawn.popDist = nearestStart(spawn.popTrain); model.MarkChanged(); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("線路のうち、この敵にいちばん近い所の 8m 手前（列車が来る前に立っている）"); }
+    ImGui::SetNextItemWidth(180.0f);
+    if ( ImGui::SliderFloat("いる時間##popup", &spawn.popStay, 0.5f, 10.0f, "%.1f秒") ) { model.MarkChanged(); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("板：立っている時間 / 飛んで来る敵：横に並んでから体当たりするまでの時間"); }
+}
+
 void EnemyEditorInspector::DrawCopyMotionSection(EnemySpawnModel& model, int index){
     ImGui::SeparatorText("この動きを他の敵にも");
     const std::vector<EnemySpawnData>& spawns = model.Datas();

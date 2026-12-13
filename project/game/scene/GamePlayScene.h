@@ -17,6 +17,8 @@
 #include "engine/3d/Skybox.h"
 #include "game/stage/CoinSystem.h"
 #include "game/stage/EggFlowerSystem.h"
+#include "game/stage/SeeThroughControl.h"
+#include "game/rail/TrainRide.h"
 #include "game/stage/BlockSystem.h"
 #include "game/stage/StageObstacles.h"
 #include "game/stage/StageIntroSequence.h"
@@ -94,7 +96,9 @@ private:
 	void SyncEnemyEdits();         // マップ読込の敵配置の復元・敵エディタの変更
 	void SyncBlockEdits();         // ブロック配置のライブ同期
 	void SyncEggFlowerEdits();     // たまご花の配置のライブ同期
-	void HandleCameraRequests();   // 「カメラをここへ」・カメラエディタからの画角
+	void HandleCameraRequests();
+	void HandleTrainSectionRequest(int rail, int section, bool run); // 列車カメラの区間の「この位置から見る」「この区間から走らせる」
+	void ApplyPendingTrainRun();     // 「この区間から走らせる」の列車を走らせる（プレイが始まった後）   // 「カメラをここへ」・カメラエディタからの画角
 	// エディタの最新レールから railField_ を作り直し、敵・コイン・ブロックも配置し直す。
 	//   simple=true はドラッグ中の軽量同期（道は簡易リボン・敵の再配置なし）
 	void SyncRailsFromEditor(bool simple = false);
@@ -140,6 +144,8 @@ private:
 	StageBackdrop  backdrop_;     // ステージ全体のクラフトの背景（地面・空・丘・雲・木・柵・草花）
 	CoinSystem     coinSystem_;   // 収集物（コイン）
 	EggFlowerSystem eggFlowers_;  // たまご花（卵が何度でも実る補充ポイント）
+	SeeThroughControl seeThrough_; // 恐竜とカメラの間に入った背景の物を透かす
+	TrainRide       trainRide_;   // 列車パート（的当て）の進行：乗っている間に当てた的の数
 	int lastEggFlowerVersion_ = -1; // たまご花の配置のライブ同期用
 	BlockSystem    blockSystem_;  // 乗れる/ぶつかるブロック
 	StageObstacles obstacles_;    // 卵・吐き出し弾の壁・地面判定（ブロック＋道）
@@ -179,6 +185,9 @@ private:
 	float railSyncTimer_ = 0.0f;           // ドラッグ中の道再生成を10Hzに間引くタイマー
 	bool  railFullSyncPending_ = false;    // ドラッグ終了後に本同期を1回行うフラグ
 	int   testPlayRail_ = -1;              // 「ここからテストプレイ」：次の Edit→Play の開始地点（-1=通常）
+	int   pendingTrainRun_ = -1;           // 「この区間から走らせる」：プレイが始まったら走らせる列車（-1＝なし）
+	float pendingTrainRunDist_ = -1.0f;    // その、ガイドの上の距離（負＝元の駅から）
+	int   lastRailCameraVersion_ = -1;     // レールのカメラの編集（変わったらカメラの値だけ入れ替える）
 	float testPlayDist_ = 0.0f;
 	float flutterPuffTimer_ = 0.0f;        // ふんばり中の足元の粒を、次に出すまでの秒
 	bool  wasOnTrain_ = false;             // 前のフレームに列車の上にいたか（乗り降りの瞬間を見つける）

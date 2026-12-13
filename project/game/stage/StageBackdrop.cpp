@@ -78,18 +78,23 @@ namespace {
         item.rot = { 0.0f, entry.value("rotY", kDefaultRotY), 0.0f };
         if ( entry.contains("rot") ) { item.rot = ReadVector(entry["rot"], item.rot); }
         item.group = entry.value("group", 0);
+        item.trainTarget = entry.value("trainTarget", false);
+        item.trainBig = entry.value("trainBig", false);
         return item;
     }
     json WriteItem(const BackdropItem& item){
         json entry { { "model", item.model }, { "pos", WriteVector(item.pos) }, { "rot", WriteVector(item.rot) },
                      { "scale", WriteVector(item.scale) } };
         if ( item.group != 0 ) { entry["group"] = item.group; }
+        if ( item.trainTarget ) { entry["trainTarget"] = true; }
+        if ( item.trainBig ) { entry["trainBig"] = true; }
         return entry;
     }
 }
 
 bool BackdropItem::operator==(const BackdropItem& other) const{
-    return model == other.model && source == other.source && removed == other.removed && group == other.group && SameTransform(*this, other);
+    return model == other.model && source == other.source && removed == other.removed && group == other.group
+        && trainTarget == other.trainTarget && trainBig == other.trainBig && SameTransform(*this, other);
 }
 
 StageBackdrop::StageBackdrop() = default;
@@ -263,6 +268,8 @@ int StageBackdrop::ApplyEdits(const json& edits){
         items[index].pos = moved.pos;
         items[index].rot = moved.rot;
         items[index].scale = moved.scale;
+        items[index].trainTarget = moved.trainTarget;
+        items[index].trainBig = moved.trainBig;
     }
     for ( const json& entry : edits.value("added", json::array()) ) {
         BackdropItem item = ReadItem(entry, {});
@@ -284,7 +291,7 @@ json StageBackdrop::MakeEdits() const{
         const BackdropItem& original = generated_[item.source];
         if ( item.removed ) {
             removed.push_back(json { { "model", original.model }, { "pos", WriteVector(original.pos) } });
-        } else if ( !SameTransform(item, original) ) {
+        } else if ( !SameTransform(item, original) || item.trainTarget != original.trainTarget || item.trainBig != original.trainBig ) { // 印だけ付けた物も「動かした」に書く
             json entry = WriteItem(item);
             entry["from"] = WriteVector(original.pos);
             moved.push_back(entry);
@@ -606,9 +613,64 @@ void StageBackdrop::Update(const Camera* camera){
                 matrix.WorldInverseTranspose = cache.inverseTranspose;
             }
             matrix.WVP = MatrixMath::Multiply(matrix.World, viewProjection);
+            const int item = group.items[k];
+            matrix.WorldInverseTranspose.m[Obj3d::TransformationMatrix::kSeeThroughRow][Obj3d::TransformationMatrix::kSeeThroughColumn] =
+                ( item < ( int ) seeThrough_.size() ) ? seeThrough_[item] : 0.0f;
         }
         group.batch->Update(group.matrices);
     }
+}
+
+// 線分（from→to）と、太さ radius だけ広げた軸にそろえた箱が交わるか（スラブ法）
+namespace {
+    bool SegmentHitsBox(const Vector3& from, const Vector3& to, const Vector3& boxMin, const Vector3& boxMax, float radius){
+        const float start[kAxisCount] = { from.x, from.y, from.z };
+        const float move[kAxisCount] = { to.x - from.x, to.y - from.y, to.z - from.z };
+        const float lo[kAxisCount] = { boxMin.x - radius, boxMin.y - radius, boxMin.z - radius };
+        const float hi[kAxisCount] = { boxMax.x + radius, boxMax.y + radius, boxMax.z + radius };
+        float enter = 0.0f, leave = 1.0f;
+        for ( int axis = 0; axis < kAxisCount; ++axis ) {
+            if ( std::abs(move[axis]) < kParallelEpsilon ) {
+                if ( start[axis] < lo[axis] || start[axis] > hi[axis] ) { return false; }
+                continue;
+            }
+            float t0 = ( lo[axis] - start[axis] ) / move[axis];
+            float t1 = ( hi[axis] - start[axis] ) / move[axis];
+            if ( t0 > t1 ) { std::swap(t0, t1); }
+            enter = ( std::max )( enter, t0 );
+            leave = ( std::min )( leave, t1 );
+            if ( enter > leave ) { return false; }
+        }
+        return true;
+    }
+}
+
+void StageBackdrop::UpdateSeeThrough(const Vector3& from, const Vector3& to, float radius, float amount, float step){
+    if ( amount <= 0.0f && !seeThroughAny_ ) { return; } // 透かしていない・透かさない：何もしない
+    seeThrough_.resize(items_.size(), 0.0f);
+    seeThroughAny_ = false;
+    for ( int i = 0; i < ( int ) items_.size(); ++i ) {
+        float target = 0.0f;
+        if ( amount > 0.0f && !items_[i].removed && cache_[i].hasBounds && !IsGround(i) && !IsFloor(i)
+             && SegmentHitsBox(from, to, cache_[i].boundsMin, cache_[i].boundsMax, radius) ) {
+            target = amount;
+        }
+        float& current = seeThrough_[i];
+        current = ( current < target ) ? ( std::min )( current + step, target ) : ( std::max )( current - step, target );
+        if ( current > 0.0f ) { seeThroughAny_ = true; }
+    }
+}
+
+int StageBackdrop::TrainBigCount() const{
+    int count = 0;
+    for ( const BackdropItem& item : items_ ) { if ( item.trainTarget && item.trainBig && !item.removed ) { ++count; } }
+    return count;
+}
+
+int StageBackdrop::TrainTargetCount() const{
+    int count = 0;
+    for ( const BackdropItem& item : items_ ) { if ( item.trainTarget && !item.removed ) { ++count; } }
+    return count;
 }
 
 void StageBackdrop::SetComboHidden(int index, bool hidden){

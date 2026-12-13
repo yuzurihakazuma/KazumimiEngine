@@ -6,6 +6,7 @@
 #include "engine/graphics/DebugDraw.h"
 #include "engine/base/TimeManager.h" // 回転フリーズ（タイムスケール制御）用
 #include "engine/math/VectorMath.h"
+#include "game/rail/TrainRoute.h"
 #ifdef USE_IMGUI
 #include "externals/imgui/imgui.h"
 #endif
@@ -34,6 +35,75 @@ constexpr int   kZoneSphereSegments = 16; // ゾーンの球の分割数
 constexpr KazumimiEngine::Vector3 kCameraMarkerSize  = { 0.5f, 0.4f, 0.7f };       // カメラ位置の箱の大きさ(m)
 constexpr KazumimiEngine::Vector4 kCameraMarkerColor = { 1.0f, 1.0f, 1.0f, 0.9f }; // カメラ位置の箱の色
 constexpr float kZoneLineAlpha = 0.8f; // ゾーンとカメラを結ぶ線の不透明度
+// 列車カメラ
+constexpr float kTrainMinBlendSec  = 0.05f;  // 移る時間の下限(秒)
+constexpr float kTrainDirEpsilon   = 1e-3f;  // 進む向きを決める、1 フレームで進んだ距離の下限(m)
+constexpr float kTrainGuideRadius  = 0.4f;   // 見える化の球の半径(m)
+constexpr float kFlagPoleHeight    = 3.0f;   // 区間の旗：棒の高さ(m)
+constexpr float kFlagClothHeight   = 0.9f;   // 区間の旗：布の高さ(m)
+constexpr float kFlagClothLength   = 1.4f;   // 区間の旗：布の長さ(m)
+constexpr float kFlagPoleRadius    = 0.12f;  // 区間の旗：棒の先の玉(m)
+constexpr KazumimiEngine::Vector4 kFlagOutsideColor = { 1.0f, 0.55f, 0.2f, 1.0f };  // 区間の旗の色：外側から追う（だいだい）
+constexpr KazumimiEngine::Vector4 kFlagTopDownColor = { 0.35f, 0.75f, 1.0f, 1.0f }; // 区間の旗の色：見下ろし（水色）
+constexpr KazumimiEngine::Vector4 kFlagFixedColor   = { 0.75f, 0.45f, 1.0f, 1.0f }; // 区間の旗の色：固定（むらさき）
+constexpr KazumimiEngine::Vector4 kFlagColors[] = { kFlagOutsideColor, kFlagTopDownColor, kFlagFixedColor }; // 区間の種類の順
+constexpr KazumimiEngine::Vector4 kFlagHighlight = { 1.0f, 1.0f, 1.0f, 1.0f }; // 選んでいる・つかんでいる旗
+constexpr float kOrbitAvoidMinRad  = 1.0f;   // これより大きく回る時だけ、列車の前を避ける回り方を選ぶ(ラジアン。約 57°)
+constexpr float kTrainLookMaxDist  = 12.0f;  // 見る点を、列車から水平にこれより遠くしない(m)（遠いと地平線が上がり、世界の端が見える）
+constexpr float kTrainMaxTurnDeg   = 16.0f;  // カメラの向きを、恐竜の方からこれより振らない(度。上下も左右も)（恐竜が画面から出ないように）
+constexpr KazumimiEngine::Vector4 kTrainGuideColor  = { 1.0f, 0.5f, 0.9f, 0.9f }; // 見える化の色（カメラ→見る点）
+constexpr KazumimiEngine::Vector4 kTrainCenterColor = { 0.3f, 1.0f, 0.5f, 0.9f }; // フィールドの真ん中
+
+// from から to へ、pivot のまわりを回り込みながら t（0〜1）だけ進んだ所（水平は角度と距離で、高さはそのまま混ぜる）。
+//   まっすぐ混ぜると、反対側へ移る時に恐竜や列車を突っ切る
+//   turn を渡すと、回る角度を前のフレームから続けて決める（近い方が途中で入れ替わっても、逆回りに跳ばない）。
+//   初めの一度だけ、大きく回る時は avoid の向き（列車の前＝煙の側）を通らない回り方を選ぶ
+KazumimiEngine::Vector3 OrbitBlend(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float t, const KazumimiEngine::Vector3& pivot,
+                                   CameraOrbitTurn* turn = nullptr, const KazumimiEngine::Vector3& avoid = {}){
+    const float fromX = from.x - pivot.x, fromZ = from.z - pivot.z, toX = to.x - pivot.x, toZ = to.z - pivot.z;
+    const float fromR = std::sqrt(fromX * fromX + fromZ * fromZ), toR = std::sqrt(toX * toX + toZ * toZ);
+    const float y = from.y + ( to.y - from.y ) * t;
+    if ( fromR < kMinLookLength || toR < kMinLookLength ) {
+        return { from.x + ( to.x - from.x ) * t, y, from.z + ( to.z - from.z ) * t };
+    }
+    const float fromYaw = std::atan2(fromX, fromZ);
+    float delta = std::atan2(toX, toZ) - fromYaw;
+    delta = std::atan2(std::sin(delta), std::cos(delta)); // 近い方へ回る
+    if ( turn ) {
+        if ( !turn->valid ) {
+            const float midYaw = fromYaw + delta * 0.5f;
+            const bool avoidSet = ( avoid.x * avoid.x + avoid.z * avoid.z ) > kMinLookLength;
+            if ( avoidSet && std::abs(delta) > kOrbitAvoidMinRad && ( std::sin(midYaw) * avoid.x + std::cos(midYaw) * avoid.z ) > 0.0f ) {
+                delta += ( delta > 0.0f ) ? -Math::kTwoPi : Math::kTwoPi; // 反対回り
+            }
+            turn->valid = true;
+        } else {
+            delta += Math::kTwoPi * std::round(( turn->delta - delta ) / Math::kTwoPi); // 前のフレームの角度に一番近い回り方
+        }
+        turn->delta = delta;
+    }
+    const float yaw = fromYaw + delta * t;
+    const float radius = fromR + ( toR - fromR ) * t;
+    return { pivot.x + std::sin(yaw) * radius, y, pivot.z + std::cos(yaw) * radius };
+}
+
+// 0〜1 をなめらかに（始めと終わりがゆっくり）
+float SmoothStep01(float x){ return x * x * ( kSmoothStepCoeff - 2.0f * x ); }
+
+// dir の向きを、toward の向きから maxRad より離れないようにする（上下も左右も。長さはそのまま）
+KazumimiEngine::Vector3 ClampToward(const KazumimiEngine::Vector3& dir, const KazumimiEngine::Vector3& toward, float maxRad){
+    const float dirLength = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    const float towardLength = std::sqrt(toward.x * toward.x + toward.y * toward.y + toward.z * toward.z);
+    if ( dirLength < kMinLookLength || towardLength < kMinLookLength ) { return dir; }
+    const KazumimiEngine::Vector3 from { toward.x / towardLength, toward.y / towardLength, toward.z / towardLength };
+    const KazumimiEngine::Vector3 to { dir.x / dirLength, dir.y / dirLength, dir.z / dirLength };
+    const float angle = std::acos(std::clamp(from.x * to.x + from.y * to.y + from.z * to.z, -1.0f, 1.0f));
+    if ( angle <= maxRad || std::sin(angle) < kMinLookLength ) { return dir; }
+    // from から to へ、maxRad だけ回した向き（球面の線形補間）
+    const float wFrom = std::sin(angle - maxRad) / std::sin(angle);
+    const float wTo = std::sin(maxRad) / std::sin(angle);
+    return { ( from.x * wFrom + to.x * wTo ) * dirLength, ( from.y * wFrom + to.y * wTo ) * dirLength, ( from.z * wFrom + to.z * wTo ) * dirLength };
+}
 }
 
 // マップのカメラゾーン設定を実行用へ変換（ノード番号→レール上の距離）
@@ -105,6 +175,16 @@ void PlayCameraController::ApplyRailCamera(){
     }
 }
 
+// レールのカメラの値だけを入れ替える：今のレールの目標を決め直すが、今の値は飛ばさない（いつもの補間で新しい値へ寄る）
+void PlayCameraController::UpdateRailCameraSettings(const std::vector<RailCamera>& cameras){
+    railCameras_ = cameras;
+    if ( lastRail_ < 0 ) { return; }
+    const float yaw = camYawCur_, dist = camDistCur_, height = camHgtCur_, fov = camFovCur_;
+    lastRail_ = -1;
+    ApplyRailCamera();
+    camYawCur_ = yaw; camDistCur_ = dist; camHgtCur_ = height; camFovCur_ = fov;
+}
+
 // 追従カメラの向き/距離/高さ/画角を初期状態（followOffset_ 基準）へ戻す
 void PlayCameraController::Reset(){
     SetDefaultTargets();
@@ -115,6 +195,10 @@ void PlayCameraController::Reset(){
     lastZone_ = -1;
     lastRail_ = -1;           // 次の Update で、乗っているレールのカメラを補間せずに置く
     railCameraActive_ = false;
+    trainWeight_ = 0.0f;
+    trainLookReady_ = false;
+    trainDirRail_ = -1;
+    trainGuideValid_ = false;
     heightReady_ = false; // 次の Update でプレイヤーの高さに合わせ直す
     flipYaw_ = 0.0f;
     flipDistScale_ = 1.0f;
@@ -247,11 +331,29 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
         targetFov = camFovTgt_;
     }
 
+    // 列車カメラ：乗っている間はそちらへ、降りたらいつもの追従へ、移る時間をかけて混ぜる
+    Vector3 trainPos;
+    float trainFov = targetFov;
+    const bool trainOn = ComputeTrainView(rails, focus, camDt, trainPos, trainFov);
+    if ( trainOn ) { trainPos_ = trainPos; trainFov_ = trainFov; }
+    const float blendStep = camDt / ( std::max )( trainBlendSec_, kTrainMinBlendSec );
+    trainWeight_ = std::clamp(trainWeight_ + ( trainOn ? blendStep : -blendStep ), 0.0f, 1.0f);
+    const float trainW = SmoothStep01(trainWeight_);
+    if ( trainW > 0.0f ) {
+        if ( trainWeight_ >= 1.0f ) { boardTurn_.valid = false; } // 移り終わった：次に移る時に決め直す
+        targetPos = OrbitBlend(targetPos, trainPos_, trainW, focus, ( trainWeight_ < 1.0f ) ? &boardTurn_ : nullptr, trainForward_); // 恐竜のまわりを回り込んで寄る
+        targetFov = Math::Lerp(targetFov, trainFov_, trainW);
+    } else {
+        trainLookReady_ = false; // 次に乗った時は、見る点を補間せずに置く
+        boardTurn_.valid = false;
+    }
+
     // 位置・画角を滑らかに補間（急に切り替わらない＝演出として自然）
     Vector3 cur = camera->GetWorldPosition();
     Vector3 np = { cur.x + ( targetPos.x - cur.x ) * k,
                    cur.y + ( targetPos.y - cur.y ) * k,
                    cur.z + ( targetPos.z - cur.z ) * k };
+    if ( trainW > 0.0f ) { np = OrbitBlend(cur, targetPos, k, focus); } // 列車カメラの間は、追いかけ方も恐竜のまわりを回る（まっすぐ追うと、反対側へ移る時に真上を通る）
     if ( flipSnap_ ) { np = targetPos; } // 反転中：弧の上にそのまま置く
     camera->SetTranslation(np);
 
@@ -265,6 +367,19 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
         const float dist = camDistCur_ * flipDistScale_;
         look = { -std::sin(yaw) * dist, kLookHeight - camHgtCur_, std::cos(yaw) * dist };
     }
+    // 列車カメラの向きと混ぜる：見る点を「恐竜」から「列車カメラの見る点」へ動かす（向きどうしを混ぜると、反対向きの時に途中で急に振れる）。
+    //   走っている間は、恐竜の方から kTrainMaxTurnDeg までしか振らない（駅の決まった画に移るほど、そのままに）
+    if ( trainW > 0.0f ) {
+        const Vector3 toPlayer { focus.x - np.x, focus.y + kLookHeight * 0.5f - np.y, focus.z - np.z }; // 恐竜の胸のあたり
+        const float maxTurn = Math::Lerp(kTrainMaxTurnDeg * Math::kDegToRad, Math::kPi, trainFreeLookW_);
+        const Vector3 trainLook = ClampToward(trainLook_ - np, toPlayer, maxTurn);
+        const Vector3 playerPoint { focus.x, focus.y + kLookHeight, focus.z };
+        const Vector3 point = Math::Lerp(playerPoint, np + trainLook, trainW);
+        const Vector3 pointLook = point - np;
+        if ( Length(look) > kMinLookLength && Length(pointLook) > kMinLookLength ) {
+            look = Math::Lerp(Normalize(look), Normalize(pointLook), trainW);
+        }
+    }
     float horiz = std::sqrt(look.x * look.x + look.z * look.z);
     if ( horiz > kMinLookLength || std::abs(look.y) > kMinLookLength ) {
         float yaw   = std::atan2(look.x, look.z);
@@ -274,6 +389,255 @@ void PlayCameraController::Update(Camera* camera, const Vector3& playerPos, bool
 
     camFovCur_ += ( targetFov - camFovCur_ ) * k;
     camera->SetFovY(camFovCur_);
+}
+
+// 線路の形から：フィールドの真ん中（線路の上に等しい間で取った点の平均。点の平均だと、点の多い所・駅へ伸びる枝に引っぱられる）と、
+//   線路全体の曲がり方（距離が増える向きに進んだ時、内側が右なら＋）
+void PlayCameraController::MeasureGuide(const SplineRail& guide, Vector3& outCenter, float& outTurn){
+    const TrainRoute::Shape shape = TrainRoute::Measure(guide); // 飛んで来る敵（EnemyTrainFlyer）と同じ測り方
+    outCenter = shape.center;
+    outTurn = shape.turn;
+}
+
+// 線路の上の距離 dist で使う区間：始まりが dist 以下で一番先の区間（無ければ -1＝列車カメラの初めの設定）
+int PlayCameraController::SectionAt(const RailCamera& setting, float dist){
+    int best = -1;
+    float bestStart = -1.0f;
+    for ( int i = 0; i < ( int ) setting.sections.size(); ++i ) {
+        const float start = setting.sections[i].startDist;
+        if ( start <= dist && start > bestStart ) { best = i; bestStart = start; }
+    }
+    return best;
+}
+
+// 区間のカメラ：外側から追う・見下ろし＝列車の位置 ＋ 外向き×離れる距離 ＋ 上×高さ、見る所＝「列車の少し先」と「真ん中」を混ぜた点（列車から kTrainLookMaxDist まで）。
+//   固定＝決めた位置から決めた点を見る
+PlayCameraController::TrainPose PlayCameraController::SectionPose(const RailCamera& setting, int section, const Vector3& base,
+                                                                  const Vector3& forward, const Vector3& outward, const Vector3& center){
+    TrainCameraSection values;
+    if ( section >= 0 && section < ( int ) setting.sections.size() ) {
+        values = setting.sections[section];
+    } else {
+        values.dist = setting.dist; values.height = setting.height; values.lookAhead = setting.lookAhead;
+        values.centerMix = setting.centerMix; values.fovDeg = setting.fovDeg;
+    }
+    TrainPose pose;
+    pose.fovRad = values.fovDeg * Math::kDegToRad;
+    if ( values.kind == TrainCameraSection::kKindFixed ) {
+        pose.pos = { values.fixedPos[0], values.fixedPos[1], values.fixedPos[2] };
+        pose.look = { values.fixedLook[0], values.fixedLook[1], values.fixedLook[2] };
+        pose.freeLook = 1.0f;
+        return pose;
+    }
+    pose.pos = { base.x + outward.x * values.dist, base.y + values.height, base.z + outward.z * values.dist };
+    const Vector3 ahead { base.x + forward.x * values.lookAhead, base.y + kLookHeight, base.z + forward.z * values.lookAhead };
+    Vector3 look = Math::Lerp(ahead, Vector3 { center.x, base.y + kLookHeight, center.z }, std::clamp(values.centerMix, 0.0f, 1.0f));
+    const Vector3 reach { look.x - base.x, 0.0f, look.z - base.z };
+    if ( Length(reach) > kTrainLookMaxDist ) {
+        const Vector3 limited = Normalize(reach) * kTrainLookMaxDist;
+        look = { base.x + limited.x, look.y, base.z + limited.z };
+    }
+    pose.look = look;
+    return pose;
+}
+
+// 列車カメラ：乗っている列車の線路の、今の位置と進む向きから
+//   ・カメラのいる側＝線路全体が多く曲がる向きの外側（輪なら輪の外）。一度決めたら、途中も折り返しても線路の同じ側
+//   ・区間ごとのカメラ（SectionPose）。区間が変わったら、今の画から次の区間の画へ、その区間の移る時間で回り込みながら移る
+//   ・駅で止まっている間は、駅の決まった画（あれば）へ回り込む
+//   ・向きは恐竜の方から kTrainMaxTurnDeg までしか振らない（上下も。駅の画・固定の区間は除く）（Update で）
+bool PlayCameraController::ComputeTrainView(const std::vector<SplineRail>& rails, const Vector3& focus, float dt,
+                                            Vector3& outPos, float& outFov){
+    trainGuideValid_ = false;
+    const int rail = lastRail_;
+    if ( rail < 0 || rail >= ( int ) rails.size() || rail >= ( int ) railCameras_.size() ) { return false; }
+    const RailCamera& setting = railCameras_[rail];
+    if ( setting.enabled == 0 || setting.kind != RailCamera::kKindTrain || !rails[rail].IsTrain() ) { return false; }
+    const int guideIndex = rails[rail].Motion().guideRail;
+    if ( guideIndex < 0 || guideIndex >= ( int ) rails.size() ) { return false; }
+    const SplineRail& guide = rails[guideIndex];
+    if ( guide.GetLength() <= 0.0f || guide.Nodes().empty() ) { return false; }
+    trainBlendSec_ = setting.blendSec;
+
+    // 進む向き：線路の上の距離の増え方から（止まっている間は前の向きのまま。一周の継ぎ目の大きな跳びは見ない）
+    const float dist = rails[rail].Train().trainDist;
+    if ( trainDirRail_ != rail ) {
+        trainDirRail_ = rail;
+        trainDir_ = ( rails[rail].Train().trainAt == 0 ) ? 1.0f : -1.0f; // 駅で待っている：次に向かう駅の方
+        trainSide_ = 0.0f;
+    } else {
+        const float moved = dist - trainPrevDist_;
+        if ( std::abs(moved) > kTrainDirEpsilon && std::abs(moved) < guide.GetLength() * 0.5f ) { trainDir_ = ( moved > 0.0f ) ? 1.0f : -1.0f; }
+    }
+    trainPrevDist_ = dist;
+
+    // フィールドの真ん中と線路全体の曲がり方：線路が変わった時だけ数え直す
+    if ( trainCenterGuide_ != guideIndex || trainCenterLength_ != guide.GetLength() ) {
+        trainCenterGuide_ = guideIndex;
+        trainCenterLength_ = guide.GetLength();
+        MeasureGuide(guide, trainCenterAuto_, trainRouteTurn_);
+    }
+    const Vector3 center { trainCenterAuto_.x + setting.centerX, focus.y, trainCenterAuto_.z + setting.centerZ };
+
+    const SplineRail::RailFrame frame = guide.GetFrameAtDistance(std::clamp(dist, 0.0f, guide.GetLength()));
+    const Vector3 base { frame.position.x, focus.y, frame.position.z }; // 高さは恐竜が立っている所（列車の屋根）
+    Vector3 forward { frame.tangent.x * trainDir_, 0.0f, frame.tangent.z * trainDir_ };
+    if ( Length(forward) < kMinLookLength ) { return false; }
+    forward = Normalize(forward);
+    const Vector3 right { forward.z, 0.0f, -forward.x };
+    // カメラのいる側：線路全体が多く曲がる向きの外側（輪なら輪の外）。ほぼまっすぐなら、乗った時にフィールドの真ん中から離れる側。
+    //   一度決めたら、走っている途中も、折り返しても、線路のいつも同じ側にいる（左右が入れ替わってグインと回らない）
+    if ( trainSide_ == 0.0f ) {
+        if ( std::abs(trainRouteTurn_) > TrainRoute::kStraightTurn ) {
+            trainSide_ = ( trainRouteTurn_ > 0.0f ) ? -1.0f : 1.0f; // 内が右なら左（外）へ（距離が増える向きに進む時の側）
+        } else {
+            trainSide_ = ( ( Dot(right, base - center) >= 0.0f ) ? 1.0f : -1.0f ) * trainDir_;
+        }
+    }
+    const Vector3 outward = right * ( trainSide_ * trainDir_ );
+
+    // 駅で止まっている間（発車を待つ・着いた）：その駅の決まった画
+    const SplineRail::TrainData& train = rails[rail].Train();
+    const bool atStation = train.trainState != SplineRail::TrainState::Run && train.trainAt >= 0
+                           && train.trainAt < RailCamera::kStationCount && setting.stationShot[train.trainAt] != 0;
+    if ( atStation ) {
+        const Vector3& station = ( train.trainAt == 0 ) ? guide.Nodes().front() : guide.Nodes().back();
+        const float* pos = setting.stationPos[train.trainAt];
+        const float* look = setting.stationLook[train.trainAt];
+        trainStationPos_ = { station.x + pos[0], station.y + pos[1], station.z + pos[2] };
+        trainStationLook_ = { station.x + look[0], station.y + look[1], station.z + look[2] };
+    }
+
+    // 区間のカメラ
+    const int section = SectionAt(setting, dist);
+    const TrainPose target = SectionPose(setting, section, base, forward, outward, center);
+    if ( !trainLookReady_ ) { // 乗ったばかり：今の区間の画からそのまま始める（いつものカメラからは、乗り降りの混ぜ方で移る）
+        trainSection_ = section;
+        trainSectionRamp_ = 1.0f;
+        trainRunPos_ = target.pos;
+        trainRunLook_ = target.look;
+        trainRunFov_ = target.fovRad;
+        trainRunFree_ = target.freeLook;
+        trainStationRamp_ = atStation ? 1.0f : 0.0f;
+        trainLookReady_ = true;
+    }
+    if ( section != trainSection_ ) { // 区間が変わった：今の画（列車からのずれ）から、次の区間の画へ移り始める
+        trainSectionFromPos_ = trainRunPos_ - base;
+        trainSectionFromLook_ = trainRunLook_ - base;
+        trainSectionFromFov_ = trainRunFov_;
+        trainSectionFromFree_ = trainRunFree_;
+        trainSection_ = section;
+        trainSectionRamp_ = 0.0f;
+        sectionTurn_.valid = false;
+    }
+    const float sectionSec = ( section >= 0 ) ? setting.sections[section].blendSec : setting.blendSec;
+    trainSectionRamp_ = ( std::min )( 1.0f, trainSectionRamp_ + dt / ( std::max )( sectionSec, kTrainMinBlendSec ) );
+    Vector3 lookTarget = target.look;
+    if ( trainSectionRamp_ >= 1.0f ) {
+        trainRunPos_ = target.pos;
+        trainRunFov_ = target.fovRad;
+        trainRunFree_ = target.freeLook;
+        sectionTurn_.valid = false;
+    } else {
+        const float w = SmoothStep01(trainSectionRamp_);
+        trainRunPos_ = OrbitBlend(base + trainSectionFromPos_, target.pos, w, base, &sectionTurn_, forward); // 列車のまわりを回り込む
+        lookTarget = Math::Lerp(base + trainSectionFromLook_, target.look, w);
+        trainRunFov_ = Math::Lerp(trainSectionFromFov_, target.fovRad, w);
+        trainRunFree_ = Math::Lerp(trainSectionFromFree_, target.freeLook, w);
+    }
+    trainRunLook_ = trainRunLook_ + ( lookTarget - trainRunLook_ ) * ( std::min )( kCameraFollow * dt, 1.0f );
+
+    // 駅の画と混ぜる（移る時間をかけて、列車のまわりを前の煙の側は通らずに回り込む）
+    const float rampStep = dt / ( std::max )( setting.blendSec, kTrainMinBlendSec );
+    trainStationRamp_ = std::clamp(trainStationRamp_ + ( atStation ? rampStep : -rampStep ), 0.0f, 1.0f);
+    trainStationW_ = SmoothStep01(trainStationRamp_);
+    const bool stationMoving = trainStationRamp_ > 0.0f && trainStationRamp_ < 1.0f;
+    if ( !stationMoving ) { stationTurn_.valid = false; }
+    outPos = OrbitBlend(trainRunPos_, trainStationPos_, trainStationW_, base, stationMoving ? &stationTurn_ : nullptr, forward);
+    trainLook_ = Math::Lerp(trainRunLook_, trainStationLook_, trainStationW_);
+    trainFreeLookW_ = ( std::max )( trainStationW_, trainRunFree_ );
+    outFov = Math::Lerp(trainRunFov_, setting.fovDeg * Math::kDegToRad, trainStationW_);
+    trainForward_ = forward;
+    trainCenter_ = center;
+    trainGuideIndex_ = guideIndex;
+    trainCameraRail_ = rail;
+    trainGuideValid_ = true;
+    return true;
+}
+
+// 「この位置から見る」：区間の始まりに列車がいる時の画（元の駅から向こうの駅へ向かう向き。恐竜は列車の屋根＝線路の高さ）
+bool PlayCameraController::PreviewTrainSection(const std::vector<SplineRail>& rails, int trainRail, int section,
+                                               Vector3& outPos, Vector3& outLook) const{
+    if ( trainRail < 0 || trainRail >= ( int ) rails.size() || trainRail >= ( int ) railCameras_.size() || !rails[trainRail].IsTrain() ) { return false; }
+    const RailCamera& setting = railCameras_[trainRail];
+    const int guideIndex = rails[trainRail].Motion().guideRail;
+    if ( guideIndex < 0 || guideIndex >= ( int ) rails.size() || rails[guideIndex].GetLength() <= 0.0f ) { return false; }
+    const SplineRail& guide = rails[guideIndex];
+    Vector3 centerAuto;
+    float turn = 0.0f;
+    MeasureGuide(guide, centerAuto, turn);
+    const float length = guide.GetLength();
+    const float dir = ( rails[trainRail].Train().trainHome == 0 ) ? 1.0f : -1.0f;
+    const float dist = ( section >= 0 && section < ( int ) setting.sections.size() ) ? std::clamp(setting.sections[section].startDist, 0.0f, length)
+                                                                                   : ( ( dir > 0.0f ) ? 0.0f : length );
+    const SplineRail::RailFrame frame = guide.GetFrameAtDistance(dist);
+    const Vector3 base = frame.position;
+    Vector3 forward { frame.tangent.x * dir, 0.0f, frame.tangent.z * dir };
+    if ( Length(forward) < kMinLookLength ) { return false; }
+    forward = Normalize(forward);
+    const Vector3 right { forward.z, 0.0f, -forward.x };
+    const Vector3 center { centerAuto.x + setting.centerX, base.y, centerAuto.z + setting.centerZ };
+    float side = 0.0f;
+    if ( std::abs(turn) > TrainRoute::kStraightTurn ) {
+        side = ( ( turn > 0.0f ) ? -1.0f : 1.0f ) * dir;
+    } else {
+        side = ( Dot(right, base - center) >= 0.0f ) ? 1.0f : -1.0f;
+    }
+    const TrainPose pose = SectionPose(setting, section, base, forward, right * side, center);
+    outPos = pose.pos;
+    outLook = pose.look;
+    return true;
+}
+
+// 区間の旗の布の真ん中（Game View でつかむ所）
+Vector3 PlayCameraController::SectionFlagPoint(const SplineRail& guide, float startDist){
+    const Vector3 p = guide.GetPositionByDistance(std::clamp(startDist, 0.0f, guide.GetLength()));
+    return { p.x, p.y + kFlagPoleHeight - kFlagClothHeight * 0.5f, p.z };
+}
+
+// 区間の旗：線路の区間の始まりに棒を立て、進む向き（距離が増える向き）へ三角の布。色は区間の種類
+void PlayCameraController::DrawSectionFlags(const SplineRail& guide, const RailCamera& camera, int highlight){
+    if ( guide.GetLength() <= 0.0f ) { return; }
+    DebugDraw* draw = DebugDraw::GetInstance();
+    for ( int i = 0; i < ( int ) camera.sections.size(); ++i ) {
+        const TrainCameraSection& section = camera.sections[i];
+        const float d = std::clamp(section.startDist, 0.0f, guide.GetLength());
+        const Vector3 foot = guide.GetPositionByDistance(d);
+        Vector3 along = guide.GetTangentByDistance(d);
+        along = { along.x, 0.0f, along.z };
+        along = ( Length(along) > kMinLookLength ) ? Normalize(along) : Vector3 { 1.0f, 0.0f, 0.0f };
+        const int kindIndex = std::clamp(section.kind, 0, ( int ) std::size(kFlagColors) - 1);
+        const Vector4 color = ( i == highlight ) ? kFlagHighlight : kFlagColors[kindIndex];
+        const Vector3 top { foot.x, foot.y + kFlagPoleHeight, foot.z };
+        const Vector3 tip { top.x + along.x * kFlagClothLength, top.y - kFlagClothHeight * 0.5f, top.z + along.z * kFlagClothLength };
+        const Vector3 bottom { top.x, top.y - kFlagClothHeight, top.z };
+        draw->Line(foot, top, color);
+        draw->Line(top, tip, color);
+        draw->Line(tip, bottom, color);
+        draw->Line(bottom, top, color);
+        draw->Sphere(top, kFlagPoleRadius, color, kZoneSphereSegments);
+    }
+}
+
+void PlayCameraController::DrawTrainGuide(const std::vector<SplineRail>& rails) const{
+    if ( !trainGuideValid_ ) { return; }
+    DebugDraw::GetInstance()->Line(trainPos_, trainLook_, kTrainGuideColor);
+    DebugDraw::GetInstance()->Sphere(trainLook_, kTrainGuideRadius, kTrainGuideColor, kZoneSphereSegments);
+    DebugDraw::GetInstance()->Sphere(trainCenter_, kTrainGuideRadius * 2.0f, kTrainCenterColor, kZoneSphereSegments);
+    DebugDraw::GetInstance()->Line(trainLook_, trainCenter_, kTrainCenterColor);
+    if ( trainGuideIndex_ >= 0 && trainGuideIndex_ < ( int ) rails.size() && trainCameraRail_ >= 0 && trainCameraRail_ < ( int ) railCameras_.size() ) {
+        DrawSectionFlags(rails[trainGuideIndex_], railCameras_[trainCameraRail_], trainSection_);
+    }
 }
 
 Vector3 PlayCameraController::FollowTargetPosition(const Vector3& playerPos) const{

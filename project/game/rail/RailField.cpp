@@ -259,6 +259,10 @@ void RailField::SetTrainPreview(int rail, float t){
     if ( RailMotion::PreviewTrain(rails_, rail, t) ) { markers_.UpdatePositions(rails_); }
 }
 
+void RailField::StartTrainAt(int rail, float guideDist){
+    if ( RailMotion::StartTrainAt(rails_, rail, guideDist) ) { markers_.UpdatePositions(rails_); }
+}
+
 // エディタ：折り紙の開き具合のつまみ（Play を押さなくても、畳んだ形と開いた形を行き来できる）
 bool RailField::OpenLeverBoard(int rail){
     if ( rail < 0 || rail >= ( int ) rails_.size() || !rails_[rail].IsLeverFoldBoard() || rails_[rail].Board().boardTriggered ) { return false; }

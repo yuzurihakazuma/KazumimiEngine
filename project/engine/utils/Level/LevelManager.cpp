@@ -204,6 +204,34 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
             entry["heightEnd"] = camera.heightEnd;
             entry["fovEnd"] = camera.fovEndDeg;
         }
+        if ( camera.kind != RailCamera::kKindFollow ) { // 列車カメラの時だけ（古いマップの書き出しを変えない）
+            entry["kind"] = camera.kind;
+            entry["lookAhead"] = camera.lookAhead;
+            entry["centerMix"] = camera.centerMix;
+            entry["blendSec"] = camera.blendSec;
+            entry["centerX"] = camera.centerX;
+            entry["centerZ"] = camera.centerZ;
+            for ( int station = 0; station < RailCamera::kStationCount; ++station ) { // 駅の決まった画（使う駅だけ）
+                if ( camera.stationShot[station] == 0 ) { continue; }
+                const float* pos = camera.stationPos[station];
+                const float* look = camera.stationLook[station];
+                entry["station" + std::to_string(station)] = { { "pos", { pos[0], pos[1], pos[2] } }, { "look", { look[0], look[1], look[2] } } };
+            }
+            if ( !camera.sections.empty() ) { // 区間ごとのカメラ
+                json sectionArray = json::array();
+                for ( const TrainCameraSection& section : camera.sections ) {
+                    json sectionJson = { { "start", section.startDist }, { "kind", section.kind }, { "dist", section.dist }, { "height", section.height },
+                                         { "lookAhead", section.lookAhead }, { "centerMix", section.centerMix }, { "blendSec", section.blendSec },
+                                         { "fov", section.fovDeg } };
+                    if ( section.kind == TrainCameraSection::kKindFixed ) {
+                        sectionJson["pos"] = { section.fixedPos[0], section.fixedPos[1], section.fixedPos[2] };
+                        sectionJson["look"] = { section.fixedLook[0], section.fixedLook[1], section.fixedLook[2] };
+                    }
+                    sectionArray.push_back(sectionJson);
+                }
+                entry["sections"] = sectionArray;
+            }
+        }
         cameraArray.push_back(entry);
     }
     rootJson["railCameras"] = cameraArray;
@@ -217,7 +245,8 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
                                { "speed", train.speed }, { "speedMuls", train.speedMuls },
                                { "foldRoot", train.foldRoot }, { "foldOrder", train.foldOrder }, { "foldTime", train.foldTime },
                                { "foldWings", train.foldWings }, { "foldAngles", train.foldAngles }, { "foldPreset", train.foldPreset },
-                               { "foldTrigger", train.foldTrigger }, { "appearStyle", train.appearStyle } });
+                               { "foldTrigger", train.foldTrigger }, { "appearStyle", train.appearStyle },
+                               { "targetGame", train.targetGame } });
     }
     rootJson["railTrains"] = trainArray;
 
@@ -287,6 +316,12 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
         enemyJson["bobSpeed"]      = enemy.bobSpeed;
         enemyJson["biteRange"]     = enemy.biteRange;
         enemyJson["scale"]         = enemy.scale;
+        if ( enemy.popTrain >= 0 ) { // 列車で飛び出す敵（ふつうの敵には書かない）
+            enemyJson["popTrain"] = enemy.popTrain;
+            enemyJson["popDist"]  = enemy.popDist;
+            enemyJson["popStay"]  = enemy.popStay;
+            enemyJson["popKind"]  = enemy.popKind;
+        }
         enemiesArray.push_back(enemyJson);
     }
     rootJson["enemies"] = enemiesArray;
@@ -523,6 +558,40 @@ LevelData LevelManager::Load(const std::string& fileName){
                 camera.distEnd   = cameraJson.value("distEnd", camera.dist);
                 camera.heightEnd = cameraJson.value("heightEnd", camera.height);
                 camera.fovEndDeg = cameraJson.value("fovEnd", camera.fovDeg);
+                camera.kind      = cameraJson.value("kind", camera.kind);
+                camera.lookAhead = cameraJson.value("lookAhead", camera.lookAhead);
+                camera.centerMix = cameraJson.value("centerMix", camera.centerMix);
+                camera.blendSec  = cameraJson.value("blendSec", camera.blendSec);
+                camera.centerX   = cameraJson.value("centerX", camera.centerX);
+                camera.centerZ   = cameraJson.value("centerZ", camera.centerZ);
+                if ( cameraJson.contains("sections") && cameraJson["sections"].is_array() ) {
+                    for ( const auto& sectionJson : cameraJson["sections"] ) {
+                        TrainCameraSection section;
+                        section.startDist = sectionJson.value("start", section.startDist);
+                        section.kind      = sectionJson.value("kind", section.kind);
+                        section.dist      = sectionJson.value("dist", section.dist);
+                        section.height    = sectionJson.value("height", section.height);
+                        section.lookAhead = sectionJson.value("lookAhead", section.lookAhead);
+                        section.centerMix = sectionJson.value("centerMix", section.centerMix);
+                        section.blendSec  = sectionJson.value("blendSec", section.blendSec);
+                        section.fovDeg    = sectionJson.value("fov", section.fovDeg);
+                        for ( int axis = 0; axis < TrainCameraSection::kAxes; ++axis ) {
+                            if ( sectionJson.contains("pos") && sectionJson["pos"].size() > ( size_t ) axis ) { section.fixedPos[axis] = sectionJson["pos"][axis]; }
+                            if ( sectionJson.contains("look") && sectionJson["look"].size() > ( size_t ) axis ) { section.fixedLook[axis] = sectionJson["look"][axis]; }
+                        }
+                        camera.sections.push_back(section);
+                    }
+                }
+                for ( int station = 0; station < RailCamera::kStationCount; ++station ) {
+                    const std::string key = "station" + std::to_string(station);
+                    if ( !cameraJson.contains(key) || !cameraJson[key].is_object() ) { continue; }
+                    camera.stationShot[station] = 1;
+                    const auto& shot = cameraJson[key];
+                    for ( int axis = 0; axis < RailCamera::kStationAxes; ++axis ) {
+                        if ( shot.contains("pos") && shot["pos"].size() > ( size_t ) axis ) { camera.stationPos[station][axis] = shot["pos"][axis]; }
+                        if ( shot.contains("look") && shot["look"].size() > ( size_t ) axis ) { camera.stationLook[station][axis] = shot["look"][axis]; }
+                    }
+                }
             }
             levelData.railCameras.push_back(camera);
         }
@@ -544,6 +613,7 @@ LevelData LevelManager::Load(const std::string& fileName){
                 train.foldPreset = trainJson.value("foldPreset", train.foldPreset);
                 train.foldTrigger = trainJson.value("foldTrigger", train.foldTrigger);
                 train.appearStyle = trainJson.value("appearStyle", train.appearStyle);
+                train.targetGame = trainJson.value("targetGame", train.targetGame);
                 if ( trainJson.contains("foldAngles") && trainJson["foldAngles"].is_array() ) {
                     train.foldAngles = trainJson["foldAngles"].get<std::vector<float>>();
                 }
@@ -631,6 +701,10 @@ LevelData LevelManager::Load(const std::string& fileName){
             enemy.bobSpeed      = enemyJson.value("bobSpeed", 2.0f);
             enemy.biteRange     = enemyJson.value("biteRange", -1.0f);
             enemy.scale         = enemyJson.value("scale", 1.0f);
+            enemy.popTrain      = enemyJson.value("popTrain", enemy.popTrain);
+            enemy.popDist       = enemyJson.value("popDist", enemy.popDist);
+            enemy.popStay       = enemyJson.value("popStay", enemy.popStay);
+            enemy.popKind       = enemyJson.value("popKind", enemy.popKind);
             levelData.enemies.push_back(enemy);
         }
     }

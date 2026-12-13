@@ -10,6 +10,7 @@ struct VertexShaderOutput
     float2 texcoord : TEXCOORD0;
     float3 normal : NORMAL0;
     float3 worldPosition : POSITION0;
+    float seeThrough : TEXCOORD1; // see-through amount (0 = opaque, 1 = hidden). Dithered out in the PS. Only instanced draws set it
 };
 
 struct Material

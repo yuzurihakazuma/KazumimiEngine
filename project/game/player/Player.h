@@ -135,7 +135,7 @@ public:
 private:
     // --- レールの上 ---
     // 今のレールを距離で進める（進行方向の記憶つき。ブロックの壁で止まる）
-    void MoveAlongRail(const KazumimiEngine::SplineRail& rail, bool horizontalRail, float moveInput, float dt);
+    void MoveAlongRail(const KazumimiEngine::SplineRail& rail, bool horizontalRail, float moveInput, bool alongRail, float dt);
     // ノックバック中はレールに沿って押し戻す。押し戻した向き（±1。ノックバック中でなければ0）を返す
     float PushBackAlongRail(const KazumimiEngine::SplineRail& rail, float dt);
     // レール終端の処理（持ち越し/合流/落下/クランプ）。空中へ飛び出したら true（呼び出し側は return）

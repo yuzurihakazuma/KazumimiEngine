@@ -40,6 +40,8 @@ public:
     bool HitRoll(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float radius);
     // エディタ：列車を、元の駅（0）と向こうの駅（1）の間の好きな所に置く（編集中の確かめ用）
     void SetTrainPreview(int rail, float t);
+    // 「この区間から走らせる」：列車をガイドの距離 guideDist（負＝元の駅）から走らせる（プレイ中）
+    void StartTrainAt(int rail, float guideDist);
     // エディタ：折り紙の開き具合をつまみの値にする（編集中だけ。プレイ中は卵で開く）
     void SetBoardPreview(int rail, float open);
     // レバーで開く折り紙（跳ね橋）を開き始める。まだ開いていなくて開き始めた時は true（何度呼んでもよい）

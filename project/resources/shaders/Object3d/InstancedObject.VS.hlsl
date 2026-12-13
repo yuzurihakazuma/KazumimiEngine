@@ -29,6 +29,8 @@ VertexShaderOutput main(VertexShaderInput input, uint instanceID : SV_InstanceID
     output.texcoord = input.texcoord;
     output.normal = normalize(mul(input.normal, (float3x3) tm.WorldInverseTranspose));
     output.worldPosition = mul(input.position, tm.World).xyz;
+    // 透かす量：WorldInverseTranspose の 4 行目は法線の計算で使わず、ふつうは 0（Obj3d::kSeeThroughRow / kSeeThroughColumn）
+    output.seeThrough = saturate(tm.WorldInverseTranspose[3][0]);
     
     return output;
 }

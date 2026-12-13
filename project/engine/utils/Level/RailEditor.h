@@ -40,6 +40,27 @@ public:
     // 「この画角をプレビュー」の要求をシーンが受け取る（BlenderImporter と同じパターン）。
     //   要求があれば true を返し、メインカメラに設定すべき位置・回転を出す（1回で消費）。
     bool ConsumeCameraPreviewRequest(Vector3& outPos, Vector3& outRot);
+    // 今のメインカメラ（シーンが毎フレーム渡す）。「今のカメラにする」ボタンで使う
+    void SetViewCamera(const Vector3& pos, const Vector3& forward){ viewCameraPos_ = pos; viewCameraForward_ = forward; viewCameraValid_ = true; }
+    // レールのカメラの編集の世代番号（変わったらゲーム側がカメラの値だけ入れ替える。レールは作り直さない＝遊びながら直せる）
+    int  GetCameraVersion() const{ return cameraVersion_; }
+    // 列車カメラの区間の「この位置から見る」「この区間から走らせる」の頼み（読むと消える。section＝-1 は初めの設定）
+    bool ConsumeTrainSectionRequest(int& outRail, int& outSection, bool& outRun){
+        if ( !sectionRequestPending_ ) { return false; }
+        sectionRequestPending_ = false;
+        outRail = sectionRequestRail_; outSection = sectionRequestIndex_; outRun = sectionRequestRun_;
+        return true;
+    }
+    // 区間の旗（Game View）：選んでいる区間・始まりの距離を変える
+    int  GetSelectedTrainSection() const{ return selectedTrainSection_; }
+    void SelectTrainSection(int section){ selectedTrainSection_ = section; }
+    void SetTrainSectionStart(int rail, int section, float dist){
+        if ( !data_ || rail < 0 || rail >= ( int ) data_->railCameras.size() ) { return; }
+        auto& sections = data_->railCameras[rail].sections;
+        if ( section < 0 || section >= ( int ) sections.size() ) { return; }
+        sections[section].startDist = ( std::max )( 0.0f, dist );
+        ++cameraVersion_;
+    }
     // 路線リストの行をダブルクリックした：その路線へカメラを飛ばす頼み（読むと消える。シーンがカメラを動かす）
     bool ConsumeRailFocusRequest(int& outRail);
 
@@ -419,6 +440,21 @@ private:
     bool    camPreviewLive_ = false; // ON の間、毎フレーム要求を出す＝スライダー操作が即カメラに反映
     Vector3 camPreviewPos_ { 0.0f, 0.0f, 0.0f };
     Vector3 camPreviewRot_ { 0.0f, 0.0f, 0.0f };
+    bool    viewCameraValid_ = false;
+    Vector3 viewCameraPos_ { 0.0f, 0.0f, 0.0f };
+    Vector3 viewCameraForward_ { 0.0f, 0.0f, 1.0f };
+    void DrawStationShots(RailCamera& camera, bool& changed); // 列車カメラ：駅で止まっている間の決まった画
+    void DrawTrainSections(RailCamera& camera, bool& changed); // 列車カメラ：区間ごとのカメラ
+    void SortTrainSections();         // 区間を始まりの近い順に並べ直す（マウスを離している時だけ。選んでいる区間は付いて行く）
+    void RequestTrainSection(int section, bool run){
+        sectionRequestRail_ = currentEditRailIndex_; sectionRequestIndex_ = section; sectionRequestRun_ = run; sectionRequestPending_ = true;
+    }
+    int  cameraVersion_ = 0;          // レールのカメラの編集のたびに増やす
+    int  selectedTrainSection_ = -1;  // 選んでいる区間（旗を白く・パネルで開く）
+    bool sectionRequestPending_ = false;
+    int  sectionRequestRail_ = -1;
+    int  sectionRequestIndex_ = -1;
+    bool sectionRequestRun_ = false;
 
     // マウス編集モード
     bool  railDrawMode_   = false; // true=地面クリックで末尾ノード追加

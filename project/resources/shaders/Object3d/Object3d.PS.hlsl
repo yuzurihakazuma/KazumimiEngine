@@ -20,9 +20,22 @@ struct PixelShaderOutput
     float4 mask : SV_TARGET1; // 1枚目のキャンバス（エフェクトをかけるかどうかのフラグ！）
 };
 
+// 4x4 Bayer dither threshold (0..1) at this screen pixel
+float SeeThroughThreshold(float2 pixel)
+{
+    const float bayer[16] = { 0.0f, 8.0f, 2.0f, 10.0f, 12.0f, 4.0f, 14.0f, 6.0f, 3.0f, 11.0f, 1.0f, 9.0f, 15.0f, 7.0f, 13.0f, 5.0f };
+    uint2 cell = uint2(pixel) % 4;
+    return (bayer[cell.y * 4 + cell.x] + 0.5f) / 16.0f;
+}
+
 PixelShaderOutput main(VertexShaderOutput input)
 {
     PixelShaderOutput output;
+    // see-through (dither) : objects between the player and the camera
+    if (input.seeThrough > 0.0f && SeeThroughThreshold(input.position.xy) < input.seeThrough)
+    {
+        discard;
+    }
     float4 transformedUV = mul(float4(input.texcoord, 0.0f, 1.0f), gMaterial.uvTransform);
     float4 textureColor = gTexture.Sample(gSampler, transformedUV.xy);
     if (gDissolve.threshold > 0.0f)

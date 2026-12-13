@@ -36,6 +36,12 @@ namespace {
 	constexpr float kComboLabelH     = 105.0f; // 「コンボ」の札の高さ
 	constexpr float kComboNumberShift = 130.0f; // 「×n」を真ん中から右へずらす量
 	constexpr float kComboNumberH    = 84.0f;  // 「×n」の高さ
+	// 列車の的当て（右上）
+	constexpr float kTrainRightMargin = 220.0f; // 画面の右はしから的の絵の真ん中まで(1080p)
+	constexpr float kTrainY           = 66.0f;  // 高さ（卵の段と同じ）
+	constexpr float kTrainIconSize    = 52.0f;  // 的の絵の大きさ
+	constexpr float kTrainCountH      = 50.0f;  // 数字の高さ
+	constexpr float kTrainPop         = 0.45f;  // 当てた時に大きくなる割合
 	// 出し入れ
 	constexpr float kHiddenX     = 520.0f; // 隠す時に左へずらす量（中身の幅＋少し）
 	constexpr float kSlideInTime = 0.28f;  // すべり込む時間(秒)
@@ -64,6 +70,8 @@ void GameHud::Initialize(){
 	flower_->SetAnchorPoint({ 0.5f, 0.5f });
 	comboFlower_ = Make("resources/ui/hud_combo_flower.png"); // tools/hud/make_combo_assets.py
 	comboFlower_->SetAnchorPoint({ 0.5f, 0.5f });
+	trainTarget_ = Make("resources/ui/hud_train_target.png"); // tools/hud/make_train_target_assets.py
+	trainTarget_->SetAnchorPoint({ 0.5f, 0.5f });
 	eggs_.clear();
 	emptyEggs_.clear();
 	belly_.clear();
@@ -200,6 +208,15 @@ void GameHud::Draw(ID3D12GraphicsCommandList* /*commandList*/){
 			Place(comboFlower_.get(), kCoinX + slide, y, size, size);
 			DrawNumber(std::to_string(comboFlowers_) + "/" + std::to_string(comboFlowerTotal_), kCoinX + kCoinSize * kCountOffset + slide, y, kCoinCountH);
 		}
+	}
+	// 列車の的当て：右上に的の絵と「当てた数/全部」。乗っている間だけ（出し入れは縮んで消える。α で薄くしない）
+	if ( trainShown_ > 0.0f && trainTotal_ > 0 ) {
+		const float rightX = UiScale::kBaseWidth * ( float ) WindowProc::GetInstance()->GetClientWidth() / ( UiScale::kBaseWidth * scale_ );
+		const float grow = Easing::EaseOutCubic(trainShown_);
+		const float pop = 1.0f + kTrainPop * std::sin(trainPop_ * Math::kPi);
+		const float iconX = rightX - kTrainRightMargin;
+		Place(trainTarget_.get(), iconX, kTrainY, kTrainIconSize * grow * pop, kTrainIconSize * grow * pop);
+		DrawNumber(std::to_string(trainHit_) + "/" + std::to_string(trainTotal_), iconX + kTrainIconSize * kCountOffset, kTrainY, kTrainCountH * grow * pop);
 	}
 	// コンボ：画面の上の真ん中に「コンボ」の札と「×n」。当てた瞬間にぽんと大きく（左の出し入れとは別）
 	if ( combo_ > 0 && comboAlpha_ > 0.0f ) {

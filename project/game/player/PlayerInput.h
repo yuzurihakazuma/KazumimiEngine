@@ -29,8 +29,17 @@ public:
     struct RailInput {
         float move = 0.0f;   // 移動（±1。レールの軸方向のワールド向き）
         int   switchDir = 0; // 乗り換え（±1。押した瞬間だけ）
+        bool  alongRail = false; // true＝move は「レールの進む向き（距離が増える方）」そのもの（ReadRailOnScreen）
     };
     RailInput ReadRail(bool horizontalRail) const;
+
+    // 列車の上の入力：キーを「画面で見えている向き」で読む。
+    //   列車は線路に沿って向きが変わり、カメラも一緒に回り込むので、ワールドの向き（90°単位）で読むと
+    //   カーブのたびに「進むキー」が A/D と W/S の間で入れ替わって、どっちを押せば車両の上を歩けるのか分からなくなる。
+    //   画面の上で車両が横に見えていれば A/D、縦に見えていれば W/S が「歩く」。残りの 2 つが乗り換え。
+    //   running＝列車が走っている（降りられない）間：乗り換えのキーが空いているので、列車が斜めに映っている時はそれでも歩ける
+    //   railTangent＝レールの距離が増える向き（ワールド）
+    RailInput ReadRailOnScreen(const KazumimiEngine::Vector3& railTangent, bool horizontalRail, bool running) const;
 
     // 空中の前後入力：押しているワールド方向を、空中に出た時の進行方向 forwardDir へ射影した値（+前/-後）
     float ReadAirForward(const KazumimiEngine::Vector3& forwardDir) const;
@@ -51,4 +60,8 @@ private:
     AutoPilot autoPilot_;
     // 直近に確定したキー割り当ての向き(0〜3)。カメラ回転の途中は前回を維持（ちらつき防止）
     mutable int lastKeyQuad_ = 0;
+    // 列車の上（ReadRailOnScreen）：歩くキーが W/S か（false＝A/D）。押している間は変えない
+    mutable bool screenMoveVertical_ = false;
+    mutable float screenOtherSign_ = 0.0f; // 走行中、もう片方のキーでも歩ける時の向き（0＝使わない）
+    mutable float screenMoveSign_ = 1.0f; // D（縦なら W）がレールの進む向きなら +1、逆なら -1
 };

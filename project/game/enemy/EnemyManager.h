@@ -37,8 +37,11 @@ public:
 
     // 敵を倒した知らせ（踏んだ・卵を当てた・食べ終えた。1 匹につき 1 回）。集計係（StageTally）が受け取る
     KazumimiEngine::Signal<>& OnEnemyDefeated(){ return onEnemyDefeated_; }
-    // 置いた敵の数（Spawn した時の数）
+    // 置いた敵の数（Spawn した時の数。列車で飛び出す敵は数えない）
     int SpawnedCount() const{ return spawnedCount_; }
+    // 列車で飛び出す敵が倒れた知らせ（列車パートの「的 N / M」が受け取る）と、その敵の数
+    KazumimiEngine::Signal<const Enemy*>& OnPopupDefeated(){ return onPopupDefeated_; }
+    int PopupCount() const;
 
     // 各システム（踏みつけ・飲み込み・ロックオン・卵命中）が走査に使う
     const std::vector<std::unique_ptr<Enemy>>& GetEnemies() const{ return enemies_; }
@@ -49,6 +52,7 @@ private:
 
     std::vector<std::unique_ptr<Enemy>> enemies_;
     KazumimiEngine::Signal<> onEnemyDefeated_;
+    KazumimiEngine::Signal<const Enemy*> onPopupDefeated_;
     int   spawnedCount_ = 0;   // Spawn で置いた数
     int   remainingCount_ = 0; // 前のフレームの、まだ倒していない数（減った分を知らせる）
     bool  cutActive_ = false; // SetViewCut

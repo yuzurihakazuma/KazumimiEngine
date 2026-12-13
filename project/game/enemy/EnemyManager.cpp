@@ -38,13 +38,19 @@ void EnemyManager::Spawn(const std::vector<EnemySpawnData>& spawns, const std::v
         enemies_.push_back(std::move(enemy));
     }
     // 置き直した：倒した数は、ここから数え直す（知らせは出さない）
-    spawnedCount_ = static_cast<int>( enemies_.size() );
+    spawnedCount_ = static_cast<int>( enemies_.size() ) - PopupCount();
     remainingCount_ = spawnedCount_;
 }
 
 int EnemyManager::CountRemaining() const{
     return static_cast<int>( std::count_if(enemies_.begin(), enemies_.end(),
-        [](const std::unique_ptr<Enemy>& enemy){ return ( enemy->IsAlive() || enemy->IsSwallowing() ) && !enemy->IsConsumed(); }) );
+        [](const std::unique_ptr<Enemy>& enemy){
+            return !enemy->IsPopup() && ( enemy->IsAlive() || enemy->IsSwallowing() ) && !enemy->IsConsumed();
+        }) );
+}
+
+int EnemyManager::PopupCount() const{
+    return static_cast<int>( std::count_if(enemies_.begin(), enemies_.end(), [](const std::unique_ptr<Enemy>& enemy){ return enemy->IsPopup(); }) );
 }
 
 // 移動＋吸い込みTick＋消化（完了で onConsumed を呼んで削除）
@@ -62,6 +68,10 @@ void EnemyManager::Update(const std::vector<SplineRail>& rails, const Vector3& p
     enemies_.erase(std::remove_if(enemies_.begin(), enemies_.end(),
         [](const std::unique_ptr<Enemy>& enemy){ return enemy->IsConsumed(); }), enemies_.end());
 
+    // 列車で飛び出す敵が倒れた（1 回ごと。次の周にまた立つ）
+    for ( auto& enemy : enemies_ ) {
+        if ( enemy->ConsumePopDefeat() ) { onPopupDefeated_.Emit(enemy.get()); }
+    }
     // 倒した敵（溶けて消える・食べ終えた）の分だけ知らせる
     const int remaining = CountRemaining();
     for ( int i = remaining; i < remainingCount_; ++i ) { onEnemyDefeated_.Emit(); }

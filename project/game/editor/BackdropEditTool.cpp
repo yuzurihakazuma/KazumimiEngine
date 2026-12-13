@@ -1,6 +1,7 @@
 #include "game/editor/BackdropEditTool.h"
 #include "engine/math/MathUtil.h"
 #include "game/editor/SceneEditContext.h"
+#include "game/enemy/EnemyEditor.h"
 
 #include "engine/3d/model/Model.h"
 #include "engine/3d/model/ModelManager.h"
@@ -369,6 +370,17 @@ void BackdropEditTool::DrawPanel(const SceneEditContext& context){
         ImGui::End();
         return;
     }
+    ImGui::TextWrapped("背景の物を置く・動かす・消すパネルです。物を選んで「列車の的」にすると、的当ての列車で数えます。");
+    int popups = 0;
+    if ( context.enemyEditor ) {
+        for ( const EnemySpawnData& spawn : context.enemyEditor->GetSpawnDatas() ) { if ( spawn.popTrain >= 0 ) { ++popups; } }
+    }
+    ImGui::Text("列車の的：全部で %d 個（背景 %d・うち大きな的 %d／飛び出す敵 %d）", backdrop->TrainTargetCount() + popups,
+                backdrop->TrainTargetCount(), backdrop->TrainBigCount(), popups);
+    if ( ImGui::IsItemHovered() ) {
+        ImGui::SetTooltip("パーフェクトに要る数。的にする物を選んで、下の「列車の的」にチェックを入れる。\n"
+            "飛び出す敵は、敵エディタの「列車で飛び出す」で決める。風船の的は train_target、大きな的は train_target_big");
+    }
     ImGui::Checkbox("背景を編集する（Game View のクリックを背景に使う）", &enabled_);
     if ( !context.editing ) { ImGui::TextColored({ 1.0f, 0.7f, 0.3f, 1.0f }, "Edit モードの時だけ編集できます"); }
 
@@ -508,6 +520,37 @@ void BackdropEditTool::DrawSelectionInfo(const SceneEditContext& context){
         if ( !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0) ) { gizmoEditing_ = false; }
     } else {
         ImGui::Text("%d 個選んでいます（先頭: %s）", ( int ) selection_.size(), item.model.c_str());
+    }
+    // 列車の的（選んでいる物を全部まとめて）
+    bool trainTarget = item.trainTarget;
+    if ( ImGui::Checkbox("列車の的##bdsel", &trainTarget) ) {
+        PushUndo(backdrop);
+        for ( int index : selection_ ) {
+            if ( index < 0 || index >= ( int ) backdrop.Items().size() ) { continue; }
+            BackdropItem marked = backdrop.Items()[index];
+            marked.trainTarget = trainTarget;
+            backdrop.SetItem(index, marked);
+        }
+        Changed();
+    }
+    if ( ImGui::IsItemHovered() ) {
+        ImGui::SetTooltip("「的当て」の列車（レールエディタの列車の設定）に乗っている間、卵で当てると「的 N / M」に数える。\n"
+            "木・柵・岩・看板・花・コンボの的のほか、家などほかの物も的にできる");
+    }
+    if ( trainTarget ) {
+        ImGui::SameLine();
+        bool trainBig = item.trainBig;
+        if ( ImGui::Checkbox("大きな的##bdsel", &trainBig) ) {
+            PushUndo(backdrop);
+            for ( int index : selection_ ) {
+                if ( index < 0 || index >= ( int ) backdrop.Items().size() ) { continue; }
+                BackdropItem marked = backdrop.Items()[index];
+                marked.trainBig = trainBig;
+                backdrop.SetItem(index, marked);
+            }
+            Changed();
+        }
+        if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("当てると大きくはじけて、コインがたくさん出る（最後の見せ場の的）"); }
     }
     if ( ImGui::Button("消す (Delete)##bdsel") ) { PushUndo(backdrop); DeleteSelection(backdrop); }
     ImGui::SameLine();

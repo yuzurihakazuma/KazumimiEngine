@@ -180,7 +180,21 @@ void EggFlowerSystem::Update(const std::vector<SplineRail>& rails, const Camera*
     time_ += deltaTime;
     for ( auto& [name, batch] : batches_ ) { batch.worlds.clear(); }
     for ( Flower& flower : flowers_ ) {
-        flower.offset = ( flower.rail >= 0 && flower.rail < ( int ) rails.size() ) ? rails[flower.rail].Motion().animOffset : Vector3 {};
+        // レールの動き：平行移動（animOffset）と、列車の向きの回転（animYaw。animPivot を中心に回る）。
+        //   回転も入れないと、列車の車両の上に置いた花がカーブで車両から外れる
+        flower.offset = {};
+        flower.turn = 0.0f;
+        if ( flower.rail >= 0 && flower.rail < ( int ) rails.size() ) {
+            const SplineRail::MotionData& motion = rails[flower.rail].Motion();
+            flower.offset = motion.animOffset;
+            if ( motion.animYaw != 0.0f ) {
+                const float sinYaw = std::sin(motion.animYaw), cosYaw = std::cos(motion.animYaw);
+                const float dx = flower.base.x - motion.animPivot.x, dz = flower.base.z - motion.animPivot.z;
+                flower.offset.x += motion.animPivot.x + dx * cosYaw + dz * sinYaw - flower.base.x; // SplineRail と同じ回り（行ベクトル×Ry）
+                flower.offset.z += motion.animPivot.z - dx * sinYaw + dz * cosYaw - flower.base.z;
+                flower.turn = motion.animYaw;
+            }
+        }
         if ( playing ) {
             if ( !flower.ripe ) {
                 flower.grow = ( flower.regrow > 0.0f ) ? ( std::min )( flower.grow + deltaTime / flower.regrow, 1.0f ) : 1.0f;
@@ -212,7 +226,7 @@ void EggFlowerSystem::Update(const std::vector<SplineRail>& rails, const Camera*
 void EggFlowerSystem::AddFlower(const Flower& flower, bool playing){
     const float shake = ( flower.shake > 0.0f ) ? kShakeAngle * ( flower.shake / kShakeTime ) * std::sin(( kShakeTime - flower.shake ) * kShakeSpeed) : 0.0f;
     const Vector3 root { flower.base.x + flower.offset.x, flower.base.y + flower.offset.y, flower.base.z + flower.offset.z };
-    const Matrix4x4 frame = Place({ 1.0f, 1.0f, 1.0f }, { shake, flower.yaw, 0.0f }, root);
+    const Matrix4x4 frame = Place({ 1.0f, 1.0f, 1.0f }, { shake, flower.yaw + flower.turn, 0.0f }, root);
     auto put = [&](const std::string& model, const Vector3& scale, const Vector3& rotate, const Vector3& at){
         Push(model, MatrixMath::Multiply(Place(scale, rotate, at), frame));
     };

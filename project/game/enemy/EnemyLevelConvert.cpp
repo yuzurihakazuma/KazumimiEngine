@@ -25,6 +25,10 @@ LevelEnemyData ToLevelEnemy(const EnemySpawnData& spawn){
 	data.bobSpeed      = spawn.bobSpeed;
 	data.biteRange     = spawn.biteRange;
 	data.scale         = spawn.scale;
+	data.popTrain      = spawn.popTrain;
+	data.popDist       = spawn.popDist;
+	data.popStay       = spawn.popStay;
+	data.popKind       = spawn.popKind;
 	return data;
 }
 
@@ -47,6 +51,10 @@ EnemySpawnData ToSpawnData(const LevelEnemyData& data){
 	spawn.bobSpeed      = data.bobSpeed;
 	spawn.biteRange     = data.biteRange;
 	spawn.scale         = data.scale;
+	spawn.popTrain      = data.popTrain;
+	spawn.popDist       = data.popDist;
+	spawn.popStay       = data.popStay;
+	spawn.popKind       = data.popKind;
 	return spawn;
 }
 

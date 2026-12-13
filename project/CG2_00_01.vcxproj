@@ -400,6 +400,11 @@ exit 0</Command>
     <ClCompile Include="game\gimmick\LeverSystemEditor.cpp" />
     <ClCompile Include="game\stage\EggFlowerSystem.cpp" />
     <ClCompile Include="game\editor\strip\StripFlowerTool.cpp" />
+    <ClCompile Include="game\stage\SeeThroughControl.cpp" />
+    <ClCompile Include="game\rail\TrainRide.cpp" />
+    <ClCompile Include="game\editor\TrainSectionFlagTool.cpp" />
+    <ClCompile Include="game\enemy\EnemyTrainFlyer.cpp" />
+    <ClCompile Include="game\rail\TrainRoute.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -644,6 +649,11 @@ exit 0</Command>
     <ClInclude Include="game\gimmick\LeverSystem.h" />
     <ClInclude Include="game\stage\EggFlowerSystem.h" />
     <ClInclude Include="game\editor\strip\StripFlowerTool.h" />
+    <ClInclude Include="game\stage\SeeThroughControl.h" />
+    <ClInclude Include="game\rail\TrainRide.h" />
+    <ClInclude Include="game\editor\TrainSectionFlagTool.h" />
+    <ClInclude Include="game\enemy\EnemyTrainFlyer.h" />
+    <ClInclude Include="game\rail\TrainRoute.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

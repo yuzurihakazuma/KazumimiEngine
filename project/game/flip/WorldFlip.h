@@ -128,6 +128,7 @@ private:
     void ApplyBackdrop(bool playing);
     void ApplyEvening(float amount);   // 夕方の度合い（0=昼 → 1=夕方）を光・画面の色・空へ
     void RestoreDaylight();            // 光と画面の色を元に戻す
+    float ViewEveningTarget() const;   // 列車のカメラ：夕焼けの背景が画面に映っている度合い（0＝映っていない 〜 1＝空はほぼ夕焼け）
     void MakeSwitchObject(Switch& sw);
     void UpdateSwitchAnchors();
     void UpdatePointAnchors();
@@ -158,6 +159,8 @@ private:
     KazumimiEngine::Vector3 eveningLight_ { 1.0f, 0.6f, 0.38f };  // 夕日の色
     float eveningTint_ = 0.12f;                   // 画面に重ねる橙の濃さ
     float evening_ = 0.0f;                        // 今の夕方の度合い
+    float viewEvening_ = 0.0f;                    // 列車のカメラに夕焼けの背景が映っている度合い（なめらかに追う）
+    bool  eveningSkyOn_ = false;                  // 夕焼けの空の筒を描くか（カメラ反転で裏から見ている間だけ）
     std::unique_ptr<KazumimiEngine::Obj3d> eveningSky_;           // 夕焼けの空（裏のカメラから見える側に立てる板）
     bool  lightSaved_ = false;
     KazumimiEngine::Obj3dCommon::DirectionalLightData savedLight_ {};

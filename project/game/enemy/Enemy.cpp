@@ -1,5 +1,6 @@
 #include "Enemy.h"
 #include "game/enemy/EnemyBehavior.h"
+#include "game/enemy/EnemyTrainFlyer.h"
 #include "game/combat/EnemyHit.h"
 #include "engine/base/TimeManager.h"
 #include "engine/math/MathUtil.h"
@@ -8,6 +9,7 @@
 #include "engine/3d/obj/Obj3dCommon.h"
 #include "engine/3d/obj/SkinnedObj3d.h"
 #include "engine/3d/model/Model.h"
+#include "engine/3d/model/ModelManager.h"
 #include "engine/graphics/DebugDraw.h"
 #include "engine/graphics/TextureManager.h"
 #include "engine/rail/SplineRail.h"
@@ -51,6 +53,27 @@ namespace {
     constexpr float kSwallowMeltStart = 0.7f;   // 食べられる時に溶け始める所(吸い込みの割合)
     constexpr float kSwallowMeltSpan = 0.3f;    // 食べられる時に溶ける区間(吸い込みの割合)
     constexpr float kSwallowDissolveRange = 0.9f; // 食べられる時に溶けて増える穴のあき具合
+
+    // 列車で飛び出す敵（段ボールの板になって寝ていて、列車が来るとパタンと立ち上がる）
+    constexpr float kPopRiseSeconds = 0.28f;    // 立ち上がるのにかける時間(秒)
+    constexpr float kPopLowerSeconds = 0.35f;   // 引っ込むのにかける時間(秒)
+    constexpr float kPopFallSeconds = 0.25f;    // 当てられて倒れるのにかける時間(秒)
+    constexpr float kPopHittableUp = 0.6f;      // これより立っていれば、当たる・ロックできる（立ち具合）
+    constexpr float kPopFlat = 0.18f;           // 体を前後にこれだけの厚さへつぶす（紙の板に見える）
+    constexpr float kPopBoardThick = 0.05f;     // 後ろの段ボールの板の厚さ(m)
+    constexpr float kPopBoardMargin = 0.22f;    // 板を体より大きくする量(m)
+    constexpr float kPopMaxTrainStep = 5.0f;    // 1 フレームの列車の動きがこれより大きい時は「通った」と見ない（置き直し・一周の継ぎ目）(m)
+    constexpr float kBackOvershoot = 1.70158f;  // パタンと立つ時に少し行き過ぎる量（イーズの係数）
+    constexpr Vector4 kPopBoardColor = { 0.78f, 0.6f, 0.42f, 1.0f }; // 段ボールの色（linear）
+    constexpr const char* kPopBoardModel = "enemyPopBoard";
+    constexpr const char* kPopBoardTexture = "resources/craft/textures/kraft.png";
+    constexpr float kFlyDefaultHeight = 1.7f;   // 列車へ飛んで来る敵：横に並ぶ高さの既定値（屋根から m）
+
+    // 少し行き過ぎてから戻るイーズ（0→1。途中で 1 を少し超える）
+    float BackOut(float t){
+        const float u = t - 1.0f;
+        return 1.0f + ( kBackOvershoot + 1.0f ) * u * u * u + kBackOvershoot * u * u;
+    }
 }
 
 namespace {
@@ -119,6 +142,45 @@ void Enemy::ApplySpawn(const EnemySpawnData& spawn){
     bobSpeed_  = spawn.bobSpeed;
     biteRange_ = ( spawn.biteRange >= 0.0f ) ? spawn.biteRange : kDefaultBiteRange;
     scale_     = std::clamp(spawn.scale, kMinScale, kMaxScale);
+    // 列車で飛び出す敵：置いた所で寝ている（動かない・浮かない）
+    popTrain_ = spawn.popTrain;
+    popDist_ = spawn.popDist;
+    popStay_ = ( std::max )( spawn.popStay, 0.0f );
+    popUp_ = 0.0f;
+    popTimer_ = 0.0f;
+    popPhase_ = PopPhase::Down;
+    popPrevTrainDist_ = -1.0f;
+    popDefeated_ = false;
+    // 空から飛んで来る方：動きは EnemyTrainFlyer が決める（板は作らない）
+    if ( popTrain_ >= 0 && spawn.popKind == EnemySpawnData::kPopKindFly ) {
+        if ( !flyer_ ) { flyer_ = std::make_unique<EnemyTrainFlyer>(); }
+        flyer_->Reset();
+        flySeat_ = ( spawn.railIndex == spawn.popTrain ) ? spawn.distance : -1.0f; // 足場に置いていない時は、足場の真ん中
+        flyHeight_ = ( spawn.hoverHeight >= 0.0f ) ? spawn.hoverHeight : kFlyDefaultHeight;
+        patrol_ = false;
+        chaseRange_ = 0.0f;
+    } else {
+        flyer_.reset();
+    }
+    if ( IsBoardPopup() ) {
+        patrol_ = false;
+        chaseRange_ = 0.0f;
+        hover_ = 0.0f;
+        bobAmp_ = 0.0f;
+        if ( !popBoard_ ) {
+            ModelManager* models = ModelManager::GetInstance();
+            if ( !models->FindModel(kPopBoardModel) ) {
+                models->CreateCubeModel(kPopBoardModel, 1.0f);
+                if ( Model* model = models->FindModel(kPopBoardModel) ) {
+                    model->SetTexture(kPopBoardTexture);
+                    if ( Model::Material* material = model->GetMaterial() ) { material->color = kPopBoardColor; material->matte = 1.0f; }
+                }
+            }
+            popBoard_ = Obj3d::Create(kPopBoardModel);
+            if ( popBoard_ ) { popBoard_->SetNoiseTexture(TextureManager::GetInstance()->Load(kMeltNoise).srvIndex); }
+        }
+        if ( popBoard_ ) { popBoard_->SetDissolveThreshold(0.0f); }
+    }
 
     // 体の寸法（大きさ倍率込み）
     bodyBottom_ = spec.bodyBottom * scale_;
@@ -191,8 +253,142 @@ bool Enemy::Reapply(const EnemySpawnData& spawn){
     return true;
 }
 
+bool Enemy::IsAlive() const{
+    if ( flyer_ ) { return alive_ && !swallowing_ && flyer_->Hittable(); } // 飛んで来ている間だけ
+    return alive_ && !swallowing_ && ( popTrain_ < 0 || popUp_ >= kPopHittableUp );
+}
+
+Vector3 Enemy::GetVelocity() const{
+    return ( flyer_ && alive_ ) ? flyer_->Velocity() : Vector3 {};
+}
+
+// 列車へ飛んで来る敵：位置と向きは EnemyTrainFlyer が決める。倒れた後は、列車が駅に止まっている間に元へ戻る
+void Enemy::UpdateFlyer(const std::vector<SplineRail>& rails, const Vector3& playerPos, float dt){
+    if ( popTrain_ >= ( int ) rails.size() || !rails[popTrain_].IsTrain() ) { return; }
+    const bool running = rails[popTrain_].Train().trainState == SplineRail::TrainState::Run;
+    if ( !alive_ ) {
+        if ( meltT_ >= 0.0f ) { TickMelt(dt); } // 倒された：溶けて消える途中
+        else if ( !running && meltT_ < -1.0f ) { // 溶け終わっていたら、次の周のために戻す
+            alive_ = true;
+            meltT_ = -1.0f;
+            if ( skinnedObj_ ) { skinnedObj_->SetDissolveThreshold(0.0f); }
+            flyer_->Reset();
+        }
+        return;
+    }
+    if ( swallowing_ ) { return; }
+    EnemyTrainFlyer::Frame frame;
+    frame.rails = &rails;
+    frame.train = popTrain_;
+    frame.triggerDist = popDist_;
+    frame.stay = popStay_;
+    frame.seat = ( flySeat_ >= 0.0f ) ? flySeat_ : rails[popTrain_].GetLength() * 0.5f;
+    frame.height = flyHeight_;
+    frame.playerPos = playerPos;
+    frame.deltaTime = dt;
+    flyer_->Update(frame);
+    footPos_ = flyer_->Foot();
+    position_ = { footPos_.x, footPos_.y + ( bodyBottom_ + bodyTop_ ) * 0.5f, footPos_.z };
+    rotation_.y = flyer_->Yaw();
+    if ( skinnedObj_ && behavior_ ) { // 羽ばたき（向きは飛び方が決めるので、ふるまいの返す向きは使わない）
+        EnemyBehavior::Frame look;
+        look.deltaTime = dt;
+        look.moving = true;
+        look.canMove = true;
+        look.position = position_;
+        look.playerPos = playerPos;
+        look.biteRange = biteRange_;
+        float yaw = rotation_.y;
+        behavior_->Update(*skinnedObj_, look, yaw);
+    }
+    collider_.SetCenter(position_);
+    ApplyLook(flyer_->Stretch(), 0.0f);
+}
+
+// 列車で飛び出す敵：列車が popDist を通ったら立ち上がり、popStay 秒たったら引っ込む。
+//   倒れた後は、列車が駅に止まっている間に寝た形へ戻る（もう一周で、また立つ）
+void Enemy::UpdatePopup(const std::vector<SplineRail>& rails, const Vector3& playerPos, float dt){
+    if ( popTrain_ < 0 || popTrain_ >= ( int ) rails.size() || !rails[popTrain_].IsTrain() ) { return; }
+    const SplineRail::TrainData& train = rails[popTrain_].Train();
+    const bool running = train.trainState == SplineRail::TrainState::Run;
+    if ( !running && !alive_ && meltT_ < -1.0f ) { RearmPopup(); } // 溶け終わっていたら起こす
+    // 寝ている間は、立ち上がる所（列車が来る所）を向いておく
+    const int guide = rails[popTrain_].Motion().guideRail;
+    if ( popPhase_ == PopPhase::Down && guide >= 0 && guide < ( int ) rails.size() && rails[guide].GetLength() > 0.0f ) {
+        const Vector3 spot = rails[guide].GetPositionByDistance(std::clamp(popDist_, 0.0f, rails[guide].GetLength()));
+        if ( std::abs(spot.x - footPos_.x) > kMinDirLength || std::abs(spot.z - footPos_.z) > kMinDirLength ) {
+            popYaw_ = std::atan2(spot.x - footPos_.x, spot.z - footPos_.z);
+        }
+    }
+    const float d = train.trainDist;
+    if ( dt > 0.0f && alive_ && running && popPrevTrainDist_ >= 0.0f ) {
+        const float lo = ( std::min )( popPrevTrainDist_, d ), hi = ( std::max )( popPrevTrainDist_, d );
+        if ( popDist_ >= lo && popDist_ <= hi && hi - lo < kPopMaxTrainStep ) { // 列車が通った
+            if ( popPhase_ == PopPhase::Down || popPhase_ == PopPhase::Lowering ) {
+                popPhase_ = PopPhase::Rising;
+                if ( std::abs(playerPos.x - footPos_.x) > kMinDirLength || std::abs(playerPos.z - footPos_.z) > kMinDirLength ) {
+                    popYaw_ = std::atan2(playerPos.x - footPos_.x, playerPos.z - footPos_.z); // 恐竜の方を向いて立つ
+                }
+            }
+            popTimer_ = 0.0f;
+        }
+    }
+    popPrevTrainDist_ = d;
+    if ( dt <= 0.0f || !alive_ ) { return; }
+    switch ( popPhase_ ) {
+    case PopPhase::Rising:
+        popUp_ = ( std::min )( 1.0f, popUp_ + dt / kPopRiseSeconds );
+        if ( popUp_ >= 1.0f ) { popPhase_ = PopPhase::Up; popTimer_ = 0.0f; }
+        break;
+    case PopPhase::Up:
+        popTimer_ += dt;
+        if ( popTimer_ >= popStay_ ) { popPhase_ = PopPhase::Lowering; }
+        break;
+    case PopPhase::Lowering:
+        popUp_ = ( std::max )( 0.0f, popUp_ - dt / kPopLowerSeconds );
+        if ( popUp_ <= 0.0f ) { popPhase_ = PopPhase::Down; }
+        break;
+    case PopPhase::Down:
+        break;
+    }
+}
+
+void Enemy::RearmPopup(){
+    alive_ = true;
+    meltT_ = -1.0f;
+    popUp_ = 0.0f;
+    popTimer_ = 0.0f;
+    popPhase_ = PopPhase::Down;
+    if ( skinnedObj_ ) { skinnedObj_->SetDissolveThreshold(0.0f); }
+    if ( popBoard_ ) { popBoard_->SetDissolveThreshold(0.0f); }
+}
+
+float Enemy::PopTilt() const{
+    const float shown = ( popPhase_ == PopPhase::Rising ) ? BackOut(popUp_) : popUp_;
+    return -( 1.0f - shown ) * Math::kHalfPi; // X 回りの負＝上が後ろ（−Z）へ倒れる
+}
+
+// 後ろの段ボールの板：体と同じ根元（足元）を軸に、同じ角度で倒れる・立つ
+void Enemy::PlacePopBoard(const Vector3& rotation, float threshold){
+    if ( !popBoard_ ) { return; }
+    const float width = bodyRadius_ * 2.0f + kPopBoardMargin;
+    const float height = bodyTop_ + kPopBoardMargin;
+    const float back = -( bodyRadius_ * kPopFlat + kPopBoardThick * 0.5f ); // 体の後ろ
+    const float half = height * 0.5f;
+    // 板の真ん中（根元から上へ half・後ろへ back）を、X 回り → Y 回りの順に回す（Obj3d と同じ順）
+    const float up = half * std::cos(rotation.x) - back * std::sin(rotation.x);
+    const float forward = half * std::sin(rotation.x) + back * std::cos(rotation.x);
+    popBoard_->SetTranslation({ footPos_.x + forward * std::sin(rotation.y), footPos_.y + up, footPos_.z + forward * std::cos(rotation.y) });
+    popBoard_->SetRotation(rotation);
+    popBoard_->SetScale({ width, height, kPopBoardThick });
+    popBoard_->SetDissolveThreshold(threshold);
+    popBoard_->Update();
+}
+
 void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPos, float dt,
                    const BlockSystem* blocks){
+    if ( flyer_ ) { UpdateFlyer(rails, playerPos, dt); return; } // 列車へ飛んで来る敵：レールの上は動かない
+    UpdatePopup(rails, playerPos, dt);
     if ( !alive_ ) {
         if ( meltT_ >= 0.0f ) { TickMelt(dt); } // 倒された：溶けて消える途中
         return;
@@ -341,15 +537,22 @@ void Enemy::ApplyLook(float squash, float melt){
     squash *= pop;
     const float spread = ( 1.0f + ( 1.0f - squash / pop ) * kSquashSpread ) * pop; // つぶれた分だけ横へ広がる
     const float threshold = melt > 0.0f ? kDissolveStart + kDefeatDissolveRange * melt : 0.0f;
+    Vector3 rotation = rotation_;
+    Vector3 scale { scale_ * spread, scale_ * squash, scale_ * spread };
+    if ( IsBoardPopup() ) { // 列車で飛び出す敵：紙の板のように薄くして、根元を軸に倒す・立てる
+        rotation = { PopTilt(), popYaw_, 0.0f };
+        scale.z = scale_ * kPopFlat;
+        PlacePopBoard(rotation, threshold);
+    }
     if ( skinnedObj_ ) {
         skinnedObj_->SetTranslation(footPos_);
-        skinnedObj_->SetRotation(rotation_);
-        skinnedObj_->SetScale({ scale_ * spread, scale_ * squash, scale_ * spread });
+        skinnedObj_->SetRotation(rotation);
+        skinnedObj_->SetScale(scale);
         skinnedObj_->SetDissolveThreshold(threshold);
         skinnedObj_->Update();
     } else if ( obj_ ) {
         obj_->SetTranslation({ position_.x, position_.y - radius_ * ( 1.0f - squash ), position_.z });
-        obj_->SetRotation(rotation_);
+        obj_->SetRotation(rotation);
         obj_->SetScale({ radius_ * spread, radius_ * squash, radius_ * spread });
         obj_->SetDissolveThreshold(threshold);
         obj_->Update();
@@ -366,11 +569,13 @@ void Enemy::Defeat(){
     if ( !alive_ ) { return; }
     alive_ = false;
     meltT_ = 0.0f; // ここから溶けて消える（Update が進める。溶け終わるまで Draw する）
+    if ( popTrain_ >= 0 ) { popDefeated_ = true; popPhase_ = PopPhase::Lowering; } // 飛び出す敵：後ろへ倒れながら消える（飛んで来る方は、その場で溶ける）
 }
 
 // 倒された：その場でぐにゃっとつぶれながら、模様のとおりに穴があいて溶けて消える
 void Enemy::TickMelt(float dt){
     meltT_ += dt;
+    if ( IsBoardPopup() ) { popUp_ = ( std::max )( 0.0f, popUp_ - dt / kPopFallSeconds ); } // 飛び出す敵は倒れながら
     const float k = ( std::min )( meltT_ / kMeltTime, 1.0f );
     const float squash = 1.0f - 0.5f * k * k;      // だんだん速くつぶれる
     ApplyLook(squash, k);
@@ -379,9 +584,11 @@ void Enemy::TickMelt(float dt){
 
 void Enemy::Draw(){
     if ( visualHidden_ ) return;
+    if ( flyer_ && alive_ && !flyer_->Shown() ) return; // 列車へ飛んで来る敵：まだ来ていない・帰った
     if ( !alive_ && meltT_ < 0.0f ) return; // 倒されて溶けている間は描く。吸い込み中も alive_ は true のまま → 縮む様子を描画する
     if ( skinnedObj_ )   { skinnedObj_->Draw(); }
     else if ( obj_ )     { obj_->Draw(); }
+    if ( IsBoardPopup() && popBoard_ ) { popBoard_->Draw(); }
 }
 
 // 球が体（縦カプセル）に触れているか
@@ -389,7 +596,9 @@ bool Enemy::HitsSphere(const Vector3& center, float radius) const{
     // カプセルの芯：体の下端〜上端から半径ぶん内側へ寄せた縦線分
     float capRadius = ( std::min )( bodyRadius_, ( bodyTop_ - bodyBottom_ ) * 0.5f );
     float y0 = footPos_.y + bodyBottom_ + capRadius;
-    float y1 = footPos_.y + bodyTop_ - capRadius;
+    // 体が丸い敵（高さの半分 ≦ 横半径）は芯の長さが 0＝y0 と y1 が同じ値のはずだが、足し算の丸めで y1 がわずかに下になることがある。
+    //   そのままだと std::clamp の「下限 > 上限」で止まる（飛んで来る敵は位置が細かく変わるので、これに当たった）
+    float y1 = ( std::max )( y0, footPos_.y + bodyTop_ - capRadius );
     float reach = capRadius + radius;
     return DistSqToVerticalSegment(center, footPos_.x, footPos_.z, y0, y1) <= reach * reach;
 }
@@ -430,6 +639,7 @@ void Enemy::DrawHitShape(const Vector4& color) const{
 // 飲み込み開始：今いる場所を起点に、縮みながらプレイヤーへ吸い込まれる。
 void Enemy::StartSwallow(){
     if ( swallowing_ || !alive_ ) return;
+    if ( popTrain_ >= 0 ) { Defeat(); return; } // 段ボールの敵は食べられない（ベロが当たったら倒れる。次の周にまた立つため消さない）
     swallowing_   = true;
     swallowT_     = 0.0f;
     swallowStart_ = position_;

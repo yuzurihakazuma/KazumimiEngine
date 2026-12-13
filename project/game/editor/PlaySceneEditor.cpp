@@ -4,6 +4,7 @@
 #include "game/player/Player.h"
 #include "game/rail/RailField.h"
 #include "engine/rail/SplineRail.h"
+#include "engine/graphics/DebugDraw.h"
 
 using namespace KazumimiEngine;
 
@@ -103,7 +104,7 @@ void PlaySceneEditor::UpdateGameView(const SceneEditContext& context){
 	// --- 右クリックメニュー（ブロック配置モード中は右クリック＝削除なので出さない）---
 	if ( editing && !paintMode ) {
 		const bool anyDragActive = enemyTool_.IsDragging() || coinTool_.IsDragging() || blockDragTool_.IsDragging()
-			|| guideTool_.IsDragging() || guideTool_.IsHovering();
+			|| guideTool_.IsDragging() || guideTool_.IsHovering() || sectionFlagTool_.IsDragging() || sectionFlagTool_.IsHovering();
 		contextMenu_.Update(context, anyDragActive);
 	}
 
@@ -111,6 +112,8 @@ void PlaySceneEditor::UpdateGameView(const SceneEditContext& context){
 	if ( editing ) {
 		RailEditOverlay::DrawMotionRanges(context.Rails());
 		guideTool_.Update(context);
+		sectionFlagTool_.Update(context); // 列車カメラの区間の旗
+		DrawPopupTriggers(context);       // 列車で飛び出す敵の、立ち上がる所
 		RailEditOverlay::DrawAppearRoads(context.Rails());
 	}
 
@@ -130,4 +133,25 @@ void PlaySceneEditor::UpdateGameView(const SceneEditContext& context){
 	// 敵の履歴の確定。敵エディタの窓が閉じていても毎フレーム行う
 	//   （Game View や配置ビューでの変更も「1操作＝1手」として元に戻せるように）
 	if ( context.enemyEditor ) { context.enemyEditor->TickHistory(); }
+}
+
+// 列車で飛び出す敵：線路の「立ち上がる所」に小さな印（棒と玉）を立て、そこから敵へ黄色い線を引く（エディット中）
+void PlaySceneEditor::DrawPopupTriggers(const SceneEditContext& context){
+	if ( !context.enemyEditor ) { return; }
+	const auto& rails = context.Rails();
+	const KazumimiEngine::Vector4 color { 1.0f, 0.85f, 0.2f, 1.0f };
+	constexpr float kPostHeight = 1.5f;  // 印の棒の高さ(m)
+	constexpr float kBallRadius = 0.25f; // 印の玉(m)
+	constexpr int kBallSegments = 10;
+	for ( const EnemySpawnData& spawn : context.enemyEditor->GetSpawnDatas() ) {
+		if ( spawn.popTrain < 0 || spawn.popTrain >= ( int ) rails.size() || spawn.railIndex < 0 || spawn.railIndex >= ( int ) rails.size() ) { continue; }
+		const int guide = rails[spawn.popTrain].Motion().guideRail;
+		if ( guide < 0 || guide >= ( int ) rails.size() || rails[guide].GetLength() <= 0.0f ) { continue; }
+		const KazumimiEngine::Vector3 foot = rails[guide].GetPositionByDistance(std::clamp(spawn.popDist, 0.0f, rails[guide].GetLength()));
+		const KazumimiEngine::Vector3 top { foot.x, foot.y + kPostHeight, foot.z };
+		const KazumimiEngine::Vector3 enemy = rails[spawn.railIndex].GetPositionByDistance(spawn.distance);
+		KazumimiEngine::DebugDraw::GetInstance()->Line(foot, top, color);
+		KazumimiEngine::DebugDraw::GetInstance()->Sphere(top, kBallRadius, color, kBallSegments);
+		KazumimiEngine::DebugDraw::GetInstance()->Line(top, { enemy.x, enemy.y + kPostHeight * 0.5f, enemy.z }, color);
+	}
 }

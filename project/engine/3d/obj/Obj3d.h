@@ -30,6 +30,10 @@ public:
 		Matrix4x4 WVP;
 		Matrix4x4 World;
 		Matrix4x4 WorldInverseTranspose;
+		// 一括描画（InstancedObject.VS）だけ：WorldInverseTranspose のこの升に「透かす量」（0〜1）を入れると、ディザで抜く。
+		//   4 行目は法線の計算で使わず、ふつうの行列では 0 なので、入れない物はそのまま描かれる
+		static constexpr int kSeeThroughRow = 3;
+		static constexpr int kSeeThroughColumn = 0;
 	};
 
 	// ディゾルブエフェクト用の定数バッファ構造体

@@ -46,6 +46,7 @@ public:
 	void SetFovY(float fovY){ fovY_ = fovY; } // 視野角をセット
 	float GetFovY() const{ return fovY_; }            // 視野角のgetter
 	void SetAspectRatio(float aspectRatio){ aspectRatio_ = aspectRatio; } // アスペクト比をセット
+	float GetAspectRatio() const{ return aspectRatio_; }                  // アスペクト比のgetter
 	void SetNearClip(float nearClip){ nearClip_ = nearClip; } // ニアクリップ距離をセット
 	void SetFarClip(float farClip){ farClip_ = farClip; } // ファークリップ距離をセット
 

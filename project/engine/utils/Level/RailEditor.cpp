@@ -2211,7 +2211,8 @@ void RailEditor::CommitIfStable(){
 		&& committed_.coins == data_->coins
 		&& committed_.eggFlowers == data_->eggFlowers
 		&& BlocksEqualForHistory(committed_.blocks, data_->blocks)
-		&& committed_.settings.skins == data_->railSkins ) { // 道の見た目（布ロード）を変えた手も1手として記録する
+		&& committed_.settings.skins == data_->railSkins   // 道の見た目（布ロード）を変えた手も1手として記録する
+		&& committed_.settings.cameras == data_->railCameras ) { // レールのカメラ（列車カメラの区間など）を変えた手も1手
 		committed_ = CaptureSnapshot();
 		return;
 	}
@@ -2502,6 +2503,7 @@ void RailEditor::TickEditing(){
 	// ゴースト走行の時間を進める（エディタ中のプレイヤー挙動プレビュー）
 	if ( ghostRun_ ) { ghostDist_ += ghostSpeed_ * ImGui::GetIO().DeltaTime; }
 	TickTrainPreview(ImGui::GetIO().DeltaTime); // 列車をためしに走らせている間、位置を進める
+	SortTrainSections();
 	// 自動再チェック：レールを編集したら経路を作り直す（毎回ボタンを押す手間をなくす）
 	if ( routeChecked_ && routeAutoRecheck_ && lastRouteVersion_ != railVersion_ ) { BuildRouteCheck(); }
 	hoveredListRail_ = -1; // リストのホバーは毎フレーム取り直す
@@ -3290,13 +3292,57 @@ void RailEditor::DrawRailCameraSettings(){
 	data_->railCameras.resize(data_->railLines.size());
 	RailCamera& camera = data_->railCameras[currentEditRailIndex_];
 	bool use = ( camera.enabled != 0 );
-	if ( ImGui::Checkbox("このレールのカメラを決める", &use) ) { camera.enabled = use ? 1 : 0; ++railVersion_; }
+	if ( ImGui::Checkbox("このレールのカメラを決める", &use) ) { camera.enabled = use ? 1 : 0; ++cameraVersion_; }
 	if ( ImGui::IsItemHovered() ) {
 		ImGui::SetTooltip("このレールに乗った時、カメラがここで決めた向き・距離・高さへ動く。\n"
 			"決めていないレールに乗ると、いつもの横からのカメラへ戻る。\n"
 			"（カメラ演出ゾーンに入った時は、ゾーンの方が優先）");
 	}
 	if ( !use ) { return; }
+	// 種類：いつもの横から追う / 列車（線路の外側から、フィールドの真ん中を向く）
+	int kind = camera.kind;
+	ImGui::RadioButton("横から追う##railCamKind", &kind, RailCamera::kKindFollow);
+	ImGui::SameLine();
+	ImGui::RadioButton("列車（外から真ん中を向く）##railCamKind", &kind, RailCamera::kKindTrain);
+	if ( ImGui::IsItemHovered() ) {
+		ImGui::SetTooltip("列車の足場のレールに付けると、乗っている間、線路の外側からフィールドの真ん中の方を向いて追う。\n"
+			"どこを走っていても、内側（的や背景）が画面の奥に映る。降りるといつものカメラへ戻る");
+	}
+	if ( kind != camera.kind ) {
+		camera.kind = kind;
+		if ( kind == RailCamera::kKindTrain ) { camera.dist = 9.0f; camera.height = 5.0f; camera.blendSec = 2.0f; } // 列車の初めの値
+		++cameraVersion_;
+	}
+	if ( camera.kind == RailCamera::kKindTrain ) {
+		ImGui::TextWrapped("乗っている間、線路の外側からフィールドの真ん中を向いて追います。真ん中は線路の形から自動で決まります（線路の上を等しい間でとった点の平均）。");
+		bool trainChanged = false;
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::SliderFloat("外へ離れる距離##railCamTrain", &camera.dist, 2.0f, 30.0f, "%.1fm");
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::SliderFloat("高さ##railCamTrain", &camera.height, -2.0f, 20.0f, "%.1fm");
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::SliderFloat("先を見る距離##railCamTrain", &camera.lookAhead, 0.0f, 20.0f, "%.1fm");
+		if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("進む向きへ、どれだけ先を見るか（的は前から来るので、少し先を見せる）"); }
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::SliderFloat("真ん中へ向ける割合##railCamTrain", &camera.centerMix, 0.0f, 1.0f, "%.2f");
+		if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("0＝列車の少し先を見る / 1＝フィールドの真ん中を見る"); }
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::SliderFloat("移る時間##railCamTrain", &camera.blendSec, 0.1f, 5.0f, "%.2f秒");
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip("乗った・降りた時（いつものカメラとの間）と、駅の画と走る画の間を移る時間。\n"
+				"恐竜のまわりを回り込みながら、だんだん寄る。長いほどゆっくり");
+		}
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::SliderFloat("視野角##railCamTrain", &camera.fovDeg, 20.0f, 90.0f, "%.0f°");
+		ImGui::SetNextItemWidth(180.0f);
+		trainChanged |= ImGui::DragFloat2("真ん中のずれ (X, Z)##railCamTrain", &camera.centerX, 0.1f, -100.0f, 100.0f, "%.1fm");
+		if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("自動で決めた真ん中（線路の上の点の平均）が、見たい所からずれる時だけ足す。\n「当たり判定を表示」で、真ん中と見る点が線で出ます"); }
+		DrawStationShots(camera, trainChanged);
+		DrawTrainSections(camera, trainChanged);
+		if ( trainChanged ) { ++cameraVersion_; }
+		ImGui::Separator();
+		return;
+	}
 	// よく使う向き
 	struct Preset { const char* label; float yaw, dist, height; };
 	const Preset presets[] = { { "横から", 0.0f, 10.0f, 3.5f }, { "斜め前", 35.0f, 9.0f, 3.2f }, { "斜め後ろ", -35.0f, 9.0f, 3.2f },
@@ -3305,7 +3351,7 @@ void RailEditor::DrawRailCameraSettings(){
 		if ( i > 0 ) { ImGui::SameLine(); }
 		if ( ImGui::SmallButton(presets[i].label) ) {
 			camera.yawDeg = presets[i].yaw; camera.dist = presets[i].dist; camera.height = presets[i].height;
-			++railVersion_;
+			++cameraVersion_;
 		}
 	}
 	bool changed = false;
@@ -3342,7 +3388,7 @@ void RailEditor::DrawRailCameraSettings(){
 		changed |= ImGui::SliderFloat("終わりの視野角##railCamEnd", &camera.fovEndDeg, 20.0f, 90.0f, "%.0f°");
 		ImGui::Unindent();
 	}
-	if ( changed ) { ++railVersion_; }
+	if ( changed ) { ++cameraVersion_; }
 	// 今の値で、このレールのまん中を写してみる（エディタのカメラを動かすだけ）
 	if ( ImGui::Button("この角度で見てみる##railCam") ) {
 		const auto& line = data_->railLines[currentEditRailIndex_];
@@ -4484,6 +4530,15 @@ void RailEditor::DrawRailMotionSection(){
 				if ( ImGui::Checkbox("先頭に機関車##trainEngine", &trainEngine) ) {
 					train.engine = trainEngine ? 1 : 0;
 					motionChanged = true;
+				}
+				bool trainTargets = ( train.targetGame != 0 );
+				if ( ImGui::Checkbox("的当て##trainTargets", &trainTargets) ) {
+					train.targetGame = trainTargets ? 1 : 0;
+					motionChanged = true;
+				}
+				if ( ImGui::IsItemHovered() ) {
+					ImGui::SetTooltip("乗っている間、背景エディタで「列車の的」の印を付けた物に当てた数を「的 N / M」で出す。\n"
+						"カメラは「このレールのカメラを決める」→「列車（外から真ん中を向く）」で");
 				}
 				ImGui::SetNextItemWidth(120.0f);
 				if ( ImGui::SliderFloat("速さ (m/秒)##trainSpeed", &train.speed, 0.5f, 20.0f, "%.1f") ) {
@@ -6511,6 +6566,209 @@ bool RailEditor::ConsumeRailFocusRequest(int& outRail){
 	outRail = railFocusRequest_;
 	railFocusRequest_ = -1;
 	return true;
+}
+
+// 区間を始まりの近い順に並べ直す（マウスを押している間は並べない：旗やつまみを動かしている途中で、区間の番号が入れ替わらないように）
+void RailEditor::SortTrainSections(){
+	if ( !data_ || Input::GetInstance()->PushMouseButton(0) ) { return; }
+	for ( int rail = 0; rail < ( int ) data_->railCameras.size(); ++rail ) {
+		std::vector<TrainCameraSection>& sections = data_->railCameras[rail].sections;
+		auto byStart = [](const TrainCameraSection& a, const TrainCameraSection& b){ return a.startDist < b.startDist; };
+		if ( std::is_sorted(sections.begin(), sections.end(), byStart) ) { continue; }
+		std::vector<int> order(sections.size());
+		for ( int i = 0; i < ( int ) order.size(); ++i ) { order[i] = i; }
+		std::stable_sort(order.begin(), order.end(), [&](int a, int b){ return sections[a].startDist < sections[b].startDist; });
+		std::vector<TrainCameraSection> sorted;
+		for ( int index : order ) { sorted.push_back(sections[index]); }
+		if ( rail == currentEditRailIndex_ ) {
+			for ( int i = 0; i < ( int ) order.size(); ++i ) {
+				if ( order[i] == selectedTrainSection_ ) { selectedTrainSection_ = i; break; }
+			}
+		}
+		sections = sorted;
+		++cameraVersion_;
+	}
+}
+
+// 列車カメラ：区間ごとのカメラ。線路（ガイド）の距離で区間を分け、区間ごとに種類・距離・高さなどを決める
+void RailEditor::DrawTrainSections(RailCamera& camera, bool& changed){
+#ifdef USE_IMGUI
+	ImGui::SeparatorText("区間ごとのカメラ");
+	ImGui::TextWrapped("線路の区間ごとにカメラを変えます。旗＝区間の始まり（Game View で旗をドラッグ）。最初の区間は上の設定です。");
+	const int guide = ( currentEditRailIndex_ < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[currentEditRailIndex_] : -1;
+	if ( guide < 0 || guide >= ( int ) data_->railLines.size() || data_->railLines[guide].size() < 2 ) {
+		ImGui::TextDisabled("（列車の線路（ガイド）が決まると使えます）");
+		return;
+	}
+	// 線路のおよその長さ（点を結んだ長さ。つまみの上限に使う。ゲームでは本当の長さに収める）
+	float guideLength = 0.0f;
+	const auto& line = data_->railLines[guide];
+	for ( size_t i = 1; i < line.size(); ++i ) {
+		const Vector3 d { line[i].x - line[i - 1].x, line[i].y - line[i - 1].y, line[i].z - line[i - 1].z };
+		guideLength += std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+	}
+	if ( ImGui::Button("区間を足す##trainSection") ) {
+		TrainCameraSection section;
+		section.dist = camera.dist; section.height = camera.height; section.lookAhead = camera.lookAhead;
+		section.centerMix = camera.centerMix; section.fovDeg = camera.fovDeg;
+		const float last = camera.sections.empty() ? 0.0f : camera.sections.back().startDist;
+		section.startDist = ( std::min )( last + guideLength * 0.25f, guideLength );
+		camera.sections.push_back(section);
+		selectedTrainSection_ = ( int ) camera.sections.size() - 1;
+		changed = true;
+	}
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("今の最後の区間の少し先から始まる区間を足す。始まりは旗をドラッグするか、つまみで動かす"); }
+	ImGui::SameLine();
+	if ( ImGui::SmallButton("最初の区間から見る##trainSection") ) { RequestTrainSection(-1, false); }
+	ImGui::SameLine();
+	if ( ImGui::SmallButton("最初から走らせる##trainSection") ) { RequestTrainSection(-1, true); }
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("恐竜を列車の上に立たせて、元の駅からすぐ走らせる（プレイが始まる）"); }
+
+	const char* const kindNames[] = { "外側から追う", "見下ろし", "固定" };
+	int removeIndex = -1;
+	for ( int i = 0; i < ( int ) camera.sections.size(); ++i ) {
+		TrainCameraSection& section = camera.sections[i];
+		const int kindIndex = std::clamp(section.kind, 0, IM_ARRAYSIZE(kindNames) - 1);
+		ImGui::PushID(i);
+		char label[96];
+		std::snprintf(label, sizeof(label), "区間 %d：%.0fm から・%s###trainSection", i + 2, section.startDist, kindNames[kindIndex]);
+		if ( i == selectedTrainSection_ ) { ImGui::SetNextItemOpen(true, ImGuiCond_Always); }
+		const bool open = ImGui::TreeNodeEx(label, ImGuiTreeNodeFlags_SpanAvailWidth);
+		if ( ImGui::IsItemClicked() ) { selectedTrainSection_ = ( i == selectedTrainSection_ ) ? -1 : i; }
+		if ( open ) {
+			ImGui::SetNextItemWidth(220.0f);
+			changed |= ImGui::SliderFloat("始まりの距離", &section.startDist, 0.0f, guideLength, "%.1fm");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("線路（ガイド）のこの距離から、この区間のカメラになる"); }
+			int kind = section.kind;
+			for ( int k = 0; k < IM_ARRAYSIZE(kindNames); ++k ) {
+				if ( k > 0 ) { ImGui::SameLine(); }
+				ImGui::RadioButton(kindNames[k], &kind, k);
+			}
+			if ( kind != section.kind ) {
+				section.kind = kind;
+				if ( kind == TrainCameraSection::kKindTopDown ) { // 見下ろしの初めの値：高めの斜めから（真上からだと、立っている的が板に見えず狙えない）
+					section.dist = 8.0f; section.height = 10.0f; section.lookAhead = 5.0f; section.centerMix = 0.3f; section.fovDeg = 50.0f;
+				} else if ( kind == TrainCameraSection::kKindOutside ) {
+					section.dist = camera.dist; section.height = camera.height; section.lookAhead = camera.lookAhead; section.centerMix = camera.centerMix;
+					section.fovDeg = camera.fovDeg;
+				} else if ( viewCameraValid_ ) { // 固定の初めの値：今のカメラ
+					section.fixedPos[0] = viewCameraPos_.x; section.fixedPos[1] = viewCameraPos_.y; section.fixedPos[2] = viewCameraPos_.z;
+					section.fixedLook[0] = viewCameraPos_.x + viewCameraForward_.x * 10.0f;
+					section.fixedLook[1] = viewCameraPos_.y + viewCameraForward_.y * 10.0f;
+					section.fixedLook[2] = viewCameraPos_.z + viewCameraForward_.z * 10.0f;
+				}
+				changed = true;
+			}
+			if ( section.kind == TrainCameraSection::kKindFixed ) {
+				ImGui::BeginDisabled(!viewCameraValid_);
+				if ( ImGui::Button("今のカメラにする") ) {
+					section.fixedPos[0] = viewCameraPos_.x; section.fixedPos[1] = viewCameraPos_.y; section.fixedPos[2] = viewCameraPos_.z;
+					section.fixedLook[0] = viewCameraPos_.x + viewCameraForward_.x * 10.0f;
+					section.fixedLook[1] = viewCameraPos_.y + viewCameraForward_.y * 10.0f;
+					section.fixedLook[2] = viewCameraPos_.z + viewCameraForward_.z * 10.0f;
+					changed = true;
+				}
+				ImGui::EndDisabled();
+				if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("Game View のカメラを好きな画に動かしてから押すと、その位置・向きを覚える"); }
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::DragFloat3("カメラの位置", section.fixedPos, 0.1f, -1000.0f, 1000.0f, "%.1f");
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::DragFloat3("見る点", section.fixedLook, 0.1f, -1000.0f, 1000.0f, "%.1f");
+			} else {
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::SliderFloat("外へ離れる距離", &section.dist, -30.0f, 30.0f, "%.1fm");
+				if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("列車から、線路の外側へ離れる距離。負にすると内側へ"); }
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::SliderFloat("高さ", &section.height, -2.0f, 40.0f, "%.1fm");
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::SliderFloat("先を見る距離", &section.lookAhead, 0.0f, 20.0f, "%.1fm");
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::SliderFloat("真ん中へ向ける割合", &section.centerMix, 0.0f, 1.0f, "%.2f");
+				ImGui::SetNextItemWidth(220.0f);
+				changed |= ImGui::SliderFloat("視野角", &section.fovDeg, 20.0f, 90.0f, "%.0f°");
+			}
+			ImGui::SetNextItemWidth(220.0f);
+			changed |= ImGui::SliderFloat("移る時間", &section.blendSec, 0.1f, 5.0f, "%.2f秒");
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("前の区間のカメラから、この区間のカメラへなめらかに移る時間"); }
+			if ( ImGui::Button("この位置から見る") ) { RequestTrainSection(i, false); }
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("列車がこの区間の始まりにいる時のカメラで、Game View を一度見る"); }
+			ImGui::SameLine();
+			if ( ImGui::Button("この区間から走らせる") ) { RequestTrainSection(i, true); }
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("恐竜を列車の上に立たせて、列車をこの区間の始まりから走らせる（プレイが始まる）。\n一周を待たずにカメラと的を確かめられる"); }
+			ImGui::SameLine();
+			if ( ImGui::Button("消す") ) { removeIndex = i; }
+			ImGui::TreePop();
+		}
+		ImGui::PopID();
+	}
+	if ( removeIndex >= 0 ) {
+		camera.sections.erase(camera.sections.begin() + removeIndex);
+		if ( selectedTrainSection_ >= ( int ) camera.sections.size() ) { selectedTrainSection_ = -1; }
+		changed = true;
+	}
+#else
+	( void ) camera; ( void ) changed;
+#endif
+}
+
+// 列車カメラ：駅で止まっている間（乗って発車を待つ間・着いた時）の決まった画。駅＝線路（ガイド）のはしの点
+void RailEditor::DrawStationShots(RailCamera& camera, bool& changed){
+#ifdef USE_IMGUI
+	ImGui::SeparatorText("駅で止まっている間の画");
+	const int guide = ( currentEditRailIndex_ < ( int ) data_->railGuideRails.size() ) ? data_->railGuideRails[currentEditRailIndex_] : -1;
+	if ( guide < 0 || guide >= ( int ) data_->railLines.size() || data_->railLines[guide].empty() ) {
+		ImGui::TextDisabled("（列車の線路（ガイド）が決まると使えます）");
+		return;
+	}
+	const char* const names[RailCamera::kStationCount] = { "はじめの駅（線路のはじめ）", "おわりの駅（線路のおわり）" };
+	for ( int s = 0; s < RailCamera::kStationCount; ++s ) {
+		ImGui::PushID(s);
+		const Vector3 station = ( s == 0 ) ? data_->railLines[guide].front() : data_->railLines[guide].back();
+		bool shot = ( camera.stationShot[s] != 0 );
+		if ( ImGui::Checkbox(names[s], &shot) ) { camera.stationShot[s] = shot ? 1 : 0; changed = true; }
+		if ( ImGui::IsItemHovered() ) {
+			ImGui::SetTooltip("列車がこの駅に止まっている間（乗って発車を待つ間・着いた時）は、ここで決めた位置・向きのカメラにする。\n"
+				"走り出すと、なめらかに走っている時のカメラへ移る。チェックしない駅は、走っている時と同じカメラのまま");
+		}
+		if ( shot ) {
+			ImGui::Indent();
+			ImGui::BeginDisabled(!viewCameraValid_);
+			if ( ImGui::Button("今のカメラにする") ) {
+				// 位置＝今のカメラ。見る所＝視線の先の、駅と同じくらいの遠さの所
+				const Vector3 toStation { station.x - viewCameraPos_.x, station.y - viewCameraPos_.y, station.z - viewCameraPos_.z };
+				const float reach = ( std::max )( std::sqrt(toStation.x * toStation.x + toStation.y * toStation.y + toStation.z * toStation.z), 1.0f );
+				const Vector3 look { viewCameraPos_.x + viewCameraForward_.x * reach, viewCameraPos_.y + viewCameraForward_.y * reach,
+				                     viewCameraPos_.z + viewCameraForward_.z * reach };
+				camera.stationPos[s][0] = viewCameraPos_.x - station.x;
+				camera.stationPos[s][1] = viewCameraPos_.y - station.y;
+				camera.stationPos[s][2] = viewCameraPos_.z - station.z;
+				camera.stationLook[s][0] = look.x - station.x;
+				camera.stationLook[s][1] = look.y - station.y;
+				camera.stationLook[s][2] = look.z - station.z;
+				changed = true;
+			}
+			ImGui::EndDisabled();
+			if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("Game View のカメラを好きな画に動かしてから押すと、その位置・向きを覚える"); }
+			ImGui::SameLine();
+			if ( ImGui::Button("この画で見てみる") ) {
+				camPreviewPos_ = { station.x + camera.stationPos[s][0], station.y + camera.stationPos[s][1], station.z + camera.stationPos[s][2] };
+				const Vector3 look { station.x + camera.stationLook[s][0] - camPreviewPos_.x, station.y + camera.stationLook[s][1] - camPreviewPos_.y,
+				                     station.z + camera.stationLook[s][2] - camPreviewPos_.z };
+				const float horizontal = std::sqrt(look.x * look.x + look.z * look.z);
+				camPreviewRot_ = { std::atan2(-look.y, horizontal), std::atan2(look.x, look.z), 0.0f };
+				camPreviewPending_ = true;
+			}
+			ImGui::SetNextItemWidth(220.0f);
+			changed |= ImGui::DragFloat3("カメラの位置（駅から）", camera.stationPos[s], 0.1f, -60.0f, 60.0f, "%.1fm");
+			ImGui::SetNextItemWidth(220.0f);
+			changed |= ImGui::DragFloat3("見る所（駅から）", camera.stationLook[s], 0.1f, -60.0f, 60.0f, "%.1fm");
+			ImGui::Unindent();
+		}
+		ImGui::PopID();
+	}
+#else
+	( void ) camera; ( void ) changed;
+#endif
 }
 
 bool RailEditor::ConsumeCameraPreviewRequest(Vector3& outPos, Vector3& outRot){

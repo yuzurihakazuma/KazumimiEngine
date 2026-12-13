@@ -142,9 +142,13 @@ void Player::Update(const std::vector<SplineRail>& allRails){
     const bool horizontalRail = ( currentRail.Config().type == SplineRail::RailType::Horizontal );
 
     // 1. 入力 → 2. 移動（構え中・弾かれている間は操作不可）
-    PlayerInput::RailInput railInput = input_.ReadRail(horizontalRail);
+    //   列車の上は「画面で見えている向き」でキーを読む（線路に沿って向きが変わるので、ワールドの向きでは読めない）
+    PlayerInput::RailInput railInput = currentRail.IsTrain()
+        ? input_.ReadRailOnScreen(currentRail.GetTangentByDistance(currentDistance_), horizontalRail,
+                                  currentRail.Train().trainState == SplineRail::TrainState::Run)
+        : input_.ReadRail(horizontalRail);
     if ( movementLocked_ || knock_.IsKnocked() ) { railInput = {}; }
-    MoveAlongRail(currentRail, horizontalRail, railInput.move, dt);
+    MoveAlongRail(currentRail, horizontalRail, railInput.move, railInput.alongRail, dt);
     const float knockSign = PushBackAlongRail(currentRail, dt);
 
     // 3. 終端処理（持ち越し/合流/落下/クランプ）。空中へ飛び出したら終了。
@@ -232,7 +236,7 @@ void Player::DebugPlaceAt(int rail, float dist){
 // 今のレールを距離で進める（進行方向の記憶つき）。
 //   キーを「押した瞬間」だけワールド方向(横=X/縦=Z)から進行符号を決め、押しっぱなしの
 //   間は符号を保持する → 円状レールの頂点・急カーブで接線が反転しても止まらない/逆走しない。
-void Player::MoveAlongRail(const SplineRail& rail, bool horizontalRail, float moveInput, float dt){
+void Player::MoveAlongRail(const SplineRail& rail, bool horizontalRail, float moveInput, bool alongRail, float dt){
     if ( moveInput == 0.0f ) {
         wallPressed_ = false; // 離した：次に壁へ歩いたら、またぶつかる
         runTime_ = 0.0f;
@@ -247,7 +251,9 @@ void Player::MoveAlongRail(const SplineRail& rail, bool horizontalRail, float mo
     if ( atJunction_ && !freshPress ) return;
     atJunction_ = false;
 
-    if ( freshPress || dsSign_ == 0.0f ) {
+    if ( alongRail ) {
+        dsSign_ = ( moveInput > 0.0f ) ? 1.0f : -1.0f; // 入力がもう「レールの進む向き」になっている（列車の上）
+    } else if ( freshPress || dsSign_ == 0.0f ) {
         Vector3 tangent = rail.GetTangentByDistance(currentDistance_);
         float axisComponent = horizontalRail ? tangent.x : tangent.z;
         const float pressed = ( moveInput > 0.0f ) ? 1.0f : -1.0f; // 進行符号は ±1（入力の大きさは下で速さに掛ける）

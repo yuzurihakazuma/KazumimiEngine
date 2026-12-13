@@ -234,6 +234,9 @@ void GamePlayScene::OnInitialize(){
 		SpawnPuffRing(at, kPuffCountSmall, kLeverPuffClear, kLandPuffSpread, 0.5f, kPuffSize, kPuffLife, kDustColor);
 	};
 	lever_.Initialize(leverContext, kStageName);
+	// 列車の的当て：卵コンボではじけた背景の物を数える
+	eggCombo_.OnTargetBurst().Connect([this](int item){ trainRide_.OnTargetBurst(item, backdrop_); });
+	enemyMgr_.OnPopupDefeated().Connect([this](const Enemy* enemy){ trainRide_.OnPopupDefeated(enemy); }); // 列車で飛び出す敵
 	// たまご花：取った瞬間に白いけむりがぽんと出る
 	eggFlowers_.Initialize(textures_["noise0"].srvIndex);
 	eggFlowers_.OnTaken().Connect([this](const Vector3& at){
@@ -529,6 +532,11 @@ void GamePlayScene::SyncFromEditors(){
 	SyncEnemyEdits();
 	SyncBlockEdits();
 	SyncEggFlowerEdits();
+	// レールのカメラの値を変えた：カメラだけ入れ替える（レールを作り直すと列車・敵が最初に戻るので、遊びながら直せない）
+	if ( EditorManager::GetInstance()->GetEditorRailCameraVersion() != lastRailCameraVersion_ ) {
+		lastRailCameraVersion_ = EditorManager::GetInstance()->GetEditorRailCameraVersion();
+		camCtrl_.UpdateRailCameraSettings(EditorManager::GetInstance()->GetEditorRailCameras());
+	}
 	HandleCameraRequests();
 }
 
@@ -639,11 +647,54 @@ void GamePlayScene::HandleCameraRequests(){
 		if ( levelEditor->GetRailEditor()->ConsumeRailFocusRequest(listRail) && listRail < ( int ) rails.size() && rails[listRail].GetLength() > 0.0f ) {
 			EditorCameraUtil::FocusOnRail(*GetCamera(), rails, listRail, rails[listRail].GetLength() * 0.5f, 0.0f);
 		}
+		const Matrix4x4& view = GetCamera()->GetWorldMatrix(); // 3 行目＝視線の向き（拡大なしなので長さ 1）
+		levelEditor->GetRailEditor()->SetViewCamera(GetCamera()->GetWorldPosition(), Vector3 { view.m[2][0], view.m[2][1], view.m[2][2] });
+		// 列車カメラの区間の「この位置から見る」「この区間から走らせる」
+		int sectionRail = -1, section = -1;
+		bool sectionRun = false;
+		if ( levelEditor->GetRailEditor()->ConsumeTrainSectionRequest(sectionRail, section, sectionRun) ) { HandleTrainSectionRequest(sectionRail, section, sectionRun); }
 		if ( levelEditor->GetRailEditor()->ConsumeCameraPreviewRequest(requestPos, requestRot) ) {
 			GetCamera()->SetTranslation(requestPos);
 			GetCamera()->SetRotation(requestRot);
 		}
 	}
+}
+
+// 列車カメラの区間：「この位置から見る」＝その区間の始まりに列車がいる時の画へカメラを置く。
+//   「この区間から走らせる」＝恐竜を列車の上に立たせて、列車をその区間の始まりから走らせる（エディット中ならプレイを始める）
+void GamePlayScene::HandleTrainSectionRequest(int rail, int section, bool run){
+	const auto& rails = railField_.GetRails();
+	if ( rail < 0 || rail >= ( int ) rails.size() || !rails[rail].IsTrain() ) { return; }
+	camCtrl_.UpdateRailCameraSettings(EditorManager::GetInstance()->GetEditorRailCameras());
+	if ( !run ) {
+		Vector3 pos, look;
+		if ( camCtrl_.PreviewTrainSection(rails, rail, section, pos, look) ) {
+			const Vector3 dir { look.x - pos.x, look.y - pos.y, look.z - pos.z };
+			const float horizontal = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+			GetCamera()->SetTranslation(pos);
+			GetCamera()->SetRotation({ std::atan2(-dir.y, horizontal), std::atan2(dir.x, dir.z), 0.0f });
+		}
+		return;
+	}
+	const auto& cameras = EditorManager::GetInstance()->GetEditorRailCameras();
+	pendingTrainRun_ = rail;
+	pendingTrainRunDist_ = ( rail < ( int ) cameras.size() && section >= 0 && section < ( int ) cameras[rail].sections.size() )
+		? cameras[rail].sections[section].startDist : -1.0f;
+	const float onDeck = rails[rail].GetLength() * 0.5f; // 足場の真ん中に立つ
+	if ( EditorManager::GetInstance()->GetMode() == EngineMode::Play ) {
+		RestartForTake(rail, onDeck);
+		ApplyPendingTrainRun();
+	} else {
+		testPlayRail_ = rail; // OnPlayStart がここに立たせて、最後に列車を走らせる
+		testPlayDist_ = onDeck;
+		EditorManager::GetInstance()->RequestPlay();
+	}
+}
+
+void GamePlayScene::ApplyPendingTrainRun(){
+	if ( pendingTrainRun_ < 0 ) { return; }
+	railField_.StartTrainAt(pendingTrainRun_, pendingTrainRunDist_);
+	pendingTrainRun_ = -1;
 }
 
 // レールをエディタ最新へ作り直し、敵・コイン・ブロックも配置し直す。
@@ -787,11 +838,13 @@ void GamePlayScene::OnPlayStart(){
 	swallow_.Reset();        // 舌アクションを解除（敵が作り直されるので target_ を確実に手放す）
 	coinSystem_.ResetPlay(); // コインを全部復活させる
 	eggFlowers_.ResetPlay(); // たまご花を全部実った状態に
+	trainRide_.Reset();
 	coinFlight_.Clear();     // 飛んでいるコインを消す（表示を実際の数に合わせる）
 	hud_.HideNow();          // HUD は左に隠して始める（止まっていれば出てくる）
 	blockSystem_.ResetPlay(); // ？ブロックを未使用に戻す
 	eggCombo_.Reset();       // コンボ・かくれ花を戻す
 	clear_.OnPlayStart(enemyMgr_.SpawnedCount()); // 集計を最初から・ゴールの輪を閉じる
+	ApplyPendingTrainRun();  // 「この区間から走らせる」：列車をその区間から走らせる
 }
 
 // プレイ → エディット：動くレールを基準位置に戻す（編集と表示を一致させる）
@@ -807,7 +860,12 @@ void GamePlayScene::OnEditStart(){
 	testPlayRail_ = -1;      // テストプレイの開始位置上書きは1回で解除（次は通常スタート）
 	coinSystem_.ResetPlay(); // 取得済みコインを復活（エディタで配置が見えなくならないように）
 	eggFlowers_.ResetPlay();
+	trainRide_.Reset();
 	coinFlight_.Clear();
+	// 後ろの卵・飛んでいる卵・けむりを片付ける。編集中は卵を更新しないので、残すと止めた瞬間のカメラの行列のまま描かれて、
+	//   デバッグカメラを動かすと卵だけ画面に貼り付いて付いて来る（プレイを始める時にどうせ最初からになる）
+	eggSystem_.Initialize();
+	aimThrow_.Reset();
 	eggCombo_.Reset();       // ゆれている背景を元の形へ（編集で保存されないように）
 	// カメラ関連の後始末：
 	//   ・回転フリーズ中に Stop しても時間が止まったままにならないよう Reset（内部で TimeScale を戻す）
@@ -922,6 +980,7 @@ void GamePlayScene::UpdatePlayMode(){
 			if ( eggFlowers_.Take(touched, eggSystem_.IsHeldFull()) ) { eggSystem_.AddHeldEgg(from); }
 		}
 	}
+	aimThrow_.SetTrainAim(trainRide_.Riding()); // 的当ての列車の上では、構えた照準を一番近い的から始める
 	aimThrow_.Update(*player_, enemyMgr_, eggSystem_, GetCamera(), deltaTime);           // 卵の構え・投げ
 	flip_.CheckEggHits();                                                                // 卵 ×「？」スイッチ → 反転
 	lever_.CheckEggHits();                                                               // 卵 × レバー → 倒れる
@@ -1042,7 +1101,13 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	hud_.SetCombo(eggCombo_.ComboCount(), eggCombo_.ComboAlpha(), eggCombo_.ComboPop());
 	hud_.SetFlowers(eggCombo_.FlowersFound(), eggCombo_.FlowersTotal(), eggCombo_.FlowerPop());
 	hud_.SetComboFlowers(eggCombo_.ComboFlowersFound(), eggCombo_.ComboFlowersTotal(), eggCombo_.ComboFlowerPop());
+	if ( playing ) {
+		trainRide_.Update(player_->GetCurrentRail(), railField_.GetRails(), editorManager->GetEditorRailTrains(), backdrop_,
+		                  enemyMgr_.PopupCount(), Time::GetInstance()->GetUnscaledDeltaTime());
+	}
+	hud_.SetTrainTargets(trainRide_.Hit(), trainRide_.Total(), playing ? trainRide_.Shown() : 0.0f, trainRide_.Pop());
 	if ( playing ) { StageRecords::GetInstance()->NoteCoins(kStageName, coinSystem_.CollectedCount()); } // ワールドマップの「コイン」
+	seeThrough_.Update(backdrop_, playerPos, GetCamera()->GetWorldPosition(), playing, Time::GetInstance()->GetUnscaledDeltaTime()); // 恐竜を隠す木を透かす
 	backdrop_.Update(GetCamera());
 	// 渡し板「折り紙」：編集中は、選んでいる折り紙を開き具合のつまみの形にして、根元の印と開く向きを出す
 	if ( !playing ) {
@@ -1221,6 +1286,7 @@ void GamePlayScene::ResetStageForRetry(){
 	eggSystem_.Initialize();
 	coinSystem_.ResetPlay();
 	eggFlowers_.ResetPlay(); // たまご花も全部実り直す
+	trainRide_.Reset();
 	coinFlight_.Clear();
 	blockSystem_.ResetPlay();
 	flip_.ResetToFront();
@@ -1282,6 +1348,7 @@ void GamePlayScene::DrawHitShapes(){
 	for ( auto& enemy : enemyMgr_.GetEnemies() ) { enemy->DrawHitShape(kEnemyHitShapeColor); }
 	combat_.DrawPlayerHitShape(*player_, kPlayerHitShapeColor);
 	coinSystem_.DrawHitShapes(kCoinHitShapeColor);                              // コインの球
+	camCtrl_.DrawTrainGuide(railField_.GetRails());                                                  // 列車カメラの見る点・フィールドの真ん中
 	eggFlowers_.DrawHitShapes(kCoinHitShapeColor);                              // たまご花の卵の球
 	CoinSystem::DrawPickupBody(player_->GetPosition(), kPickupBodyColor);    // コインを取る体の筒
 	blockSystem_.DrawHitShapes(kBlockHitShapeColor);
@@ -1308,6 +1375,7 @@ void GamePlayScene::OnDrawInspector(){
 	clear_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	screenFx_.DrawInspector(EditorManager::GetInstance()->GetMode() == EngineMode::Play);
 	eggFlowers_.DrawInspector();
+	seeThrough_.DrawInspector();
 	if ( ImGui::CollapsingHeader("ステージ開始の演技") ) {
 		for ( const char* clip : { "IntroWave", "IntroPush", "IntroJump", "WallBump" } ) {
 			if ( ImGui::Button(clip) ) { avatar_.PlayIntroClip(clip); }

@@ -59,7 +59,8 @@ private:
     struct Flower {
         int   rail = -1;
         KazumimiEngine::Vector3 base {};     // 根元（レールが動いた分は Update で足す）
-        KazumimiEngine::Vector3 offset {};   // 今のレールの動き（animOffset）
+        KazumimiEngine::Vector3 offset {};   // 今のレールの動き（平行移動 animOffset と、列車の向きの回転 animYaw で根元が動いた分）
+        float turn = 0.0f;                   // 今のレールの回転（animYaw。列車の車両の上の花は、車両と一緒に回る）
         float yaw = 0.0f;                    // 道の向き（葉・花びらの並び）
         float regrow = 1.5f;                 // 育つ時間(秒)
         float grow = 1.0f;                   // 育ち具合（0〜1。1＝実っている）

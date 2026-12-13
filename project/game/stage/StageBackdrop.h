@@ -26,6 +26,8 @@ struct BackdropItem {
     int  source = -1;      // 自動配置の何番目か（-1＝手で足した物）
     int  group = 0;        // まとまり（線で引いた道など。0＝なし）。選ぶ時にまとめて選ぶ
     bool removed = false;  // 消した（自動配置の物は「消した」と覚えておく）
+    bool trainTarget = false; // 列車の的：「的当て」の列車に乗っている間、卵で当てると数える（列車パート）
+    bool trainBig = false;    // 大きな的：当てると大きくはじけてコインがたくさん出る（列車の的の時だけ効く）
     bool operator==(const BackdropItem& other) const;
 };
 
@@ -65,6 +67,9 @@ public:
     void ClearComboHidden();
     // 今描かれていない物か（反転用・コンボ用のどちらかで隠れている）
     bool IsRuntimeHidden(int index) const;
+    // 木の透かし：from から to への線（太さ radius）に箱がかかった物を amount だけ透かす（地面・底は除く）。
+    //   step＝このフレームに変わってよい量（1＝一度に変わる）。amount 0 で全部元に戻る
+    void UpdateSeeThrough(const KazumimiEngine::Vector3& from, const KazumimiEngine::Vector3& to, float radius, float amount, float step);
     // 全体をまとめて縮めて動かす（ステージ選択の箱庭：本物のステージを台座の上に小さく載せる）。
     //   scale=1・yaw=0・translate=0 で元のまま。拡縮は等倍（縦横同じ）だけ
     void SetRoot(float scale, float yawRadians, const KazumimiEngine::Vector3& translate);
@@ -91,6 +96,8 @@ public:
 
     // 置いてある物（消した物も入る。removed を見ること）
     const std::vector<BackdropItem>& Items() const { return items_; }
+    int TrainTargetCount() const; // 「列車の的」の印が付いた物の数（消した物は数えない）
+    int TrainBigCount() const;    // そのうち「大きな的」の数
     // 中身を入れ替える（元に戻す・やり直し・ブラシ）。描画も作り直す
     void SetItems(const std::vector<BackdropItem>& items);
     // 1つだけ変える（動かしている最中など。数が変わらない時はこちらが軽い）
@@ -177,6 +184,8 @@ private:
     std::vector<Cache>        cache_;     // items_ と同じ並び
     std::vector<Group>        groups_;
     bool groupsDirty_ = true;
+    std::vector<float> seeThrough_; // 物ごとの今の透かす量（0＝そのまま）。行列へ入れて一括描画のシェーダーが抜く
+    bool seeThroughAny_ = false;    // 透かしている物が 1 つでもあるか（無ければ調べるだけで済ませる）
     std::vector<char> runtimeHidden_; // items_ と同じ並び（短ければ足りない分は出す）
     std::vector<char> comboHidden_;   // 卵コンボ用（SetComboHidden）
     bool rootActive_ = false;

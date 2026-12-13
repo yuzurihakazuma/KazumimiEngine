@@ -2088,6 +2088,10 @@ int EditorManager::GetEditorEggFlowerVersion() const{
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetEggFlowerVersion() : 0;
 }
 
+int EditorManager::GetEditorRailCameraVersion() const{
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetCameraVersion() : 0;
+}
+
 int EditorManager::GetEditorSelectedEggFlower() const{
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetSelectedEggFlower() : -1;
 }

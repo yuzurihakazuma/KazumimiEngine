@@ -51,6 +51,8 @@ namespace {
     constexpr float kDotSizeLockGrow = 4.0f;         // ロックで真ん中の点が大きくなる量(1080p の画素)
     constexpr float kStartAimDistance = 5.0f;        // 構え始めのカーソルを置く前方の距離(m)
     constexpr float kStartAimScreenY = 0.45f;        // 投影できない時のカーソルの高さ(画面の高さに対する割合)
+    constexpr float kTrainAimInside = 6.0f;          // 列車の上で的が無い時：カーソルを置く、恐竜から画面の奥（線路の内側）への距離(m)
+    constexpr int   kLeadSteps = 2;                  // 動く敵への先回り：届くまでの時間を求め直す回数（2 回で十分に合う）
     constexpr float kBurstSeconds = 0.16f;           // 投げた後に照準が開いて消えるまでの時間(秒)
     constexpr float kEnemyLockPx = 80.0f;            // 敵にロックするカーソルとの距離(px)
     constexpr float kEnemyUnlockPx = 120.0f;         // ロック中の敵から外れる距離(px)
@@ -198,6 +200,28 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
             Vector3 ahead = { playerPos.x + facing.x * kStartAimDistance, playerPos.y + 1.0f + facing.y * kStartAimDistance, playerPos.z + facing.z * kStartAimDistance };
             if ( project(ahead, projectedX, projectedY) ) { cursorX_ = projectedX; cursorY_ = projectedY; }
             else { cursorX_ = screenWidth * 0.5f; cursorY_ = screenHeight * kStartAimScreenY; }
+            // 的当ての列車の上：一番近い列車の的か、立ち上がっている飛び出す敵から始める。
+            //   どちらも無ければ、恐竜から画面の奥（線路の内側）へ。恐竜は車両の向きを向いているので、いつもの「恐竜の前」だと車両の上に照準が出る
+            if ( trainAim_ ) {
+                Vector3 inside = playerPos - camera->GetWorldPosition();
+                inside.y = 0.0f;
+                if ( Length(inside) > kMinDirLength ) {
+                    inside = Normalize(inside) * kTrainAimInside;
+                    if ( project({ playerPos.x + inside.x, playerPos.y + 1.0f, playerPos.z + inside.z }, projectedX, projectedY) ) { cursorX_ = projectedX; cursorY_ = projectedY; }
+                }
+                float nearest = 1e9f;
+                float targetX = 0.0f, targetY = 0.0f, targetDistance = 0.0f;
+                if ( combo_ && combo_->NearestTrainTarget(*camera, screenWidth, screenHeight, playerPos, targetX, targetY, targetDistance) ) {
+                    nearest = targetDistance; cursorX_ = targetX; cursorY_ = targetY;
+                }
+                for ( auto& enemy : enemies.GetEnemies() ) {
+                    if ( !enemy->IsPopup() || !enemy->IsAlive() ) { continue; }
+                    const float distance = Length(enemy->GetPosition() - playerPos);
+                    if ( distance >= nearest || !project(enemy->GetPosition(), targetX, targetY) ) { continue; }
+                    if ( targetX < 0.0f || targetX > screenWidth || targetY < 0.0f || targetY > screenHeight ) { continue; }
+                    nearest = distance; cursorX_ = targetX; cursorY_ = targetY;
+                }
+            }
             // 照準は今のカーソルの所から出す（遠くから寄ってこない）
             reticleShown_ = false;
             burstT_ = -1.0f;
@@ -296,7 +320,12 @@ void AimThrowController::Update(Player& player, EnemyManager& enemies, EggSystem
         // ロック中：その敵へ。命中しやすいよう速度を上げる。カーソルは敵にピタッと合わせる。
         displayX = bestEnemyX; displayY = bestEnemyY;
         cursorWorld = lockEnemy->GetPosition();
+        // 動いている敵（列車と一緒に飛ぶ敵）には、卵が届く頃にいる所へ投げる。照準と点線は、今いる所のまま
         Vector3 toTarget = cursorWorld - origin;
+        const Vector3 enemyVelocity = lockEnemy->GetVelocity();
+        for ( int i = 0; i < kLeadSteps; ++i ) {
+            toTarget = cursorWorld + enemyVelocity * ( Length(toTarget) / throwSpeedLock_ ) - origin;
+        }
         float targetDist = Length(toTarget);
         if ( targetDist > kMinDirLength ) throwDir = { toTarget.x / targetDist, toTarget.y / targetDist, toTarget.z / targetDist };
         throwSpeed = throwSpeedLock_; // ★敵ロック時は速く（ノードエディタから調整可）

@@ -51,6 +51,10 @@ public:
         lockCenters_ = centers; lockRadii_ = radii;
     }
 
+    // 的当ての列車に乗っているか（毎フレーム渡す）。乗っている間は、構えた時の照準を「一番近い列車の的・飛び出した敵」から始める
+    //   （列車の上では恐竜が車両の向きを向いているので、いつもの「恐竜の前」だと的のない線路の先に照準が出る）
+    void SetTrainAim(bool riding){ trainAim_ = riding; }
+
     bool IsAiming() const { return state_ == State::Aiming; }
 
     // 直前にキャンセル（X）されたか。読むとフラグは消える（投げモーションを出さない判定用）
@@ -78,6 +82,7 @@ private:
     int   depthTarget_ = -1;
     float depthRingSize_ = 96.0f;
     EggCombo* combo_ = nullptr;
+    bool  trainAim_ = false;  // 的当ての列車に乗っている（SetTrainAim）
     bool  canceled_ = false;  // 直前にXでキャンセルしたか（1回読まれたら消えるフラグ）
     float aimYaw_ = 0.0f;     // 今の狙い方向のヨー角（プレイヤーの向き合わせ用）
     float aimAxisYaw_ = 0.0f; // 構え開始時のレール軸の向き（狙い中は固定）

@@ -33,6 +33,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
+#include <utility>
+#include <vector>
 
 using namespace KazumimiEngine;
 
@@ -71,6 +74,20 @@ namespace {
     constexpr float kPickRailPixels = 60.0f;    // Game View でレールを拾うマウスからの距離(px)
     constexpr float kPointPickPixels = 28.0f;   // Game View で切り替えポイントを拾うマウスからの距離(px)
     constexpr const char* kEveningSkyTexture = "resources/flip/sky_evening.png"; // tools/flip/make_flip_assets.py が作る
+    // 列車のカメラ：夕焼けの背景（囲いの手前の辺）が画面に映っている分だけ、夕方の光と色にする
+    constexpr const char* kSkyPanelPrefix = "sky_backdrop";          // 空の板のモデル名の始まり（昼も夕焼けも）
+    constexpr const char* kEveningSkyPanel = "sky_backdrop_evening"; // そのうち、夕焼けの板
+    constexpr int   kViewColumns = 9;        // 画面の横に並べる、調べる線の数
+    constexpr int   kViewRows = 3;           // 縦に並べる数（画面の真ん中より上だけ）
+    constexpr float kViewRowBottom = 0.3f;   // 一番下の線の高さ（画面の真ん中 0 〜 上のはし 1）
+    constexpr float kViewRowTop = 0.9f;      // 一番上の線の高さ
+    constexpr float kViewGroundDrop = 8.0f;  // 恐竜よりこれより低い所で板に当たった線は、地面を見ているとして数えない(m)
+    constexpr float kViewShareLow = 0.15f;   // 見えている空のうち、夕焼けがこの割合を超えたら夕方になり始める
+    constexpr float kViewShareHigh = 0.6f;   // この割合で、夕方になり切る
+    constexpr float kViewSkyEnough = 0.2f;   // 調べた線のうち、空に当たった割合がこれ以上なら「空が見えている」
+    constexpr float kViewFollow = 2.0f;      // 夕方の度合いが目標を追う速さ(1/秒)
+    constexpr int   kAxisCount = 3;          // x・y・z
+    constexpr float kSmoothCoeff = 3.0f;     // なめらかに変える式 t²(3-2t) の 3
 
     std::string FlipPath(const std::string& stage){ return "resources/map/" + stage + "_flip.json"; }
 
@@ -471,11 +488,20 @@ void WorldFlip::UpdateVisuals(bool playing){
     UpdateSwitchAnchors(); // スイッチをレールの上へ（レールを動かしたら付いてくる）
     UpdatePointAnchors();
     ApplyBackdrop(playing);
-    // 夕方：カメラの回り具合のとおり（編集中は「裏のカメラ」で見ている時）
-    const float backLook = playing ? look_ : ( previewBack_ ? 1.0f : 0.0f );
-    ApplyEvening(eveningOnBack_ ? backLook * eveningStrength_ : 0.0f);
-
+    // 夕方：カメラの回り具合のとおり（編集中は「裏のカメラ」で見ている時）。
+    //   列車のカメラは線路のまわりを回るので、夕焼けの背景（囲いの手前の辺）が映る。映っている分だけ夕方にする
+    //   （昼の光のまま夕焼けの背景が映ると、地面だけ明るくて背景と合わない）
     const float dt = Time::GetInstance()->GetUnscaledDeltaTime();
+    const float backLook = playing ? look_ : ( previewBack_ ? 1.0f : 0.0f );
+    const float trainWeight = ( playing && context_.camCtrl ) ? context_.camCtrl->TrainCameraWeight() : 0.0f;
+    if ( trainWeight > 0.0f || viewEvening_ > 0.0f ) {
+        const float target = ( trainWeight > 0.0f ) ? ViewEveningTarget() * trainWeight : 0.0f;
+        viewEvening_ += ( target - viewEvening_ ) * ( std::min )( kViewFollow * dt, 1.0f );
+        if ( !playing || ( target <= 0.0f && viewEvening_ < kMinDirLength ) ) { viewEvening_ = 0.0f; }
+    }
+    eveningSkyOn_ = backLook > 0.0f; // 空の筒は、カメラ反転の時だけ（列車からは、置いてある夕焼けの板がそのまま見える）
+    ApplyEvening(eveningOnBack_ ? ( std::max )( backLook, viewEvening_ ) * eveningStrength_ : 0.0f);
+
     const float now = Time::GetInstance()->GetUnscaledTotalTime();
     const bool cooling = cooldown_ > 0.0f || phase_ != Phase::None;
     // 文字盤は今のカメラの方を向く（回り込みと一緒に回る。編集中に裏から見ている時も裏を向く）
@@ -528,7 +554,82 @@ void WorldFlip::Draw(){
         if ( cutActive_ && sw.pos.z - kDialHalfDepth > cutMinZ_ ) { continue; }
         if ( sw.dial ) { sw.dial->Draw(); }
     }
-    if ( eveningSky_ && evening_ > 0.0f ) { eveningSky_->Draw(); } // 表のカメラからは背中側（回り始めてから見えてくる）
+    if ( eveningSky_ && evening_ > 0.0f && eveningSkyOn_ ) { eveningSky_->Draw(); } // 表のカメラからは背中側（回り始めてから見えてくる）
+}
+
+// 列車のカメラ用：夕焼けの空の板（囲いの手前の辺）が、今の画面にどれだけ映っているか。
+//   画面の上の方へ線を何本か飛ばし、最初に当たる空の板が夕焼けか昼かを数える。
+//   板の低い所に当たった線は、手前の地面を見ているので数えない（見下ろしのカメラでは、空が映らない＝昼のまま）
+float WorldFlip::ViewEveningTarget() const{
+    if ( !context_.camera || !context_.backdrop || !context_.player ) { return 0.0f; }
+    // 空の板 1 枚（世界での箱と、夕焼けの板かどうか）
+    struct Panel {
+        Vector3 lo {};
+        Vector3 hi {};
+        bool evening = false;
+    };
+    std::vector<Panel> panels;
+    const auto& items = context_.backdrop->Items();
+    for ( int i = 0; i < ( int ) items.size(); ++i ) {
+        if ( items[i].model.rfind(kSkyPanelPrefix, 0) != 0 ) { continue; }
+        Panel panel;
+        if ( !context_.backdrop->WorldBounds(i, panel.lo, panel.hi) ) { continue; }
+        panel.evening = ( items[i].model == kEveningSkyPanel );
+        panels.push_back(panel);
+    }
+    if ( panels.empty() ) { return 0.0f; }
+
+    const Matrix4x4& world = context_.camera->GetWorldMatrix();
+    const Vector3 right { world.m[0][0], world.m[0][1], world.m[0][2] };
+    const Vector3 up { world.m[1][0], world.m[1][1], world.m[1][2] };
+    const Vector3 forward { world.m[2][0], world.m[2][1], world.m[2][2] };
+    const Vector3 eye = context_.camera->GetWorldPosition();
+    const float tanY = std::tan(context_.camera->GetFovY() * 0.5f);
+    const float tanX = tanY * context_.camera->GetAspectRatio();
+    const float minY = context_.player->GetPosition().y - kViewGroundDrop;
+
+    int skyHits = 0, eveningHits = 0;
+    for ( int row = 0; row < kViewRows; ++row ) {
+        const float v = Math::Lerp(kViewRowBottom, kViewRowTop, ( float ) row / ( float ) ( kViewRows - 1 ));
+        for ( int column = 0; column < kViewColumns; ++column ) {
+            const float u = ( ( float ) column + 0.5f ) / ( float ) kViewColumns * 2.0f - 1.0f; // 左のはし -1 〜 右のはし 1
+            const Vector3 dir = forward + right * ( u * tanX ) + up * ( v * tanY );
+            const float origin[kAxisCount] = { eye.x, eye.y, eye.z };
+            const float step[kAxisCount] = { dir.x, dir.y, dir.z };
+            float nearest = ( std::numeric_limits<float>::max )();
+            bool nearestEvening = false;
+            for ( const Panel& panel : panels ) { // 線 × 箱（軸ごとの入る所・出る所）
+                const float lo[kAxisCount] = { panel.lo.x, panel.lo.y, panel.lo.z };
+                const float hi[kAxisCount] = { panel.hi.x, panel.hi.y, panel.hi.z };
+                float enter = 0.0f, leave = nearest;
+                bool hit = true;
+                for ( int axis = 0; axis < kAxisCount && hit; ++axis ) {
+                    if ( std::abs(step[axis]) < kMinDirLength ) {
+                        hit = origin[axis] >= lo[axis] && origin[axis] <= hi[axis];
+                        continue;
+                    }
+                    float a = ( lo[axis] - origin[axis] ) / step[axis];
+                    float b = ( hi[axis] - origin[axis] ) / step[axis];
+                    if ( a > b ) { std::swap(a, b); }
+                    enter = ( std::max )( enter, a );
+                    leave = ( std::min )( leave, b );
+                    hit = enter <= leave;
+                }
+                if ( hit && enter > 0.0f && enter < nearest ) { nearest = enter; nearestEvening = panel.evening; }
+            }
+            if ( nearest == ( std::numeric_limits<float>::max )() || eye.y + dir.y * nearest < minY ) { continue; }
+            ++skyHits;
+            if ( nearestEvening ) { ++eveningHits; }
+        }
+    }
+    if ( skyHits == 0 ) { return 0.0f; }
+    const auto smooth = [](float low, float high, float value){
+        const float t = Easing::Clamp01(( value - low ) / ( high - low ));
+        return t * t * ( kSmoothCoeff - 2.0f * t );
+    };
+    const float share = ( float ) eveningHits / ( float ) skyHits;
+    const float visible = ( float ) skyHits / ( float ) ( kViewRows * kViewColumns );
+    return smooth(kViewShareLow, kViewShareHigh, share) * smooth(0.0f, kViewSkyEnough, visible);
 }
 
 // 夕方の度合いを、光（夕日の色・少し暗く）・画面の色（うすく橙）・空に。0 になったら元の光へ戻す

@@ -537,6 +537,9 @@
     <ClCompile Include="game\editor\strip\StripRenderer.cpp">
       <Filter>game\editor\strip</Filter>
     </ClCompile>
+    <ClCompile Include="game\editor\TrainSectionFlagTool.cpp">
+      <Filter>game\editor</Filter>
+    </ClCompile>
     <ClCompile Include="game\effect\PaperFx.cpp">
       <Filter>game\effect</Filter>
     </ClCompile>
@@ -586,6 +589,9 @@
       <Filter>game\enemy</Filter>
     </ClCompile>
     <ClCompile Include="game\enemy\EnemyRailPin.cpp">
+      <Filter>game\enemy</Filter>
+    </ClCompile>
+    <ClCompile Include="game\enemy\EnemyTrainFlyer.cpp">
       <Filter>game\enemy</Filter>
     </ClCompile>
     <ClCompile Include="game\flip\FlipDial.cpp">
@@ -690,6 +696,12 @@
     <ClCompile Include="game\rail\ToyTrain.cpp">
       <Filter>game\rail</Filter>
     </ClCompile>
+    <ClCompile Include="game\rail\TrainRide.cpp">
+      <Filter>game\rail</Filter>
+    </ClCompile>
+    <ClCompile Include="game\rail\TrainRoute.cpp">
+      <Filter>game\rail</Filter>
+    </ClCompile>
     <ClCompile Include="game\rail\TrainVisuals.cpp">
       <Filter>game\rail</Filter>
     </ClCompile>
@@ -733,6 +745,9 @@
       <Filter>game\stage</Filter>
     </ClCompile>
     <ClCompile Include="game\stage\EggFlowerSystem.cpp">
+      <Filter>game\stage</Filter>
+    </ClCompile>
+    <ClCompile Include="game\stage\SeeThroughControl.cpp">
       <Filter>game\stage</Filter>
     </ClCompile>
     <ClCompile Include="game\stage\StageBackdrop.cpp">
@@ -1253,6 +1268,9 @@
     <ClInclude Include="game\editor\strip\StripState.h">
       <Filter>game\editor\strip</Filter>
     </ClInclude>
+    <ClInclude Include="game\editor\TrainSectionFlagTool.h">
+      <Filter>game\editor</Filter>
+    </ClInclude>
     <ClInclude Include="game\effect\PaperFx.h">
       <Filter>game\effect</Filter>
     </ClInclude>
@@ -1302,6 +1320,9 @@
       <Filter>game\enemy</Filter>
     </ClInclude>
     <ClInclude Include="game\enemy\EnemyRailPin.h">
+      <Filter>game\enemy</Filter>
+    </ClInclude>
+    <ClInclude Include="game\enemy\EnemyTrainFlyer.h">
       <Filter>game\enemy</Filter>
     </ClInclude>
     <ClInclude Include="game\flip\FlipDial.h">
@@ -1406,6 +1427,12 @@
     <ClInclude Include="game\rail\ToyTrain.h">
       <Filter>game\rail</Filter>
     </ClInclude>
+    <ClInclude Include="game\rail\TrainRide.h">
+      <Filter>game\rail</Filter>
+    </ClInclude>
+    <ClInclude Include="game\rail\TrainRoute.h">
+      <Filter>game\rail</Filter>
+    </ClInclude>
     <ClInclude Include="game\rail\TrainVisuals.h">
       <Filter>game\rail</Filter>
     </ClInclude>
@@ -1449,6 +1476,9 @@
       <Filter>game\stage</Filter>
     </ClInclude>
     <ClInclude Include="game\stage\EggFlowerSystem.h">
+      <Filter>game\stage</Filter>
+    </ClInclude>
+    <ClInclude Include="game\stage\SeeThroughControl.h">
       <Filter>game\stage</Filter>
     </ClInclude>
     <ClInclude Include="game\stage\StageBackdrop.h">

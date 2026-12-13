@@ -38,6 +38,10 @@ struct LevelEnemyData{
     float bobSpeed      = 2.0f;  // 揺れの速さ
     float biteRange     = -1.0f; // カミバナの噛みつき距離(m)。負=既定
     float scale         = 1.0f;  // 大きさの倍率
+    int   popTrain      = -1;    // 列車で飛び出す敵：この列車（足場のレール番号）がガイドの popDist を通ったら立ち上がる（-1＝ふつうの敵）
+    float popDist       = 0.0f;  // 立ち上がる所（列車のガイドの上の距離 m）
+    float popStay       = 3.0f;  // 立っている時間（秒）。当てないと引っ込む
+    int   popKind       = 0;     // 出方：0＝置いた所で段ボールの板が立ち上がる / 1＝空から列車へ飛んで来て体当たりする
     bool operator==(const LevelEnemyData&) const = default; // 未保存判定（dirty）用
 };
 
@@ -62,6 +66,26 @@ struct LevelCameraZone{
     float   fovDeg    = 45.0f;          // 視野角（度）。45=標準
 };
 
+// 列車カメラの区間：線路（ガイド）の startDist(m) から先は、このカメラになる（RailCamera.sections。並びは始まりの近い順）。
+//   区間より手前は、列車カメラの初めの設定（RailCamera の dist・height など）
+struct TrainCameraSection {
+    static constexpr int kKindOutside = 0; // 外側から追う（列車カメラと同じ計算）
+    static constexpr int kKindTopDown = 1; // 見下ろし（同じ計算で、高い所から近くを見る。高さ・距離の初めの値が違う）
+    static constexpr int kKindFixed   = 2; // 固定：決めた位置（ワールド）から、決めた点を見る
+    static constexpr int kAxes = 3;        // x・y・z
+    float startDist = 0.0f;   // 区間の始まり（ガイドの上の距離 m）
+    int   kind = kKindOutside;
+    float dist = 9.0f;        // 外へ離れる距離(m)（負＝内側）
+    float height = 5.0f;      // 高さ(m)
+    float lookAhead = 5.0f;   // 先を見る距離(m)
+    float centerMix = 0.35f;  // 真ん中へ向ける割合（0＝列車の少し先 / 1＝フィールドの真ん中）
+    float blendSec = 1.5f;    // 前の区間のカメラから移る時間(秒)
+    float fovDeg = 45.0f;     // 視野角（度）
+    float fixedPos[kAxes] = { 0.0f, 0.0f, 0.0f };  // 固定：カメラの位置（ワールド）
+    float fixedLook[kAxes] = { 0.0f, 0.0f, 0.0f }; // 固定：見る点（ワールド）
+    bool operator==(const TrainCameraSection&) const = default;
+};
+
 // レールごとのカメラ（railLines と同じ並び）。enabled のレールに乗った時、追従カメラがこの向き・距離・高さ・画角へ動く。
 //   enabled でないレールに乗ると、いつもの追従（横から）へ戻る。カメラ演出ゾーンは、これより後に効く（ゾーンに入った時に上書き）
 struct RailCamera {
@@ -76,6 +100,26 @@ struct RailCamera {
     float distEnd    = 10.0f;
     float heightEnd  = 3.5f;
     float fovEndDeg  = 45.0f;
+    // 種類：kKindFollow＝いつもの横から追う / kKindTrain＝列車：線路の外側から、フィールドの真ん中の方を向いて追う
+    //   （列車の足場のレールに付ける。列車の時、dist＝列車から外向きに離れる距離・height＝列車からの高さ・fovDeg＝視野角）
+    static constexpr int kKindFollow = 0;
+    static constexpr int kKindTrain  = 1;
+    int   kind = kKindFollow;
+    float lookAhead = 5.0f;   // 列車：進む向きへ、どれだけ先を見るか(m)（的は前から来るので、真横だと見えた時にはもう通り過ぎている）
+    float centerMix = 0.35f;  // 列車：見る所。0＝列車の少し先 / 1＝フィールドの真ん中
+    float blendSec  = 2.0f;   // 列車：乗った・降りた時・駅の画と走る画の間を、回り込みながら移る時間(秒)（長いほど、だんだん寄る）
+    float centerX = 0.0f;     // 列車：フィールドの真ん中のずれ(m)。真ん中は線路の点の平均から自動で決め、ずれる時だけ足す
+    float centerZ = 0.0f;
+    // 列車：駅で止まっている間（乗って発車を待つ間・着いた時）の決まった画。[0]＝はじめの駅（線路のはじめのはし）/ [1]＝おわりの駅。
+    //   位置・見る所は、駅（線路のはしの点）からのずれ(m)。stationShot が 0 の駅では、走っている時と同じカメラのまま
+    static constexpr int kStationCount = 2;
+    int   stationShot[kStationCount] = { 0, 0 };
+    static constexpr int   kStationAxes = 3;              // x・y・z
+    static constexpr float kStationDefaultHeight = 4.0f;  // 決まった画の初めの位置：駅から上へ(m)
+    static constexpr float kStationDefaultBack = -9.0f;   // 同じく、駅から Z の向きへ(m)（いつもの横からのカメラと同じ側）
+    float stationPos[kStationCount][kStationAxes] = { { 0.0f, kStationDefaultHeight, kStationDefaultBack }, { 0.0f, kStationDefaultHeight, kStationDefaultBack } };
+    float stationLook[kStationCount][kStationAxes] = { { 0.0f, 1.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } };
+    std::vector<TrainCameraSection> sections; // 列車：区間ごとのカメラ（無ければ一周ずっと上の設定）
     bool operator==(const RailCamera&) const = default;
 };
 
@@ -90,6 +134,8 @@ struct RailTrain {
     float speed    = 5.0f;   // 走る速さ(m/秒)。出発・到着はなめらかに加速・減速する
     // 後から出現する道（乗ったら出る・レバーで出す）の現れ方：0＝下からせり上がる / 1＝始点から転がって敷かれる / 2＝終点から
     int   appearStyle = 0;
+    // 1＝的当てあり：乗っている間、背景の「列車の的」に当てた数を「的 N / M」で出す（0＝ただ移動するだけの列車）
+    int   targetGame = 0;
     // 線路（ガイド）の点ごとの速さの倍率（1＝そのまま。点と点の間はなめらかにつなぐ。足りない点は 1）
     std::vector<float> speedMuls;
     // 渡し板（列車ではないレールの設定）：このレールを、列車 boardFor の駅の渡し板にする（-1＝しない）。

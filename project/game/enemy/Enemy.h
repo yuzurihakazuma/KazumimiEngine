@@ -13,6 +13,7 @@ class SplineRail;
 }
 class BlockSystem;
 class EnemyBehavior;
+class EnemyTrainFlyer;
 class EnemyHit;
 struct EnemyHitContext;
 
@@ -45,6 +46,16 @@ struct EnemySpawnData {
     float bobSpeed    = 2.0f;    // ふわふわの速さ
     float biteRange   = -1.0f;   // カミバナ：噛みつきが出る距離(m)。負=既定2.6
     float scale       = 1.0f;    // 大きさの倍率（見た目と当たり判定の両方に掛かる）
+
+    // --- 列車で飛び出す敵（列車パート）：ふだんは段ボールの板になって寝ていて、列車が来ると立ち上がる ---
+    int   popTrain    = -1;      // 列車（足場のレール番号）。-1＝ふつうの敵
+    float popDist     = 0.0f;    // 列車がガイドのこの距離(m)を通ったら立ち上がる
+    float popStay     = 3.0f;    // 立っている時間(秒)。当てないと引っ込む（もう一度列車が通るとまた立つ）
+    // 出方：kPopKindBoard＝置いた所で段ボールの板が立ち上がる / kPopKindFly＝空から列車へ飛んで来て、横に並び、体当たりする。
+    //   飛んで来る敵は、列車の足場のレールに置く（distance＝横に並ぶ席・hoverHeight＝屋根からの高さ・popStay＝横に並ぶ秒）
+    static constexpr int kPopKindBoard = 0;
+    static constexpr int kPopKindFly = 1;
+    int   popKind     = kPopKindBoard;
 
     bool operator==(const EnemySpawnData&) const = default; // Undo履歴の変化検知用
 };
@@ -95,7 +106,14 @@ public:
     void Draw();
 
     // --- 状態 ---
-    bool IsAlive() const{ return alive_ && !swallowing_; } // 吸い込み中は踏み・ロック対象外
+    bool IsAlive() const; // 吸い込み中・寝ている飛び出す敵は、踏み・ロック・卵の対象外
+    // 列車で飛び出す敵（EnemySpawnData::popTrain）か。この敵はステージの「倒した敵」には数えず、列車パートの的に数える
+    bool IsPopup() const{ return popTrain_ >= 0; }
+    // そのうち、空から列車へ飛んで来る敵か（EnemySpawnData::kPopKindFly）
+    bool IsTrainFlyer() const{ return flyer_ != nullptr; }
+    int  PopTrain() const{ return popTrain_; }
+    // 飛び出す敵が倒れた（読むと消える。EnemyManager が列車パートへ知らせる）
+    bool ConsumePopDefeat(){ const bool defeated = popDefeated_; popDefeated_ = false; return defeated; }
     void Defeat();                     // 踏まれた・卵や吐き出しが当たった：その場で溶けて消える（溶け終わるまで描く）
     // 何かが当たった：結果は「当たった物の種類 × 敵の種類」で決まる（EnemyHit の説明を参照）
     void ReceiveHit(const EnemyHit& hit, EnemyHitContext& context);
@@ -116,6 +134,8 @@ public:
 
     // 体の中心（ロックオン・演出・舌の狙い先）
     const KazumimiEngine::Vector3& GetPosition() const{ return position_; }
+    // 今の速さ(m/秒)。列車へ飛んで来る敵だけ（列車と一緒に動くので、卵を先回りして投げるのに使う）。ほかの敵は 0
+    KazumimiEngine::Vector3 GetVelocity() const;
     // 体を包む球の半径（演出の大きさ・ロックオンリング用。当たり判定は下のカプセルを使う）
     float     GetRadius() const{ return radius_; }
     const KazumimiEngine::Collider& GetCollider() const{ return collider_; }
@@ -174,6 +194,30 @@ private:
     float     highlightPop_ = 0.0f;       // 狙われた瞬間 1 → 0（ぽんと大きく）
     void TickMelt(float dt);
     void ApplyLook(float squash, float melt); // 見た目の行列と溶け具合（melt 0=そのまま → 1=消えた）
+
+    // --- 列車で飛び出す敵 ---
+    enum class PopPhase { Down, Rising, Up, Lowering }; // 寝ている → 立ち上がる → 立っている → 引っ込む
+    int      popTrain_ = -1;          // 列車（足場のレール）。-1＝ふつうの敵
+    float    popDist_ = 0.0f;         // 立ち上がる所（ガイドの距離）
+    float    popStay_ = 3.0f;         // 立っている時間(秒)
+    float    popUp_ = 0.0f;           // 立ち具合（0＝寝ている → 1＝立った）
+    float    popTimer_ = 0.0f;        // 立ってからの時間(秒)
+    PopPhase popPhase_ = PopPhase::Down;
+    float    popPrevTrainDist_ = -1.0f; // 前のフレームの列車の距離（通り過ぎたかを見る。-1＝まだ見ていない）
+    float    popYaw_ = 0.0f;          // 向き（立ち上がった時に恐竜の方を向く）
+    bool     popDefeated_ = false;
+    std::unique_ptr<KazumimiEngine::Obj3d> popBoard_; // 後ろの段ボールの板
+    void UpdatePopup(const std::vector<KazumimiEngine::SplineRail>& rails, const KazumimiEngine::Vector3& playerPos, float dt);
+    void RearmPopup();                // 倒れた飛び出す敵を、寝た形に戻す（列車が駅に止まっている間）
+    float PopTilt() const;            // 寝ている角度（X 回り。0＝立っている / −90°＝あおむけ）
+    void PlacePopBoard(const KazumimiEngine::Vector3& rotation, float threshold);
+    bool IsBoardPopup() const{ return popTrain_ >= 0 && !flyer_; } // 段ボールの板で立ち上がる方
+
+    // --- 列車へ飛んで来る敵（動きは EnemyTrainFlyer）---
+    std::unique_ptr<EnemyTrainFlyer> flyer_;
+    float flySeat_ = 0.0f;            // 横に並ぶ席（足場の上の距離 m）
+    float flyHeight_ = 0.0f;          // 屋根からの高さ(m)
+    void UpdateFlyer(const std::vector<KazumimiEngine::SplineRail>& rails, const KazumimiEngine::Vector3& playerPos, float dt);
 
     KazumimiEngine::Vector3 footPos_  { 0.0f, 0.0f, 0.0f }; // 足元（モデル原点）
     KazumimiEngine::Vector3 position_ { 0.0f, 0.0f, 0.0f }; // 体の中心

@@ -168,6 +168,7 @@ public:
 	const std::vector<CoinData>& GetEditorCoins() const; // 収集物（コイン）の配置
 	const std::vector<EggFlowerData>& GetEditorEggFlowers() const; // たまご花の配置
 	int  GetEditorEggFlowerVersion() const;  // たまご花の編集の世代番号（変わったらゲーム側が作り直す）
+	int  GetEditorRailCameraVersion() const; // レールのカメラの編集の世代番号（変わったらゲーム側がカメラの値だけ入れ替える）
 	int  GetEditorSelectedEggFlower() const; // 配置エディタで選んでいるたまご花（-1＝なし。Game View で光らせる）
 
 	// --- ブロック（乗れる/ぶつかる1m角。Game Viewペイント配置の橋渡し）---

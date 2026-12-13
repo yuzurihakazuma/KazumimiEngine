@@ -31,6 +31,7 @@ namespace {
     constexpr float kMaxReach      = 30.0f;  // プレイヤーからこれより遠い物は狙えない(m)
     constexpr float kMinDepth      = 0.8f;   // プレイヤーより、カメラから見てこれだけ奥の物だけ（奥へ投げる）
     constexpr float kAssistPixels  = 40.0f;  // カーソルが少し外れていても拾う（画面の画素）
+    constexpr float kTrainAimEdge  = 0.06f;  // 列車の的へ照準を置く時：画面の端からこの割合より内側に映っている物だけ
     constexpr float kEggSpeed      = 19.0f;  // 奥へ投げる卵の速さ(m/s)
     constexpr float kChainReach    = 9.0f;   // はじけた物が次に当たれる距離(m)。最初の 1 回の値
     constexpr float kMomentumKeep  = 0.9f;   // はじけるたびに残る勢い（届く距離・飛ぶ速さ・回る速さが 1 割ずつ落ちる）
@@ -69,6 +70,8 @@ namespace {
     constexpr Vector4 kChipPaperDark  = { 0.65f, 0.63f, 0.60f, 1.0f }; // 粒の色：紙のかけら（暗い）
     constexpr Vector4 kChipPetalPink  = { 1.00f, 0.55f, 0.72f, 1.0f }; // 粒の色：花びら（桃）
     constexpr Vector4 kChipPetalGold  = { 1.00f, 0.75f, 0.30f, 1.0f }; // 粒の色：花びら（黄）
+    constexpr Vector4 kChipConfettiRed  = { 0.95f, 0.30f, 0.26f, 1.0f }; // 粒の色：紙ふぶき（赤）
+    constexpr Vector4 kChipConfettiBlue = { 0.36f, 0.62f, 0.95f, 1.0f }; // 粒の色：紙ふぶき（青）
 
     // 生え戻り
     constexpr int   kRegrowChipCount   = 6;     // 生え戻る時に根元から出る粒の数
@@ -114,6 +117,10 @@ namespace {
     constexpr float    kChipLifeMin     = 0.6f;  // 粒の消えるまでの最小(秒)
     constexpr float    kChipLifeRange   = 0.3f;  // 粒の消えるまでのばらつき(秒)
     constexpr int      kBurstChipBase   = 10;    // はじけた時の粒の数（これにコンボ数×2 を足す）
+    constexpr int      kBigTargetCoins  = 10;    // 大きな的：当てた時に出るコインの数
+    constexpr int      kBigTargetChips  = 40;    // 大きな的：はじけた時の紙ふぶきの数
+    constexpr int      kBigTargetSparks = 24;    // 大きな的：輪に広がる金の粒の数
+    constexpr float    kBigTargetVolume = 0.9f;  // 大きな的：はじける音の大きさ
 
     // はじけた時の演出
     constexpr float   kFlyingBrightness = 1.2f;  // 飛んでいる間の明るさの倍率
@@ -271,6 +278,13 @@ struct EggCombo::TargetStyles {
         void AdjustLooseVelocity(Vector3& velocity, const Vector3& outDir) const override { velocity = Add(Multiply(1.0f, outDir), { 0.0f, kFlowerLooseUp, 0.0f }); }
     };
 
+    // 列車の風船の的：紙ふぶきになってはじけ、たてに回って飛ぶ
+    class Balloon final : public TargetStyle {
+    public:
+        void ChipColors(Vector4& a, Vector4& b) const override { a = kChipConfettiRed; b = kChipConfettiBlue; }
+        Vector3 Spin(float /*side*/) const override { return { kSignSpinX, 0.0f, 0.0f }; }
+    };
+
     // コンボの的：くるくる回って飛ぶ
     class Bullseye final : public TargetStyle {
     public:
@@ -286,7 +300,9 @@ const EggCombo::TargetStyle* EggCombo::TargetStyles::For(const std::string& mode
     static const Sign sign {};
     static const Flower flower {};
     static const Bullseye bullseye {};
+    static const Balloon balloon {};
     if ( model == "combo_target" ) { return &bullseye; }
+    if ( model.rfind("train_target", 0) == 0 ) { return &balloon; }
     if ( model.rfind("tree_", 0) == 0 ) { return &tree; }
     if ( model == "fence_sticks" ) { return &fence; }
     if ( model.rfind("paper_rock_", 0) == 0 ) { return &rock; }
@@ -384,6 +400,7 @@ void EggCombo::BuildTargets(){
     for ( int i = 0; i < ( int ) items.size(); ++i ) {
         if ( items[i].removed ) { continue; }
         const TargetStyle* style = TargetStyles::For(items[i].model);
+        if ( !style && items[i].trainTarget ) { style = TargetStyles::For("sign_arrow"); } // 列車の的の印：家などでも看板と同じに当たる
         if ( !style ) { continue; } // 的にならない物
         Vector3 lo, hi;
         if ( !backdrop_->WorldBounds(i, lo, hi) ) { continue; }
@@ -481,6 +498,35 @@ void EggCombo::SetAimHighlight(int target){
 }
 
 // ===== 狙う =====
+bool EggCombo::NearestTrainTarget(const Camera& camera, float screenWidth, float screenHeight, const Vector3& playerPos,
+                                  float& outX, float& outY, float& outDistance){
+    if ( !backdrop_ ) { return false; }
+    if ( targets_.empty() || builtFor_ != backdrop_->Items().size() ) { BuildTargets(); }
+    const Matrix4x4& viewProjection = camera.GetViewProjectionMatrix();
+    Vector3 forward = Subtract(playerPos, camera.GetWorldPosition());
+    forward.y = 0.0f;
+    forward = Normalize(forward);
+    const auto& items = backdrop_->Items();
+    bool found = false;
+    for ( const Target& target : targets_ ) {
+        if ( target.item < 0 || target.item >= ( int ) items.size() || !items[target.item].trainTarget ) { continue; }
+        if ( !TargetStates::Of(target.state).CanBeHit() || backdrop_->IsRuntimeHidden(target.item) ) { continue; }
+        const Vector3 toTarget = Subtract(target.center, playerPos);
+        const float distance = Length(toTarget);
+        if ( distance > kMaxReach || ( found && distance >= outDistance ) ) { continue; }
+        if ( Dot({ toTarget.x, 0.0f, toTarget.z }, forward) < kMinDepth ) { continue; } // PickForAim と同じ：奥の物だけ
+        Vector2 ndc;
+        if ( !WorldToNdc(target.center, viewProjection, ndc) ) { continue; }
+        const float edge = 1.0f - 2.0f * kTrainAimEdge;
+        if ( std::abs(ndc.x) > edge || std::abs(ndc.y) > edge ) { continue; }
+        outX = ( ndc.x * 0.5f + 0.5f ) * screenWidth;
+        outY = ( 1.0f - ( ndc.y * 0.5f + 0.5f ) ) * screenHeight;
+        outDistance = distance;
+        found = true;
+    }
+    return found;
+}
+
 bool EggCombo::PickForAim(const Camera& camera, float cursorX, float cursorY, float screenWidth, float screenHeight,
                           const Vector3& playerPos, Pick& out){
     if ( !backdrop_ ) { return false; }
@@ -707,6 +753,7 @@ void EggCombo::Burst(int targetIndex, int chainIndex, const Vector3& at, const V
     chain.visited.push_back(targetIndex);
     shownCombo_ = chain.count;
     onComboChanged_.Emit(chain.count);
+    onTargetBurst_.Emit(target.item);
     comboTimer_ = 0.0f;
     comboPop_ = 1.0f;
 
@@ -723,11 +770,21 @@ void EggCombo::Burst(int targetIndex, int chainIndex, const Vector3& at, const V
     backdrop_->SetComboHidden(target.item, true);
     target.state = State::Flying;
 
-    SpawnChips(target, at, kBurstChipBase + chain.count * 2);
-    // 初めて当てた物からはコイン（コンボの数だけ）。金の粒が飛び出す
+    const BackdropItem& burstItem = backdrop_->Items()[target.item];
+    const bool big = burstItem.trainTarget && burstItem.trainBig; // 大きな的：大きくはじけてコインがたくさん
+    SpawnChips(target, at, big ? kBigTargetChips : kBurstChipBase + chain.count * 2);
+    // 初めて当てた物からはコイン（コンボの数だけ。大きな的はたくさん）。金の粒が飛び出す
     if ( !target.rewarded ) {
         target.rewarded = true;
-        if ( coins_ ) { coins_->AddBonus(chain.count, at); } // 当てた所から所持数へ飛ぶ
+        if ( coins_ ) { coins_->AddBonus(big ? kBigTargetCoins : chain.count, at); } // 当てた所から所持数へ飛ぶ
+        if ( big ) {
+            for ( int i = 0; i < kBigTargetSparks; ++i ) {
+                const float a = ( float ) i / static_cast<float>( kBigTargetSparks ) * 2.0f * kPi;
+                eggs_->SpawnPuff(at, { std::cos(a) * kFinaleSparkSpread, kFinaleSparkUp + ( i % kFinaleSparkRows ) * kFinaleSparkUpStep, std::sin(a) * kFinaleSparkSpread },
+                                 kFinaleSparkColor, kFinaleSparkSize, kCoinSparkLife);
+            }
+            AudioManager::GetInstance()->PlayWave("resources/kamishibai/se_pon.wav", false, kBigTargetVolume);
+        }
         for ( int i = 0; i < kCoinSparkBase + chain.count * 2; ++i ) {
             const float a = ( float ) i * kCoinSparkAngle;
             eggs_->SpawnPuff(at, { std::cos(a) * kCoinSparkSpread, kCoinSparkUp + ( i % kCoinSparkRows ) * kCoinSparkUpStep, std::sin(a) * kCoinSparkSpread },

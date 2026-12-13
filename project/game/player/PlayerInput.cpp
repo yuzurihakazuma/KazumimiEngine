@@ -1,6 +1,7 @@
 #include "game/player/PlayerInput.h"
 #include "engine/base/Input.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace KazumimiEngine;
@@ -8,6 +9,10 @@ using namespace KazumimiEngine;
 namespace {
     constexpr float kQuadrantSnap = 0.6f; // 90°の中心からこれ以内なら割り当てを確定(ラジアン。約34°)
     constexpr int kQuadrantCount = 4;     // カメラの向きの区切りの数(90°ごと)
+    constexpr float kScreenAxisKeep = 1.3f;   // 列車の上：歩くキー（A/D か W/S か）を入れ替えるのは、もう片方がこの倍より大きくなってから
+    constexpr float kScreenIntentMin = 0.3f;  // 列車の上：自動操縦の向きがレールにこれ以上沿っていたら歩く
+    constexpr float kScreenOtherMin = 0.4f;   // 列車の上（走行中）：列車が画面でこれ以上斜めに映っていたら、もう片方のキー（A/D に対する W/S）でも歩ける（0.4 で約 24°）
+    constexpr float kScreenSwitchMin = 0.3f;  // 列車の上：乗り換えキーの向きが、となりのレールの方へこれ以上向いていたら乗り換える
 }
 
 // カメラの向き(90°単位)に応じた「実キー → ワールド方向」の割り当て。
@@ -67,6 +72,60 @@ PlayerInput::RailInput PlayerInput::ReadRail(bool horizontalRail) const{
     if ( input->PushKey(( BYTE ) moveMinus) )     result.move      -= 1.0f;
     if ( input->TriggerKey(( BYTE ) switchPlus) )  result.switchDir += 1; // 横レールなら奥(+Z)、縦レールなら右(+X)へ
     if ( input->TriggerKey(( BYTE ) switchMinus) ) result.switchDir -= 1;
+    return result;
+}
+
+PlayerInput::RailInput PlayerInput::ReadRailOnScreen(const Vector3& railTangent, bool horizontalRail, bool running) const{
+    RailInput result;
+    result.alongRail = true;
+    if ( autoPilotActive_ ) {
+        // 自動操縦：ワールドの向きの意思を、レールの進む向きへ写す。乗り換えはふつうの道と同じ
+        const float along = autoPilot_.moveX * railTangent.x + autoPilot_.moveZ * railTangent.z;
+        if ( std::abs(along) > kScreenIntentMin ) { result.move = ( along > 0.0f ) ? 1.0f : -1.0f; }
+        result.switchDir = horizontalRail ? autoPilot_.switchZ : autoPilot_.switchX;
+        return result;
+    }
+    Input* input = Input::GetInstance();
+    // 画面の右＝(cosθ, -sinθ)、画面の奥＝(sinθ, cosθ)（θ＝カメラの向いている方）
+    const float rightX = std::cos(camYaw_), rightZ = -std::sin(camYaw_);
+    const float awayX = std::sin(camYaw_), awayZ = std::cos(camYaw_);
+    const float alongRight = railTangent.x * rightX + railTangent.z * rightZ; // レールが画面の右へどれだけ向いているか
+    const float alongAway = railTangent.x * awayX + railTangent.z * awayZ;    // 同、画面の奥へ
+    // 歩くキーを決める。押している間は変えない（カーブでカメラが回っても、押している向きへ歩き続ける）
+    const bool holding = input->PushKey(DIK_W) || input->PushKey(DIK_A) || input->PushKey(DIK_S) || input->PushKey(DIK_D);
+    if ( !holding ) {
+        if ( screenMoveVertical_ ) {
+            if ( std::abs(alongRight) > std::abs(alongAway) * kScreenAxisKeep ) { screenMoveVertical_ = false; }
+        } else {
+            if ( std::abs(alongAway) > std::abs(alongRight) * kScreenAxisKeep ) { screenMoveVertical_ = true; }
+        }
+        const float along = screenMoveVertical_ ? alongAway : alongRight;
+        screenMoveSign_ = ( along >= 0.0f ) ? 1.0f : -1.0f;
+        // 走っている間は降りられない＝もう片方のキーは空いているので、列車が斜めに映っている時はそれでも歩けるようにする。
+        //   カメラが列車の後ろを回り込む数秒は列車が斜め〜縦に映る。その間「A/D か W/S か」を考えなくても、見えている向きへ押せば歩ける
+        const float other = screenMoveVertical_ ? alongRight : alongAway;
+        screenOtherSign_ = ( running && std::abs(other) > kScreenOtherMin ) ? ( ( other > 0.0f ) ? 1.0f : -1.0f ) : 0.0f;
+    }
+    const int movePlus = screenMoveVertical_ ? DIK_W : DIK_D;
+    const int moveMinus = screenMoveVertical_ ? DIK_S : DIK_A;
+    const int sidePlus = screenMoveVertical_ ? DIK_D : DIK_W; // 画面の右（歩くのが W/S の時）／画面の奥（A/D の時）
+    const int sideMinus = screenMoveVertical_ ? DIK_A : DIK_S;
+    if ( input->PushKey(( BYTE ) movePlus) )  { result.move += screenMoveSign_; }
+    if ( input->PushKey(( BYTE ) moveMinus) ) { result.move -= screenMoveSign_; }
+    if ( screenOtherSign_ != 0.0f ) {
+        if ( input->PushKey(( BYTE ) sidePlus) )  { result.move += screenOtherSign_; }
+        if ( input->PushKey(( BYTE ) sideMinus) ) { result.move -= screenOtherSign_; }
+        result.move = std::clamp(result.move, -1.0f, 1.0f);
+    }
+    // 乗り換え（駅で止まっている時だけ効く）：押したキーの画面の向きを、ふつうの道と同じ「横レールなら奥(+Z)、縦レールなら右(+X)」へ
+    const float sideX = screenMoveVertical_ ? rightX : awayX;
+    const float sideZ = screenMoveVertical_ ? rightZ : awayZ;
+    const float sideAxis = horizontalRail ? sideZ : sideX;
+    if ( std::abs(sideAxis) > kScreenSwitchMin ) {
+        const int sideSign = ( sideAxis > 0.0f ) ? 1 : -1;
+        if ( input->TriggerKey(( BYTE ) sidePlus) )  { result.switchDir += sideSign; }
+        if ( input->TriggerKey(( BYTE ) sideMinus) ) { result.switchDir -= sideSign; }
+    }
     return result;
 }
 

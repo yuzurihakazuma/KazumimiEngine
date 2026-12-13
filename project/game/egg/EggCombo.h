@@ -46,6 +46,8 @@ public:
     void SetOnMaxCombo(std::function<void()> callback){ onMaxCombo_ = std::move(callback); }
     // コンボが伸びた知らせ（引数＝今のコンボ数）。集計係（StageTally）が受け取る
     KazumimiEngine::Signal<int>& OnComboChanged(){ return onComboChanged_; }
+    // 背景の物がはじけた知らせ（引数＝背景の番号。卵が当たった物も、連鎖で当たった物も）。列車の的当て（TrainRide）が数える
+    KazumimiEngine::Signal<int>& OnTargetBurst(){ return onTargetBurst_; }
     // 代役を先に作っておく（初めてのコンボで止まらないように。シーンの読み込みで呼ぶ）
     void Prewarm(uint32_t noiseSrv);
 
@@ -61,6 +63,10 @@ public:
     };
     bool PickForAim(const KazumimiEngine::Camera& camera, float cursorX, float cursorY, float screenWidth, float screenHeight,
                     const KazumimiEngine::Vector3& playerPos, Pick& out);
+    // 列車の的（背景の物の「列車の的」の印）のうち、今当てられて画面に映っている物で、恐竜に一番近い物の画面の位置と距離。
+    //   列車に乗って構えた時、照準をそこから始める（矢印キーで的まで運ばなくても、構えればもう狙えている）
+    bool NearestTrainTarget(const KazumimiEngine::Camera& camera, float screenWidth, float screenHeight,
+                            const KazumimiEngine::Vector3& playerPos, float& outX, float& outY, float& outDistance);
     // 狙っている物を光らせる（構え中は毎フレーム。-1 で消す）。ロックした瞬間に一度だけぽんと大きくなる
     void SetAimHighlight(int target);
     // 投げた卵を的の aimPoint へ向かわせる（AimThrowController が投げた直後に呼ぶ）
@@ -175,6 +181,7 @@ private:
     std::string stage_ = "stage1";
     std::function<void()> onMaxCombo_;
     KazumimiEngine::Signal<int> onComboChanged_;
+    KazumimiEngine::Signal<int> onTargetBurst_;
     int   comboFlowerTotal_ = 0;   // コンボの的の数
     float comboFlowerPop_ = 0.0f;
 };

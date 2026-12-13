@@ -210,6 +210,7 @@ void LevelEditor::LoadAndCreateMap(const std::string& fileName){
 	// 読み込んだ直後が「未保存」扱いにならないよう監視値をここで揃える
 	lastBlockVersion_ = railEditor_->GetBlockVersion();
 	lastEggFlowerVersion_ = railEditor_->GetEggFlowerVersion();
+	lastCameraVersion_ = railEditor_->GetCameraVersion();
 	dirty_ = false;
 
 	++mapLoadVersion_; // シーンが敵を読み直す合図
@@ -277,6 +278,10 @@ void LevelEditor::Update(){
 	}
 	if ( railEditor_ && railEditor_->GetEggFlowerVersion() != lastEggFlowerVersion_ ) {
 		lastEggFlowerVersion_ = railEditor_->GetEggFlowerVersion();
+		dirty_ = true;
+	}
+	if ( railEditor_ && railEditor_->GetCameraVersion() != lastCameraVersion_ ) {
+		lastCameraVersion_ = railEditor_->GetCameraVersion();
 		dirty_ = true;
 	}
 

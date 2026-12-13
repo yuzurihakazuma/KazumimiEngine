@@ -125,6 +125,7 @@ private:
     bool  dirty_ = false;                   // 未保存の変更があるか
     int   lastBlockVersion_ = 0;            // ブロック編集の監視用（変化→dirty_）
     int   lastEggFlowerVersion_ = 0;        // たまご花の編集の監視用（変化→dirty_）
+    int   lastCameraVersion_ = 0;           // レールのカメラの編集の監視用（変化→dirty_）
     bool  autoSave_ = false;                // 自動保存 ON/OFF
     float autoSaveTimer_ = 0.0f;            // 自動保存までのフレームカウンタ
 

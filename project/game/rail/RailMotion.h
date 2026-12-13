@@ -48,6 +48,8 @@ namespace RailMotion {
     //   駅に着いている時は「待ち」、途中は「走っている」扱いにし、その列車の渡し板（ぱたん）も合わせて開け閉めする。
     //   置けた（列車で、線路と駅が決まっている）時は true
     bool PreviewTrain(std::vector<KazumimiEngine::SplineRail>& rails, int trainRail, float t);
+    // 「この区間から走らせる」：列車をガイドの距離 guideDist（負＝元の駅）に置いて、向こうの駅へ走っている状態にする
+    bool StartTrainAt(std::vector<KazumimiEngine::SplineRail>& rails, int trainRail, float guideDist);
     // 列車が駅 station（0＝区間のはじめ側）に止まった時の、足場のはしからはし。列車でない・線路が無い時は false
     bool StationDeck(const std::vector<KazumimiEngine::SplineRail>& rails, int trainRail, int station, KazumimiEngine::Vector3& outA, KazumimiEngine::Vector3& outB);
     // 渡し板のちょうつがいの側と、どちらの駅の板かを決める（SetupTrain の後に1回）。列車で開く折り紙も、どちらの駅かを決める

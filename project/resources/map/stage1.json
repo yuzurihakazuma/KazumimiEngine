@@ -913,6 +913,22 @@
             "rail": 19
         }
     ],
+    "eggFlowers": [
+        {
+            "dist": 0.9,
+            "height": 0.0,
+            "rail": 16,
+            "regrow": 1.0,
+            "side": 0.0
+        },
+        {
+            "dist": 7.1,
+            "height": 0.0,
+            "rail": 16,
+            "regrow": 1.0,
+            "side": 0.0
+        }
+    ],
     "enemies": [
         {
             "biteRange": -1.0,
@@ -977,7 +993,7 @@
             "bobSpeed": 2.0,
             "chaseRange": 0.0,
             "chaseSpeedMul": 1.5,
-            "distance": 31.973709106445313,
+            "distance": 31.973709106445312,
             "hoverHeight": -1.0,
             "name": "",
             "patrol": 1,
@@ -1288,10 +1304,92 @@
             "yaw": 0.0
         },
         {
-            "dist": 10.0,
+            "blendSec": 5.0,
+            "centerMix": 0.35,
+            "centerX": 0.0,
+            "centerZ": 0.0,
+            "dist": 9.0,
             "fov": 45.0,
-            "height": 3.5,
-            "use": 0,
+            "height": 5.0,
+            "kind": 1,
+            "lookAhead": 5.0,
+            "sections": [
+                {
+                    "blendSec": 2.0,
+                    "centerMix": 0.45,
+                    "dist": 11.0,
+                    "fov": 45.0,
+                    "height": 6.5,
+                    "kind": 0,
+                    "lookAhead": 4.0,
+                    "start": 44.0
+                },
+                {
+                    "blendSec": 1.5,
+                    "centerMix": 0.3,
+                    "dist": 9.0,
+                    "fov": 45.0,
+                    "height": 4.5,
+                    "kind": 0,
+                    "lookAhead": 6.0,
+                    "start": 84.0
+                },
+                {
+                    "blendSec": 1.5,
+                    "centerMix": 0.5,
+                    "dist": 12.0,
+                    "fov": 45.0,
+                    "height": 7.0,
+                    "kind": 0,
+                    "lookAhead": 4.0,
+                    "start": 150.0
+                },
+                {
+                    "blendSec": 2.0,
+                    "centerMix": 0.3,
+                    "dist": 8.0,
+                    "fov": 50.0,
+                    "height": 10.0,
+                    "kind": 1,
+                    "lookAhead": 5.0,
+                    "start": 222.0
+                },
+                {
+                    "blendSec": 3.5,
+                    "centerMix": 0.0,
+                    "dist": -9.0,
+                    "fov": 45.0,
+                    "height": 5.0,
+                    "kind": 0,
+                    "lookAhead": 5.0,
+                    "start": 300.0
+                }
+            ],
+            "station0": {
+                "look": [
+                    5.0,
+                    1.0,
+                    0.0
+                ],
+                "pos": [
+                    -4.0,
+                    4.0,
+                    -9.0
+                ]
+            },
+            "station1": {
+                "look": [
+                    -7.75,
+                    1.0,
+                    0.0
+                ],
+                "pos": [
+                    -7.75,
+                    4.0,
+                    -11.0
+                ]
+            },
+            "use": 1,
             "yaw": 0.0
         },
         {
@@ -3682,6 +3780,7 @@
                 1.0,
                 1.0
             ],
+            "targetGame": 1,
             "use": 1
         },
         {
