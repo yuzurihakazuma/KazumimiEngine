@@ -13,7 +13,7 @@
 #include "engine/rail/SplineRail.h" // ブロックのノード錨の更新（弧長の計測）に使う
 #include "engine/utils/Level/RailSplitMerge.h"
 #include "engine/utils/Level/FoldLayout.h"
-#include "engine/utils/EditorManager.h" // パネル「列車の敵」を開く
+#include "engine/utils/EditorManager.h" // 配置ビュー（展開図）を開く
 
 namespace KazumimiEngine {
 
@@ -6404,12 +6404,6 @@ void RailEditor::DrawItemWindow(){
 			ImGui::Text("コイン: マップ全体 %d枚", ( int ) data_->coins.size());
 		}
 	}
-	// ブロックの下に続けて：ゲーム側の見出し「列車の敵」「道のウェーブ」（game/editor/WaveSections が毎フレーム頼む）
-	if ( itemWindowExtra_ ) {
-		const std::function<void()> draw = std::move(itemWindowExtra_);
-		itemWindowExtra_ = nullptr;
-		draw();
-	}
 	ImGui::End();
 #endif
 }
@@ -6638,19 +6632,18 @@ void RailEditor::SortTrainWaves(){
 }
 
 // 列車の敵のウェーブ：線路（ガイド）の「出る所」を列車が通ると、敵がその場で生まれる。敵はステージには置かない。
-//   編集はパネル「列車の敵」（game/editor/TrainWavePanel）でする。ここは数のまとめと、パネルを開くボタンだけ
+//   編集は配置ビュー（展開図）の道具「ウェーブ」でする（game/editor/strip/StripWaveTool）。ここは数のまとめと、展開図を開くボタンだけ
 void RailEditor::DrawTrainWaves(const RailTrain& train){
 #ifdef USE_IMGUI
 	ImGui::SeparatorText("列車の敵（ウェーブ）");
 	int total = 0;
 	for ( const TrainWave& wave : train.waves ) { total += std::clamp(wave.count, 1, TrainWave::kMaxCount); }
 	ImGui::Text("列車の敵：一周で %d 体（ウェーブ %d 個）", total, ( int ) train.waves.size());
-	if ( ImGui::Button("配置エディタの「列車の敵」で編集する##trainWave") ) {
-		EditorManager::GetInstance()->SetPanelVisible(EditorManager::Panel_Items, true);
-		ImGui::SetWindowFocus("配置エディタ (Coin/Block)");
-		RequestWaveSection(kWaveSectionTrain);
+	if ( ImGui::Button("展開図（配置ビュー）で編集する##trainWave") ) {
+		EditorManager::GetInstance()->SetPanelVisible(EditorManager::Panel_Layout, true);
+		RequestWaveEdit(currentEditRailIndex_);
 	}
-	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("配置エディタの下の方にある見出し「列車の敵」を開く（出る所・敵の種類・数・1 体ずつの置き場所）。\n走っている途中に「今の所に足す」「今すぐ出す」もできる"); }
+	if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("配置ビュー（展開図）に、この列車の線路を開いて、道具「ウェーブ」にする。\n展開図の上で、出る所を置く・動かす・消す。右に、敵の種類・数・1 体ずつの置き場所が出る。\n走っている途中に「今の所に足す」「今すぐ出す」もできる"); }
 #else
 	( void ) train;
 #endif

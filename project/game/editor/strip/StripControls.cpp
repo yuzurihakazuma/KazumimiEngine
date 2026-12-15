@@ -209,6 +209,16 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
     ImGui::RadioButton("コイン (C)", &toolIndex, 2);
     SameLineIfFits("たまご花 (H)", radioExtra, rowRight);
     ImGui::RadioButton("たまご花 (H)", &toolIndex, 3);
+    // 道具「ウェーブ」だけは、プレイ中も選べる（走りながら・戦いながら直すため）
+    ImGui::EndDisabled();
+    SameLineIfFits("ウェーブ (W)", radioExtra, rowRight);
+    ImGui::RadioButton("ウェーブ (W)", &toolIndex, 4);
+    if ( ImGui::IsItemHovered() ) {
+        ImGui::SetTooltip("その場で生まれる敵（ステージには置かない）を、展開図に置く。\n"
+            "歩く道＝合図（恐竜が来たら、敵が組ごとに出る） / 列車の線路＝列車のウェーブ（列車が通ったら出る）\n"
+            "プレイ中も使える");
+    }
+    ImGui::BeginDisabled(!context.editable);
     // 道具が変わった時の「途中の操作をやめる」は、変化を見た RailStripPanel が行う
     state.tool = ( StripTool ) toolIndex;
 
@@ -231,6 +241,10 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
         }
     } else if ( state.tool == StripTool::Flower ) {
         ImGui::TextDisabled("卵が何度でも実る花（触れると卵が 1 個増える）。高さはマウスの位置の段の床");
+    } else if ( state.tool == StripTool::Wave ) {
+        ImGui::EndDisabled(); // 説明は、プレイ中も薄くしない
+        ImGui::TextWrapped("クリック＝置く / 旗をドラッグ＝動かす / 右クリック＝消す。選んだ物の敵の丸もドラッグできます");
+        ImGui::BeginDisabled(!context.editable);
     } else {
         ImGui::TextDisabled("高さはマウスの位置で決まります");
     }
@@ -264,7 +278,8 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
     if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) {
         ImGui::SetTooltip(state.tool == StripTool::Enemy
             ? "敵の配置と設定だけを戻す/やり直す（敵エディタの「元に戻す」と同じ履歴）"
-            : "ブロック・コイン・たまご花・レールの編集を戻す/やり直す（Ctrl+Z / Ctrl+Y と同じ履歴）");
+            : "ブロック・コイン・たまご花・道のウェーブ（合図）・レールの編集を戻す/やり直す（Ctrl+Z / Ctrl+Y と同じ履歴）\n"
+              "※列車のウェーブは戻せません");
     }
 
     ImGui::EndDisabled();
@@ -285,13 +300,17 @@ void StripControls::DrawToolbar(const StripContext& context, StripState& state) 
             "【コイン】左クリック=置く（高さはマウスの位置） / ドラッグ=移動 / 右クリック=消す\n"
             "【たまご花】左クリック=置く（高さはマウスの段の床） / ドラッグ=移動 / 右クリック=消す\n"
             "　　　　　　触った花は配置エディタの「たまご花」で選ばれる（横のずれ・育つ時間はそこで）\n"
+            "【ウェーブ】その場で生まれる敵。歩く道＝合図（恐竜が来たら組ごとに出る）/ 列車の線路＝列車のウェーブ\n"
+            "　　　　　　左クリック=置く / 旗をドラッグ=動かす / 右クリック=消す / 細かい設定は右の列\n"
+            "　　　　　　選んだ合図：道の上のつまみ=広さ / 敵の丸=出す所（1 体目）・間隔（2 体目から）\n"
+            "　　　　　　選んだ列車のウェーブ：敵の丸=その敵の前後と高さ（横から見た形）\n"
             "【共通】ホイール=拡大 / 中ボタンドラッグ=表示を動かす / F=カメラを指している場所へ\n"
             "　　　　Alt を押している間は 0.5m 刻みに吸着しない（敵・コイン）\n"
-            "　　　　B / E / C / H=道具の切り替え / 下の帯の「<R3」「R5>」「→R8」=つながっているレールを開く");
+            "　　　　B / E / C / H / W=道具の切り替え / 下の帯の「<R3」「R5>」「→R8」=つながっているレールを開く");
     }
 
     if ( !context.editable ) {
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "プレイ中は見るだけです");
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "プレイ中は見るだけです（ウェーブだけ直せます）");
     }
 #else
     ( void ) context; ( void ) state;

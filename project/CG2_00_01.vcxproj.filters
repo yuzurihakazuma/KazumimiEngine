@@ -555,6 +555,12 @@
     <ClCompile Include="game\editor\strip\StripRenderer.cpp">
       <Filter>game\editor\strip</Filter>
     </ClCompile>
+    <ClCompile Include="game\editor\strip\StripWaveShapes.cpp">
+      <Filter>game\editor\strip</Filter>
+    </ClCompile>
+    <ClCompile Include="game\editor\strip\StripWaveTool.cpp">
+      <Filter>game\editor\strip</Filter>
+    </ClCompile>
     <ClCompile Include="game\editor\TrainSectionFlagTool.cpp">
       <Filter>game\editor</Filter>
     </ClCompile>
@@ -564,7 +570,7 @@
     <ClCompile Include="game\editor\TrainWavePanel.cpp">
       <Filter>game\editor</Filter>
     </ClCompile>
-    <ClCompile Include="game\editor\WaveSections.cpp">
+    <ClCompile Include="game\editor\WaveSettings.cpp">
       <Filter>game\editor</Filter>
     </ClCompile>
     <ClCompile Include="game\effect\PaperFx.cpp">
@@ -1334,6 +1340,12 @@
     <ClInclude Include="game\editor\strip\StripState.h">
       <Filter>game\editor\strip</Filter>
     </ClInclude>
+    <ClInclude Include="game\editor\strip\StripWaveShapes.h">
+      <Filter>game\editor\strip</Filter>
+    </ClInclude>
+    <ClInclude Include="game\editor\strip\StripWaveTool.h">
+      <Filter>game\editor\strip</Filter>
+    </ClInclude>
     <ClInclude Include="game\editor\TrainSectionFlagTool.h">
       <Filter>game\editor</Filter>
     </ClInclude>
@@ -1343,7 +1355,10 @@
     <ClInclude Include="game\editor\TrainWavePanel.h">
       <Filter>game\editor</Filter>
     </ClInclude>
-    <ClInclude Include="game\editor\WaveSections.h">
+    <ClInclude Include="game\editor\WaveColors.h">
+      <Filter>game\editor</Filter>
+    </ClInclude>
+    <ClInclude Include="game\editor\WaveSettings.h">
       <Filter>game\editor</Filter>
     </ClInclude>
     <ClInclude Include="game\effect\PaperFx.h">

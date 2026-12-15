@@ -38,6 +38,9 @@ public:
                                int draggedFlower, const KazumimiEngine::EggFlowerData& draggedData);
     // 敵（体・番号と名前・動ける範囲）
     static void DrawEnemies(const StripContext& context, const StripState& state, const StripLayout& layout);
+    // 敵のウェーブ：歩く道＝合図の旗・広さ・敵が出る場所 / 列車の線路＝ウェーブの旗・列車の今の位置・選んだウェーブの敵（横から見た形）。
+    //   道具「ウェーブ」でない間は薄く描く
+    static void DrawWaves(const StripContext& context, const StripState& state, const StripLayout& layout);
     // 段の番号。横へスクロールしても見えるよう、表示の左端に固定して描く
     static void DrawLevelLabels(const StripLayout& layout);
 };

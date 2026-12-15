@@ -6,6 +6,7 @@
 #include "externals/imgui/imgui.h"
 #include "game/editor/strip/StripCommon.h"
 #include "game/editor/strip/StripRenderer.h"
+#include "game/editor/strip/StripWaveShapes.h"
 #include "game/enemy/EnemyEditor.h"
 
 #include <algorithm>
@@ -62,6 +63,27 @@ StripLayout StripCanvas::MeasureLayout(const StripContext& context, StripState& 
     }
     for ( const EggFlowerData& flower : context.railEditor->GetEggFlowers() ) {
         if ( flower.rail == state.currentRail ) { highestLevel = ( std::max )( highestLevel, ( int ) std::ceil(flower.height) + 1 ); }
+    }
+    // 道具「ウェーブ」：敵が出る場所の丸（浮いている敵・列車の高い所の敵）も隠れないようにする
+    if ( state.tool == StripTool::Wave ) {
+        const stripwave::Target target = stripwave::TargetOf(*context.rails, *context.railEditor, state.currentRail);
+        std::vector<stripwave::Ghost> ghosts;
+        if ( target.trainRail < 0 ) {
+            for ( const PathWaveData& zone : context.railEditor->GetPathWaves() ) {
+                if ( zone.rail != state.currentRail ) continue;
+                const std::vector<stripwave::Ghost> zoneGhosts = stripwave::PathGhosts(zone, layout.railLength, layout.cellPx);
+                ghosts.insert(ghosts.end(), zoneGhosts.begin(), zoneGhosts.end());
+            }
+        } else if ( target.onGuide ) {
+            const auto& waves = context.railEditor->GetRailTrains()[target.trainRail].waves;
+            const int selected = context.railEditor->GetSelectedTrainWaveOf(target.trainRail);
+            if ( selected >= 0 && selected < ( int ) waves.size() ) {
+                ghosts = stripwave::TrainGhosts(waves[selected], selected, target, layout.railLength, layout.cellPx);
+            }
+        }
+        for ( const stripwave::Ghost& ghost : ghosts ) {
+            highestLevel = ( std::max )( highestLevel, ( int ) std::ceil(ghost.height + ghost.bodyHalf) );
+        }
     }
     int levels = std::clamp(( std::max )( state.visibleLevels, highestLevel ), 1, kMaxLevels);
     // 操作の途中は段数を変えない。段数が変わるとマス目全体が上下にずれ、止まっているマウスの下へ別のマスが来る
@@ -161,12 +183,14 @@ StripCanvas::RailRequest StripCanvas::Draw(const StripContext& context, StripSta
     StripRenderer::DrawCoins(context, state, layout, coinTool_.DraggedCoin(), coinTool_.DraggedData());
     StripRenderer::DrawEggFlowers(context, state, layout, flowerTool_.DraggedFlower(), flowerTool_.DraggedData());
     StripRenderer::DrawEnemies(context, state, layout);
+    StripRenderer::DrawWaves(context, state, layout);
 
     // --- 操作 ---
     //   レールのつながりのラベルの上では道具を動かさない（ラベルのクリックでレールを移る時に、
     //   前のレールへブロックや敵が置かれてしまわないように）
     const bool toolHovered = hovered && !links.overLabel;
-    if ( context.editable ) {
+    // 道具「ウェーブ」だけは、プレイ中も使える（走りながら・戦いながら直す。次に出る敵から効く）
+    if ( context.editable || state.tool == StripTool::Wave ) {
         // 選んでいる道具を動かす（道具の種類では分岐しない。true が返ったら、途中の操作を全部やめる）
         IStripTool* tool = Tools()[static_cast<size_t>( state.tool )];
         if ( tool->Update(context, state, layout, toolHovered) ) { CancelInteractions(); }
@@ -222,6 +246,7 @@ void StripCanvas::HandleKeys(const StripContext& context, StripState& state, con
             if ( ImGui::IsKeyPressed(ImGuiKey_E, false) ) { requested = StripTool::Enemy; }
             if ( ImGui::IsKeyPressed(ImGuiKey_C, false) ) { requested = StripTool::Coin; }
             if ( ImGui::IsKeyPressed(ImGuiKey_H, false) ) { requested = StripTool::Flower; } // H＝花
+            if ( ImGui::IsKeyPressed(ImGuiKey_W, false) ) { requested = StripTool::Wave; }   // W＝ウェーブ
             if ( requested != state.tool ) { state.tool = requested; CancelInteractions(); }
 
             // 数字キー：置く物の種類（ブロック 1〜9 / 敵 1〜4）

@@ -6,6 +6,7 @@
 #include "game/editor/strip/StripEnemyTool.h"
 #include "game/editor/strip/StripLayout.h"
 #include "game/editor/strip/StripState.h"
+#include "game/editor/strip/StripWaveTool.h"
 
 #include <array>
 
@@ -16,7 +17,7 @@
 //   ・StripRenderer で描き、選んでいる道具（ブロック/敵/コイン）を動かす
 //   ・キー操作（道具・種類・横の位置・F・Esc・敵の Ctrl+Z）、中ボタンドラッグとホイールでの表示の移動・拡大
 //   ・下の説明行（いま指している場所）
-//   3つの道具はここが持つ。途中の操作（塗り・ドラッグ・表示の移動）をまとめてやめる窓口もここ
+//   道具はここが持つ。途中の操作（塗り・ドラッグ・表示の移動）をまとめてやめる窓口もここ
 // =====================================================================
 class StripCanvas {
 public:
@@ -53,14 +54,15 @@ private:
     void DrawStatusLine(const StripState& state, const StripLayout& layout, const Hover& hover) const;
 
     // 道具（StripTool の番号と同じ並び）。使う時は、基底のポインタで Update / Cancel / IsBusy を呼ぶ
-    static constexpr int kToolCount = 4;
-    std::array<IStripTool*, kToolCount> Tools() { return { &blockTool_, &enemyTool_, &coinTool_, &flowerTool_ }; }
-    std::array<const IStripTool*, kToolCount> Tools() const { return { &blockTool_, &enemyTool_, &coinTool_, &flowerTool_ }; }
+    static constexpr int kToolCount = 5;
+    std::array<IStripTool*, kToolCount> Tools() { return { &blockTool_, &enemyTool_, &coinTool_, &flowerTool_, &waveTool_ }; }
+    std::array<const IStripTool*, kToolCount> Tools() const { return { &blockTool_, &enemyTool_, &coinTool_, &flowerTool_, &waveTool_ }; }
 
     StripBlockTool blockTool_;
     StripEnemyTool enemyTool_;
     StripCoinTool  coinTool_;
     StripFlowerTool flowerTool_;
+    StripWaveTool  waveTool_;
 
     bool  panning_ = false;           // 中ボタンドラッグで表示を動かしている
     float canvasViewWidth_ = 0.0f;    // 展開図の見えている幅（「全体」ボタンの拡大率の計算用。前のフレームの値）

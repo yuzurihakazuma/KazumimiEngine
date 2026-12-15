@@ -1,7 +1,7 @@
 #pragma once
 #include "game/enemy/Enemy.h"
 
-enum class StripTool { Block, Enemy, Coin, Flower };
+enum class StripTool { Block, Enemy, Coin, Flower, Wave };
 
 // =====================================================================
 //  StripState：配置ビュー（レール展開図）の部品どうしで共有する状態
@@ -35,6 +35,8 @@ struct StripState {
     int   focusRail = 0;
     float focusDist = 0.0f, focusHeight = 0.0f;
     bool  openEnemyPanelPending = false;
+    // --- 展開図の中からの頼み ---
+    int   requestRail = -1;          // このレールを開いてほしい（-1＝なし。道具「ウェーブ」と、その設定の列から。次のフレームに開く）
 
     // 「カメラをここへ」を要求する（シーンが ConsumeFocusRequest で取り出す）
     void RequestFocus(int rail, float dist, float height){

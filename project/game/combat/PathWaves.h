@@ -16,7 +16,7 @@ class EnemyManager;
 //   ・敵はステージには置かない（EnemyManager::SpawnPathEnemy がその場で生む。「置いた敵」の数にも入れない）
 //   ・戦っている途中に遠くへ離れると、敵は帰って、合図は「待っている」へ戻る（もう一度来ると、1 組目から）
 //   ・合図ごとに別々に進む。HUD（右上の「倒した数 / 全部」）には、いちばん新しく始まった合図を出す
-//   ・配置エディタの見出し「道のウェーブ」から、今すぐ始める（StartNow）・待っている所へ戻す（Rearm）もできる
+//   ・配置ビュー（展開図）の道具「ウェーブ」の設定から、今すぐ始める（StartNow）・待っている所へ戻す（Rearm）もできる
 //  持ち主は EggBattle（列車パートの進行 TrainRide と同じ並び）
 // =====================================================================
 class PathWaves {
@@ -52,7 +52,7 @@ public:
     KazumimiEngine::Signal<int, int>& OnStepStarted(){ return onStepStarted_; } // 組の敵が出た（合図の番号・組の番号）
     KazumimiEngine::Signal<int>& OnCleared(){ return onCleared_; }               // 最後の組まで倒した（ごほうびのコインの数）
 
-    // --- エディタ（配置エディタの見出し「道のウェーブ」）---
+    // --- エディタ（配置ビュー＝展開図の道具「ウェーブ」の設定）---
     State StateOf(int zone) const;
     int   StepOf(int zone) const;      // 今の組（0 から。戦っていない時は -1）
     int   RemainingOf(int zone) const; // 今の組の、まだ倒していない数

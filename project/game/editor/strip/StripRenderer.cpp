@@ -3,7 +3,11 @@
 #include "engine/rail/SplineRail.h"
 #include "engine/utils/Level/RailEditor.h"
 #include "externals/imgui/imgui.h"
+#include "game/combat/EggBattle.h"
+#include "game/combat/PathWaves.h"
+#include "game/editor/WaveColors.h"
 #include "game/editor/strip/StripCommon.h"
+#include "game/editor/strip/StripWaveShapes.h"
 #include "game/enemy/EnemyEditor.h"
 #include "game/stage/BlockSystem.h"
 
@@ -417,6 +421,150 @@ void StripRenderer::DrawEnemies(const StripContext& context, const StripState& s
         draw->AddRectFilled({ textPos.x - 2.0f, textPos.y }, { textPos.x + size.x + 2.0f, textPos.y + size.y },
                             isSelected ? IM_COL32(20, 70, 120, 230) : IM_COL32(0, 0, 0, 150), 2.0f);
         draw->AddText(textPos, IM_COL32(255, 255, 255, 255), label);
+    }
+#else
+    ( void ) context; ( void ) state; ( void ) layout;
+#endif
+}
+
+// ----------------------------------------------------------------
+//  敵のウェーブ（その場で生まれる敵。ステージには置かない）
+//   歩く道＝合図の旗・広さ・敵が出る場所 / 列車の線路＝ウェーブの旗・列車の今の位置・選んだウェーブの敵
+// ----------------------------------------------------------------
+namespace {
+#ifdef USE_IMGUI
+    constexpr int   kWaveDimAlpha = 80;       // 道具「ウェーブ」でない間の濃さ
+    constexpr int   kGhostAlpha = 215;        // 選んでいる物の、敵の丸の濃さ
+    constexpr int   kGhostOtherAlpha = 85;    // 選んでいない合図の、敵の丸の濃さ
+    constexpr float kFiredRate = 0.35f;       // この周にもう出たウェーブの濃さ（掛ける）
+    constexpr float kDeckBarPx = 4.0f;        // 列車の足場の帯の太さ(px)
+    constexpr float kTrainMarkPx = 7.0f;      // 列車の今の位置の三角の大きさ(px)
+
+    ImU32 WaveColor(const Vector4& color, int alpha){
+        return IM_COL32(( int ) ( color.x * 255.0f ), ( int ) ( color.y * 255.0f ), ( int ) ( color.z * 255.0f ), alpha);
+    }
+    // 旗：竿と、先のひし形（選んでいれば白い枠）。右に小さく文字
+    void DrawWavePole(ImDrawList* draw, const StripLayout& layout, float dist, ImU32 color, bool chosen, const char* text, int alpha){
+        const float x = layout.DistToX(ShownDist(dist, layout.railLength));
+        const float top = layout.HeightToY(( float ) layout.levels) + stripwave::kHeadDropPx;
+        const float half = stripwave::kHeadHalfPx;
+        draw->AddLine({ x, top }, { x, layout.groundY }, color, chosen ? 2.5f : 1.5f);
+        draw->AddQuadFilled({ x, top - half }, { x + half, top }, { x, top + half }, { x - half, top }, color);
+        if ( chosen ) { draw->AddQuad({ x, top - half }, { x + half, top }, { x, top + half }, { x - half, top }, IM_COL32(255, 255, 255, alpha), 2.0f); }
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        const ImVec2 textPos { x + half + 3.0f, top - size.y * 0.5f };
+        draw->AddRectFilled({ textPos.x - 2.0f, textPos.y }, { textPos.x + size.x + 2.0f, textPos.y + size.y }, IM_COL32(0, 0, 0, alpha * 150 / 255), 2.0f);
+        draw->AddText(textPos, chosen ? IM_COL32(255, 255, 255, alpha) : color, text);
+    }
+    // 敵が出る場所の丸（中＝敵の種類の色・ふち＝組や飛び方の色・文字＝番号）
+    void DrawWaveGhost(ImDrawList* draw, const StripLayout& layout, const stripwave::Ghost& ghost, ImU32 rim, int number, int alpha){
+        const ImVec2 center { layout.DistToX(ghost.dist), layout.HeightToY(ghost.height) };
+        const EnemyType type = static_cast<EnemyType>( std::clamp(ghost.type, 0, static_cast<int>( EnemyType::Thrower )) );
+        // 浮いている敵は、足元の位置が分かるよう道まで点線を下ろす
+        for ( float y = center.y + ghost.radiusPx; y < layout.groundY; y += 6.0f ) {
+            draw->AddLine({ center.x, y }, { center.x, ( std::min )( y + 3.0f, layout.groundY ) }, IM_COL32(255, 255, 255, alpha * 90 / 255));
+        }
+        draw->AddCircleFilled(center, ghost.radiusPx, EnemyColor(type, alpha * 150 / 255), 20);
+        draw->AddCircle(center, ghost.radiusPx, rim, 20, 2.0f);
+        char text[8];
+        std::snprintf(text, sizeof(text), "%d", number);
+        AddTextCentered(draw, center, IM_COL32(255, 255, 255, alpha), text);
+    }
+#endif
+}
+
+void StripRenderer::DrawWaves(const StripContext& context, const StripState& state, const StripLayout& layout){
+#ifdef USE_IMGUI
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const RailEditor& editor = *context.railEditor;
+    const bool active = ( state.tool == StripTool::Wave );
+    const int alpha = active ? 255 : kWaveDimAlpha;
+    const stripwave::Target target = stripwave::TargetOf(*context.rails, editor, state.currentRail);
+    const float levelsTop = layout.HeightToY(( float ) layout.levels);
+
+    // ---- 歩く道：合図 ----
+    if ( target.trainRail < 0 ) {
+        const auto& zones = editor.GetPathWaves();
+        const int selected = editor.GetSelectedPathWave();
+        for ( int i = 0; i < ( int ) zones.size(); ++i ) {
+            const PathWaveData& zone = zones[i];
+            if ( zone.rail != state.currentRail ) continue;
+            const bool chosen = active && ( i == selected );
+            // 今の様子の色（プレイ中）：待っている＝オレンジ / 敵が出ている＝赤 / 終わった＝灰色
+            PathWaves::State waveState = PathWaves::State::Waiting;
+            if ( context.hasPlayer && context.battle ) { waveState = context.battle->PathWaveState(i); }
+            const Vector4& stateColor = ( waveState == PathWaves::State::Fighting ) ? wavecolor::kFighting
+                : ( waveState == PathWaves::State::Cleared ) ? wavecolor::kCleared : wavecolor::kWaiting;
+            const ImU32 color = WaveColor(stateColor, alpha);
+            // 合図の広さ：道の帯を塗り、上へ薄い柱を立てる（恐竜がこの中へ入ったら始まる）
+            const float left = layout.DistToX(std::clamp(zone.dist - zone.range, 0.0f, layout.railLength));
+            const float right = layout.DistToX(std::clamp(zone.dist + zone.range, 0.0f, layout.railLength));
+            draw->AddRectFilled({ left, levelsTop }, { right, layout.groundY }, WaveColor(stateColor, chosen ? 34 : 16));
+            draw->AddRectFilled({ left, layout.groundY }, { right, layout.groundY + kGroundHeight }, WaveColor(stateColor, alpha * 170 / 255));
+            if ( chosen ) { // 広さの端のつまみ
+                for ( float x : { left, right } ) {
+                    draw->AddRectFilled({ x - 2.0f, layout.groundY - stripwave::kEdgeTallPx }, { x + 2.0f, layout.groundY + kGroundHeight }, color, 1.0f);
+                }
+            }
+            // 敵が出る場所（ふちの色＝組）
+            const std::vector<stripwave::Ghost> ghosts = stripwave::PathGhosts(zone, layout.railLength, layout.cellPx);
+            const int ghostAlpha = chosen ? kGhostAlpha : ( active ? kGhostOtherAlpha : kWaveDimAlpha / 2 );
+            for ( const stripwave::Ghost& ghost : ghosts ) {
+                DrawWaveGhost(draw, layout, ghost, WaveColor(wavecolor::Step(ghost.group), ghostAlpha), ghost.group + 1, ghostAlpha);
+            }
+            char text[48];
+            std::snprintf(text, sizeof(text), "合図%d　%d組・%d体", i + 1, ( int ) zone.steps.size(), PathWaves::TotalOf(zone));
+            DrawWavePole(draw, layout, zone.dist, color, chosen, text, alpha);
+        }
+        return;
+    }
+
+    // ---- 列車（足場）：ここには置けない ----
+    if ( !target.onGuide ) {
+        if ( active ) {
+            char text[96];
+            std::snprintf(text, sizeof(text), "列車のウェーブは、線路（Rail %d）の展開図に置きます（クリックで開く）", target.guideRail);
+            draw->AddText({ layout.DistToX(0.0f) + 6.0f, levelsTop + 4.0f }, IM_COL32(255, 220, 120, 255), text);
+        }
+        return;
+    }
+
+    // ---- 列車の線路：ウェーブ ----
+    const auto& waves = editor.GetRailTrains()[target.trainRail].waves;
+    const int selected = editor.GetSelectedTrainWaveOf(target.trainRail);
+    const bool running = context.hasPlayer && context.battle && context.battle->TrainRideRail() == target.trainRail && context.battle->TrainRunning();
+    for ( int i = 0; i < ( int ) waves.size(); ++i ) {
+        const TrainWave& wave = waves[i];
+        const bool chosen = active && ( i == selected );
+        const bool fired = running && context.battle->TrainWaveFired(i);
+        const Vector4& moveColor = wavecolor::Move(wave.move);
+        const int waveAlpha = fired ? ( int ) ( ( float ) alpha * kFiredRate ) : alpha;
+        if ( chosen ) {
+            // その時の列車（足場の長さ）と、敵が出る場所（横から見た形。ふち：オレンジ＝自分で置いた・青＝自動）
+            const float half = target.deckLength * 0.5f;
+            draw->AddRectFilled({ layout.DistToX(std::clamp(wave.dist - half, 0.0f, layout.railLength)), layout.groundY - kDeckBarPx },
+                                { layout.DistToX(std::clamp(wave.dist + half, 0.0f, layout.railLength)), layout.groundY }, IM_COL32(200, 80, 70, 255));
+            const std::vector<stripwave::Ghost> ghosts = stripwave::TrainGhosts(wave, i, target, layout.railLength, layout.cellPx);
+            for ( const stripwave::Ghost& ghost : ghosts ) {
+                DrawWaveGhost(draw, layout, ghost, ghost.manual ? IM_COL32(255, 160, 60, kGhostAlpha) : IM_COL32(120, 150, 190, kGhostAlpha),
+                              ghost.member + 1, kGhostAlpha);
+            }
+        }
+        char text[32];
+        std::snprintf(text, sizeof(text), "%d　×%d", i + 1, std::clamp(wave.count, 1, TrainWave::kMaxCount));
+        DrawWavePole(draw, layout, wave.dist, WaveColor(moveColor, waveAlpha), chosen, text, waveAlpha);
+    }
+    // 列車の今の位置（黄色い三角）
+    {
+        const float x = layout.DistToX(ShownDist(target.trainDist, layout.railLength));
+        const float y = layout.groundY + kGroundHeight;
+        const ImU32 color = IM_COL32(255, 235, 120, alpha);
+        draw->AddTriangleFilled({ x, y }, { x - kTrainMarkPx, y + kTrainMarkPx * 1.5f }, { x + kTrainMarkPx, y + kTrainMarkPx * 1.5f }, color);
+        if ( running ) { draw->AddLine({ x, levelsTop }, { x, y }, color, 1.0f); }
+    }
+    if ( active && !target.targetGame ) {
+        draw->AddText({ layout.DistToX(0.0f) + 6.0f, levelsTop + 4.0f }, IM_COL32(255, 220, 120, 255),
+                      "この列車は「敵と撃ち合う」になっていません（右の設定でチェックを入れると、ウェーブを置けます）");
     }
 #else
     ( void ) context; ( void ) state; ( void ) layout;

@@ -420,7 +420,9 @@ exit 0</Command>
     <ClCompile Include="game\editor\TrainWavePanel.cpp" />
     <ClCompile Include="game\combat\PathWaves.cpp" />
     <ClCompile Include="game\editor\PathWavePanel.cpp" />
-    <ClCompile Include="game\editor\WaveSections.cpp" />
+    <ClCompile Include="game\editor\strip\StripWaveShapes.cpp" />
+    <ClCompile Include="game\editor\strip\StripWaveTool.cpp" />
+    <ClCompile Include="game\editor\WaveSettings.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -685,7 +687,10 @@ exit 0</Command>
     <ClInclude Include="game\editor\TrainWavePanel.h" />
     <ClInclude Include="game\combat\PathWaves.h" />
     <ClInclude Include="game\editor\PathWavePanel.h" />
-    <ClInclude Include="game\editor\WaveSections.h" />
+    <ClInclude Include="game\editor\strip\StripWaveShapes.h" />
+    <ClInclude Include="game\editor\strip\StripWaveTool.h" />
+    <ClInclude Include="game\editor\WaveColors.h" />
+    <ClInclude Include="game\editor\WaveSettings.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

@@ -1,5 +1,6 @@
 #include "PlaySceneEditor.h"
 #include "game/editor/RailEditOverlay.h"
+#include "game/editor/strip/StripWaveShapes.h"
 #include "game/enemy/EnemyEditor.h"
 #include "game/player/Player.h"
 #include "game/rail/RailField.h"
@@ -17,7 +18,6 @@ void PlaySceneEditor::DrawPanels(const SceneEditContext& context){
 	}
 	backdropTool_.DrawPanel(context);
 	backdropTool_.FollowMapSave(context); // パネルを閉じていても、マップの保存で手直しも保存する
-	waveSections_.Draw(context);          // 配置エディタの下に続く見出し「列車の敵」「道のウェーブ」
 }
 
 // 敵配置用エディタのUIウィンドウ。
@@ -35,7 +35,7 @@ void PlaySceneEditor::DrawEnemyEditorWindow(const SceneEditContext& context){
 	context.enemyEditor->DrawWindow(context.Rails(), pickRail, pickDist, hasPick);
 }
 
-// 配置ビュー（レール展開図）：ブロック・敵・コインを ImGui のパネルの中だけで配置する。
+// 配置ビュー（レール展開図）：ブロック・敵・コイン・たまご花・敵のウェーブを ImGui のパネルの中だけで配置する。
 //   レール1本をまっすぐ伸ばした「距離 × 段」のマス目で編集し、結果は既存のデータへ直接入る
 //   （＝Game View・保存・元に戻す はそのまま連動する）
 void PlaySceneEditor::DrawStripPanel(const SceneEditContext& context){
@@ -59,6 +59,15 @@ void PlaySceneEditor::DrawStripPanel(const SceneEditContext& context){
 		strip.playerPos  = context.player->GetPosition();
 	}
 	strip.onCoinsChanged = [context]() { context.ResyncCoins(); };
+	// 道具「ウェーブ」：プレイ中の様子と、右の列（選んだウェーブの設定）
+	strip.battle = context.battle;
+	strip.drawWaveSettings = [this, context](int stripRail) { return waveSettings_.Draw(context, stripRail); };
+	// レールエディタの「展開図（配置ビュー）で編集する」：その列車の線路を、道具「ウェーブ」で開く
+	int waveRail = -1;
+	if ( context.railEditor->ConsumeWaveEdit(waveRail) ) {
+		const stripwave::Target target = stripwave::TargetOf(context.Rails(), *context.railEditor, waveRail);
+		stripPanel_.OpenWaveTool(target.guideRail >= 0 ? target.guideRail : waveRail);
+	}
 	stripPanel_.Draw(strip);
 	if ( stripPanel_.ConsumeOpenEnemyPanelRequest() ) {
 		context.editor->SetPanelVisible(EditorManager::Panel_Enemy, true);

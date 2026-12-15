@@ -70,9 +70,9 @@ public:
         outRail = waveRequestRail_; outDist = waveRequestDist_;
         return true;
     }
-    // 「このウェーブを見る」を頼む（パネル「列車の敵」から。dist＝列車を走らせ始める線路の距離）
+    // 「このウェーブを見る」を頼む（展開図のウェーブの設定から。dist＝列車を走らせ始める線路の距離）
     void RequestTrainWaveRun(int rail, float dist){ waveRequestRail_ = rail; waveRequestDist_ = dist; waveRequestPending_ = true; }
-    // ウェーブの旗（Game View）とパネル「列車の敵」：選んでいるウェーブ（選んでいるレールの物。ほかのレールの時は -1）
+    // ウェーブの旗（Game View）と展開図：選んでいるウェーブ（選んでいるレールの物。ほかのレールの時は -1）
     int  GetSelectedTrainWave() const{ return selectedTrainWaveRail_ == currentEditRailIndex_ ? selectedTrainWave_ : -1; }
     void SelectTrainWave(int wave){ SelectTrainWaveOf(currentEditRailIndex_, wave); }
     // レール rail のウェーブを選ぶ（プレイ中に、乗っている列車のウェーブを選ぶ時は、選んでいるレールと違ってよい）
@@ -85,29 +85,28 @@ public:
         waves[wave].dist = ( std::max )( 0.0f, dist );
         ++trainWaveVersion_;
     }
-    // ウェーブを書き換える・足す・消す（パネル「列車の敵」から）。足したウェーブは選んだ状態になる（並べ直しの後も付いて行く）
+    // ウェーブを書き換える・足す・消す（展開図の道具「ウェーブ」から）。足したウェーブは選んだ状態になる（並べ直しの後も付いて行く）
     void SetTrainWave(int rail, int wave, const TrainWave& value);
     void AddTrainWave(int rail, const TrainWave& value);
     void RemoveTrainWave(int rail, int wave);
     // 列車を「敵と撃ち合う（列車パート）」にする・やめる
     void SetTrainTargetGame(int rail, bool on);
     int  GetTrainWaveVersion() const{ return trainWaveVersion_; } // ウェーブの編集のたびに増える（マップの未保存の印に使う）
-    // --- 道のウェーブ（歩く道に置く合図。配置エディタの見出し「道のウェーブ」から）---
+    // --- 道のウェーブ（歩く道に置く合図。配置ビュー（展開図）の道具「ウェーブ」から）---
     const std::vector<PathWaveData>& GetPathWaves() const{ return data_->pathWaves; }
     int  GetSelectedPathWave() const{ return selectedPathWave_; } // 選んでいる合図（-1＝なし）
     void SelectPathWave(int index){ selectedPathWave_ = index; }
     int  AddPathWave(const PathWaveData& value);                 // 足した番号を返す（レールが無ければ -1）。足した合図は選んだ状態になる
     void SetPathWave(int index, const PathWaveData& value);
     void RemovePathWave(int index);
-    // 配置エディタの窓の、ブロックの下に続けて描く物（ゲーム側の見出し「列車の敵」「道のウェーブ」。game/editor/WaveSections）。
-    //   毎フレーム頼み直す（その窓を描いたら消える。窓を出さないフレームも消す＝古い頼みを後で呼ばない）
-    void SetItemWindowExtra(std::function<void()> draw){ itemWindowExtra_ = std::move(draw); }
-    void ClearItemWindowExtra(){ itemWindowExtra_ = nullptr; }
-    // その見出しを開いて、見える所までスクロールする頼み（読むと消える。kWaveSectionTrain＝列車の敵・kWaveSectionPath＝道のウェーブ・-1＝なし）
-    static constexpr int kWaveSectionTrain = 0;
-    static constexpr int kWaveSectionPath = 1;
-    void RequestWaveSection(int section){ waveSectionRequest_ = section; }
-    int  ConsumeWaveSectionRequest(){ const int section = waveSectionRequest_; waveSectionRequest_ = -1; return section; }
+    // 配置ビュー（展開図）の道具「ウェーブ」で編集する頼み（読むと消える。rail＝その列車のレール。ゲーム側の PlaySceneEditor が受け取って、展開図を開く）
+    void RequestWaveEdit(int rail){ waveEditRail_ = rail; waveEditPending_ = true; }
+    bool ConsumeWaveEdit(int& outRail){
+        if ( !waveEditPending_ ) { return false; }
+        waveEditPending_ = false;
+        outRail = waveEditRail_;
+        return true;
+    }
     // 路線リストの行をダブルクリックした：その路線へカメラを飛ばす頼み（読むと消える。シーンがカメラを動かす）
     bool ConsumeRailFocusRequest(int& outRail);
 
@@ -496,14 +495,14 @@ private:
     void RequestTrainSection(int section, bool run){
         sectionRequestRail_ = currentEditRailIndex_; sectionRequestIndex_ = section; sectionRequestRun_ = run; sectionRequestPending_ = true;
     }
-    void DrawTrainWaves(const RailTrain& train); // 列車の敵のウェーブ：数のまとめと、パネル「列車の敵」を開くボタン（編集はパネルでする）
+    void DrawTrainWaves(const RailTrain& train); // 列車の敵のウェーブ：数のまとめと、展開図を開くボタン（編集は展開図の道具「ウェーブ」でする）
     void SortTrainWaves();            // ウェーブを出る所の近い順に並べ直す（マウスを離している時だけ。選んでいるウェーブは付いて行く）
     int  selectedTrainWave_ = -1;     // 選んでいるウェーブ（旗を白く・パネルで開く）
     int  selectedTrainWaveRail_ = -1; // そのウェーブの列車（レールの番号）
     int  trainWaveVersion_ = 0;       // ウェーブの編集のたびに増やす
     int  selectedPathWave_ = -1;      // 選んでいる道のウェーブ（-1＝なし）
-    int  waveSectionRequest_ = -1;    // RequestWaveSection
-    std::function<void()> itemWindowExtra_; // SetItemWindowExtra
+    int  waveEditRail_ = -1;          // RequestWaveEdit
+    bool waveEditPending_ = false;
     bool waveRequestPending_ = false; // 「このウェーブを見る」
     int  waveRequestRail_ = -1;
     float waveRequestDist_ = 0.0f;

@@ -8,14 +8,14 @@
 #include "game/editor/GuideHandleTool.h"
 #include "game/editor/TrainSectionFlagTool.h"
 #include "game/editor/TrainWaveFlagTool.h"
-#include "game/editor/WaveSections.h"
+#include "game/editor/WaveSettings.h"
 #include "game/editor/MinimapPanel.h"
 #include "game/editor/BlockPaintTool.h"
 #include "game/editor/BackdropEditTool.h"
 
 // =====================================================================
 //  PlaySceneEditor：ゲームプレイシーンのエディタ機能一式（ImGui 描画中に毎フレーム呼ぶ）。
-//   ・パネル：敵エディタの窓 / 配置ビュー（レール展開図）/ ミニマップ
+//   ・パネル：敵エディタの窓 / 配置ビュー（レール展開図。道具「ウェーブ」の設定の列もここ）/ ミニマップ
 //   ・Game View の上の操作：敵・コイン・ブロックのつかみ移動、右クリックメニュー、
 //     動くレールの見える化、ガイドハンドル、ブロック配置モード
 //   ・背景エディタ（クラフトの背景）。背景を編集している間は、Game View のクリックを背景だけに使う
@@ -53,7 +53,7 @@ private:
     GuideHandleTool   guideTool_;
     TrainSectionFlagTool sectionFlagTool_; // 列車カメラの区間の旗
     TrainWaveFlagTool waveFlagTool_;       // 列車の敵のウェーブの旗
-    WaveSections      waveSections_;       // 配置エディタの下に続く見出し「列車の敵」「道のウェーブ」
+    WaveSettings      waveSettings_;       // 配置ビューの道具「ウェーブ」の、右の列（選んだウェーブの設定）
     // 列車で飛び出す敵：線路の「立ち上がる所」に印を立て、敵まで黄色い線を引く
     static void DrawPopupTriggers(const SceneEditContext& context);
     MinimapPanel      minimap_;

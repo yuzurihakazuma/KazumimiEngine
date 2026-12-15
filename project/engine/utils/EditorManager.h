@@ -94,14 +94,14 @@ public:
         Panel_Transform,   // インスペクター（Transform）
         Panel_Rail,        // レールエディタ
         Panel_Camera,      // カメラエディタ
-        Panel_Items,       // 配置エディタ（コイン/ブロック。その下の見出し「列車の敵」「道のウェーブ」はゲーム側の game/editor/WaveSections が足す）
+        Panel_Items,       // 配置エディタ（コイン/ブロック）
         Panel_Enemy,       // 敵配置エディタ
         Panel_GpuParticle, // GPUパーティクル
         Panel_Sdf,         // SDF（フォント/画像）
         Panel_Perf,        // パフォーマンスモニター
         Panel_File,        // ファイルエディタ
         Panel_Minimap,     // ミニマップ（俯瞰ビュー）※保存の並び維持のため必ず末尾に追加する
-        Panel_Layout,      // 配置ビュー（レール展開図。ブロック・敵・コインをパネルの中で配置する）
+        Panel_Layout,      // 配置ビュー（レール展開図。ブロック・敵・コイン・たまご花・敵のウェーブをパネルの中で配置する）
         Panel_Backdrop,    // 背景エディタ（クラフトの背景を置く・選ぶ・消す）
         Panel_RailDebug,   // 乗り換えデバッガ（レールからレールへ移る時のずれを数値で見る）
         Panel_WorldFlip,   // カメラ反転（反転スイッチ・レールのカメラの向き・つなぐ道）

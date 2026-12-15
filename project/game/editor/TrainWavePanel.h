@@ -5,8 +5,8 @@
 struct SceneEditContext;
 
 // =====================================================================
-//  TrainWavePanel：配置エディタの見出し「列車の敵」。列車パートの敵（ウェーブ）を、手で決める・走りながら試す
-//   ・帯：線路の始まりから終わりまで。ひし形＝ウェーブの「出る所」（ドラッグで動かす・ダブルクリックで足す）。三角＝列車の今の位置
+//  TrainWavePanel：列車の敵の設定（配置ビュー＝展開図の、道具「ウェーブ」の右の列。列車か、その線路を開いている時）。
+//   列車パートの敵（ウェーブ）を、手で決める・走りながら試す。「出る所」を置く・動かす・消すは、線路の展開図の上（StripWaveTool）
 //   ・一覧と設定：種類・数・間隔・出て来る方向・飛び方・いる時間・大きさ・体力
 //   ・配置図：敵 1 体ずつの場所（上から見た図＝前後と離れ・横から見た図＝前後と高さ）。丸をドラッグすると「自分で置く」になる
 //       （TrainWave::slots。決めていなければ、数に合わせて自動で広く散らす）
@@ -14,12 +14,14 @@ struct SceneEditContext;
 //       直した値は、次に出る敵から効く
 //   ・編集中：選んだウェーブの敵が出る場所を、Game View に玉で見せる（列車が「出る所」に来た時の場所）
 //   ・ごほうび：コンボの♡の間隔・回復の量など（TrainRewardTuning）
-//  対象の列車＝プレイ中は乗っている列車、ほかはレールエディタで選んでいるレール。データを持つのはレールエディタ（写して、Set〜 で返す）
+//  対象の列車＝展開図が開いているレールの列車（その線路を開いている時も）。データを持つのはレールエディタ（写して、Set〜 で返す）
 // =====================================================================
 class TrainWavePanel {
 public:
-    // 見出しの中身を描く（配置エディタの窓の、見出し「列車の敵」が開いている間だけ呼ぶ。見出しは WaveSections が用意する）
-    void DrawBody(const SceneEditContext& context);
+    // 設定を描く（trainRail＝列車のレール。onGuide＝展開図が、その線路を開いている）。戻り値＝展開図に開いてほしいレール（-1＝なし）
+    int  DrawBody(const SceneEditContext& context, int trainRail, bool onGuide);
+    // ごほうびの調整（コンボの♡・パーフェクト）。道のウェーブの時も出す
+    void DrawRewards();
 
 private:
     // 1 フレームぶんの材料（どの列車か・線路と足場の長さ・走っているか・配置図の向き）
@@ -36,20 +38,16 @@ private:
         float screenSign = 1.0f;   // 足場の「前後」の＋が、配置図で右へ向くなら +1（外側のカメラから見た画面と同じ向き）
         float frontSign = 1.0f;    // 配置図で、列車が進む向き（右＝+1）
     };
-    bool MakeView(const SceneEditContext& context, View& view);
-    void DrawTrainPicker(const SceneEditContext& context);
-    void DrawTimeline(const SceneEditContext& context, const View& view);
+    bool MakeView(const SceneEditContext& context, View& view, int rail);
     void DrawWaveList(const SceneEditContext& context, const View& view);
     void DrawWaveDetail(const SceneEditContext& context, const View& view, int index);
     void DrawLayout(const View& view, KazumimiEngine::TrainWave& wave, int index);
     void DrawLayoutCanvas(const View& view, KazumimiEngine::TrainWave& wave, int index, bool sideView);
     void DrawGhosts(const SceneEditContext& context, const View& view, const KazumimiEngine::TrainWave& wave, int index);
-    void DrawRewards();
     void LookAtWave(const SceneEditContext& context, const View& view, const KazumimiEngine::TrainWave& wave);
     // ウェーブを足す（選んでいるウェーブがあれば、その設定を写す）。spawnNow＝走っている最中に、すぐ出す
     void AddWave(const SceneEditContext& context, const View& view, float dist, bool spawnNow);
 
-    int   dragMarker_ = -1;      // 帯でつかんでいるウェーブ（-1＝なし）
     int   dragSlot_ = -1;        // 配置図でつかんでいる敵（-1＝なし）
     bool  dragSideView_ = false; // つかんでいるのは、横から見た図か
     int   member_ = 0;           // 選んでいる敵（配置図で白い輪・Game View の玉が白）

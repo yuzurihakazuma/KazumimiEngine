@@ -78,7 +78,7 @@ public:
     bool TrainWaveFired(int wave) const{ return ride_.WaveFired(wave); } // この周に、そのウェーブがもう始まったか
     // 出る所を待たずに、このウェーブの敵を今出す（走っている最中だけ。isNew＝たった今足したウェーブ）
     void SpawnTrainWaveNow(const KazumimiEngine::TrainWave& wave, bool isNew){ ride_.SpawnWaveNow(wave, isNew); }
-    // --- エディタ（配置エディタの見出し「道のウェーブ」）から ---
+    // --- エディタ（配置ビュー＝展開図の道具「ウェーブ」の設定）から ---
     PathWaves::State PathWaveState(int zone) const{ return pathWaves_.StateOf(zone); } // その合図の今の様子
     int  PathWaveStep(int zone) const{ return pathWaves_.StepOf(zone); }               // 今の組（戦っていない時は -1）
     int  PathWaveRemaining(int zone) const{ return pathWaves_.RemainingOf(zone); }     // 今の組の、まだ倒していない数

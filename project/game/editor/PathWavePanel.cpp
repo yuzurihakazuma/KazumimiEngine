@@ -10,6 +10,7 @@
 #include "game/combat/EggBattle.h"
 #include "game/combat/PathWaves.h"
 #include "game/editor/SceneEditContext.h"
+#include "game/editor/WaveColors.h"
 #include "game/enemy/Enemy.h"
 #include "game/player/Player.h"
 #include "externals/imgui/imgui.h"
@@ -30,23 +31,8 @@ namespace {
         "出た所の前後 3m を、行ったり来たりする。",
         "恐竜が 14m より近いと、追いかけて来る。離れると、出た所へ戻る。",
     };
-    // 組ごとの色（帯の丸・Game View の玉）
-    constexpr Vector4 kStepColors[] = {
-        { 1.0f, 0.55f, 0.35f, 1.0f }, { 1.0f, 0.85f, 0.3f, 1.0f }, { 0.45f, 0.9f, 0.5f, 1.0f },
-        { 0.4f, 0.8f, 1.0f, 1.0f },   { 0.8f, 0.6f, 1.0f, 1.0f },  { 1.0f, 0.6f, 0.85f, 1.0f },
-    };
     constexpr float kItemWidth = 220.0f;      // つまみの幅の上限
     constexpr float kItemWidthRate = 0.6f;    // つまみの幅：パネルの幅に掛ける
-    constexpr float kStripHeight = 62.0f;     // 帯の高さ
-    constexpr float kStripPad = 14.0f;        // 帯の左右の余白
-    constexpr float kStripLineY = 26.0f;      // 帯の線の高さ（上から）
-    constexpr float kMarkerHalf = 7.0f;       // ひし形の半分の大きさ
-    constexpr float kMarkerPickX = 9.0f;      // ひし形をつかめる左右の幅
-    constexpr float kMarkerPickY = 14.0f;     // ひし形をつかめる上下の幅
-    constexpr float kDotY = 13.0f;            // 敵の丸：線からの下がり
-    constexpr float kDotRadius = 3.5f;        // 敵の丸の大きさ
-    constexpr float kTickMeters = 10.0f;      // 目盛りの間隔(m)
-    constexpr int   kLabelEvery = 2;          // 何個おきに数字を書くか
     constexpr float kMaxRange = 10.0f;        // 合図の広さの上限(m)
     constexpr int   kMaxCoins = 50;           // ごほうびのコインの上限
     constexpr int   kMaxSteps = 8;            // 組の数の上限
@@ -60,35 +46,25 @@ namespace {
     constexpr float kGhostRadius = 0.4f;      // 敵が出る場所の玉の大きさ(m。大きさ 1 の時)
     constexpr float kGhostLift = 0.5f;        // その玉を、足元から上げる量(m。大きさ 1 の時)
     constexpr float kRangeLift = 0.15f;       // 合図の広さの線を、道から上げる量(m)
-    constexpr ImU32 kColorBack = IM_COL32(40, 44, 52, 255);
-    constexpr ImU32 kColorFrame = IM_COL32(90, 96, 108, 255);
-    constexpr ImU32 kColorGrid = IM_COL32(120, 126, 138, 255);
-    constexpr ImU32 kColorTrack = IM_COL32(170, 176, 188, 255);
-    constexpr ImU32 kColorRange = IM_COL32(255, 200, 90, 120);
-    constexpr ImU32 kColorPlayer = IM_COL32(110, 230, 120, 255);
-    constexpr ImU32 kColorSelect = IM_COL32(255, 255, 255, 255);
-    constexpr Vector4 kColorWaiting = { 1.0f, 0.7f, 0.25f, 1.0f };  // 待っている合図
-    constexpr Vector4 kColorFighting = { 1.0f, 0.35f, 0.3f, 1.0f }; // 敵が出ている合図
-    constexpr Vector4 kColorCleared = { 0.55f, 0.6f, 0.65f, 1.0f }; // 終わった合図
     constexpr Vector4 kColorChosen = { 1.0f, 1.0f, 1.0f, 1.0f };    // 選んでいる合図の旗
 
     void NextItemWidth(){ ImGui::SetNextItemWidth(( std::min )( kItemWidth, ImGui::GetContentRegionAvail().x * kItemWidthRate )); }
     ImU32 ToColor(const Vector4& color){ return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w)); }
-    const Vector4& StepColor(int step){ return kStepColors[step % static_cast<int>( std::size(kStepColors) )]; }
+    const Vector4& StepColor(int step){ return wavecolor::Step(step); }
     const Vector4& StateColor(PathWaves::State state){
-        if ( state == PathWaves::State::Fighting ) { return kColorFighting; }
-        return ( state == PathWaves::State::Cleared ) ? kColorCleared : kColorWaiting;
+        if ( state == PathWaves::State::Fighting ) { return wavecolor::kFighting; }
+        return ( state == PathWaves::State::Cleared ) ? wavecolor::kCleared : wavecolor::kWaiting;
     }
     bool RailUsable(const std::vector<SplineRail>& rails, int rail){
         return rail >= 0 && rail < ( int ) rails.size() && rails[rail].Nodes().size() >= 2 && rails[rail].GetLength() > 0.0f;
     }
 }
 
-void PathWavePanel::DrawBody(const SceneEditContext& context){
-    if ( !context.editor || !context.railEditor || !context.rails ) { return; }
+int PathWavePanel::DrawBody(const SceneEditContext& context, int stripRail){
+    if ( !context.editor || !context.railEditor || !context.rails ) { return -1; }
     RailEditor* editor = context.railEditor;
     const auto& rails = context.Rails();
-    const auto& zones = editor->GetPathWaves();
+    int request = -1;
 
     View view;
     view.playing = !context.editing;
@@ -96,45 +72,33 @@ void PathWavePanel::DrawBody(const SceneEditContext& context){
         view.playerRail = context.player->GetCurrentRail();
         view.playerDistance = context.player->GetRailDistance();
     }
-    int selected = editor->GetSelectedPathWave();
-    if ( selected >= ( int ) zones.size() ) { editor->SelectPathWave(-1); selected = -1; }
-    const int baseRail = view.playing ? view.playerRail : editor->GetCurrentRailIndex();
-    view.rail = ( selected >= 0 ) ? zones[selected].rail : baseRail;
-    if ( RailUsable(rails, view.rail) ) { view.railLength = rails[view.rail].GetLength(); }
-    else { view.rail = -1; }
+    if ( editor->GetSelectedPathWave() >= ( int ) editor->GetPathWaves().size() ) { editor->SelectPathWave(-1); }
 
-    ImGui::TextWrapped("歩く道に「合図」を置くと、恐竜がそこへ来た時に敵が出ます。その組を全部倒すと、次の組が出ます。");
-
-    // 足す
-    const bool canAdd = RailUsable(rails, baseRail);
-    if ( !canAdd ) { ImGui::BeginDisabled(); }
-    if ( ImGui::Button(view.playing ? "恐竜の今いる所に足す###pathAdd" : "選んでいる道に足す###pathAdd") ) {
-        float dist = view.playerDistance;
-        if ( !view.playing ) { // 選んでいる点があればそこ。無ければ道の真ん中
-            dist = rails[baseRail].GetLength() * 0.5f;
-            int nodeRail = -1;
-            Vector3 nodePos {};
-            if ( context.editor->GetEditorSelectedNode(nodeRail, nodePos) && nodeRail == baseRail ) { dist = rails[baseRail].GetClosestDistance(nodePos); }
+    ImGui::TextWrapped("展開図をクリックすると、そこに「合図」を置けます。恐竜がそこへ来ると敵が出て、その組を全部倒すと次の組が出ます。");
+    if ( view.playing ) {
+        const bool canAdd = RailUsable(rails, view.playerRail);
+        if ( !canAdd ) { ImGui::BeginDisabled(); }
+        if ( ImGui::Button("恐竜の今いる所に足す##pathAdd") ) {
+            AddZone(context, view.playerRail, view.playerDistance);
+            if ( view.playerRail != stripRail ) { request = view.playerRail; } // 展開図も、その道を開く
         }
-        AddZone(context, baseRail, dist);
+        if ( !canAdd ) { ImGui::EndDisabled(); }
+        if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) {
+            ImGui::SetTooltip("恐竜が今いる道の、今いる所に合図を足す。\n選んでいる合図があれば、その設定の写しを足す（無ければドングリン 3 体の 1 組）。\n恐竜が合図の広さの中にいるので、足すとすぐ 1 組目が出る");
+        }
     }
-    if ( !canAdd ) { ImGui::EndDisabled(); }
-    if ( ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ) {
-        ImGui::SetTooltip("%s", view.playing
-            ? "恐竜が今いる道の、今いる所に合図を足す。\n選んでいる合図があれば、その設定の写しを足す（無ければドングリン 3 体の 1 組）。\n恐竜が合図の広さの中にいるので、足すとすぐ 1 組目が出る"
-            : "レールエディタで選んでいる道に合図を足す（点を選んでいればその点の所、無ければ道の真ん中）。\n選んでいる合図があれば、その設定の写しを足す（無ければドングリン 3 体の 1 組）");
-    }
-    ImGui::SameLine();
-    if ( view.rail >= 0 ) { ImGui::TextDisabled("路線 %d（%.0fm）", view.rail, view.railLength); }
-    else { ImGui::TextDisabled("道を選ぶと、帯が出ます"); }
 
-    if ( view.rail >= 0 ) { DrawStrip(context, view); }
-    else { dragMarker_ = -1; }
+    const int before = editor->GetSelectedPathWave();
     DrawList(context, view);
-    selected = editor->GetSelectedPathWave();
-    if ( selected >= 0 && selected < ( int ) editor->GetPathWaves().size() ) { DrawDetail(context, view, selected); }
-    else if ( !editor->GetPathWaves().empty() ) { ImGui::TextDisabled("合図を選ぶと、設定と組が出ます"); }
+    const int selected = editor->GetSelectedPathWave();
+    const auto& zones = editor->GetPathWaves();
+    const bool hasSelected = ( selected >= 0 && selected < ( int ) zones.size() );
+    // 一覧で、ほかの道の合図を選んだ：展開図も、その道を開く
+    if ( hasSelected && selected != before && zones[selected].rail != stripRail ) { request = zones[selected].rail; }
+    if ( hasSelected ) { DrawDetail(context, view, selected); }
+    else if ( !zones.empty() ) { ImGui::TextDisabled("展開図の旗か、上の一覧を選ぶと、設定と組が出ます"); }
     DrawMarkers(context);
+    return request;
 }
 
 int PathWavePanel::AddZone(const SceneEditContext& context, int rail, float dist){
@@ -149,101 +113,12 @@ int PathWavePanel::AddZone(const SceneEditContext& context, int rail, float dist
     return editor->AddPathWave(zone);
 }
 
-// 帯：そのレールの始まりから終わりまで。ひし形＝合図（上の数字＝敵の数）。三角＝恐竜の今の位置
-void PathWavePanel::DrawStrip(const SceneEditContext& context, const View& view){
-    RailEditor* editor = context.railEditor;
-    const auto& zones = editor->GetPathWaves();
-    const float width = ( std::max )( ImGui::GetContentRegionAvail().x, kStripPad * 4.0f );
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##pathWaveStrip", ImVec2(width, kStripHeight));
-    const bool hovered = ImGui::IsItemHovered();
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const float left = origin.x + kStripPad, right = origin.x + width - kStripPad;
-    const float lineY = origin.y + kStripLineY;
-    const auto toX = [&](float dist){ return left + ( right - left ) * std::clamp(dist / view.railLength, 0.0f, 1.0f); };
-    const auto toDist = [&](float x){ return std::clamp(( x - left ) / ( right - left ), 0.0f, 1.0f) * view.railLength; };
-
-    draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + kStripHeight), kColorBack, 4.0f);
-    draw->AddRect(origin, ImVec2(origin.x + width, origin.y + kStripHeight), kColorFrame, 4.0f);
-    const float tickStep = ( view.railLength > kTickMeters * 20.0f ) ? kTickMeters * 5.0f : kTickMeters; // 長い道は目盛りを粗く
-    int tick = 0;
-    for ( float dist = 0.0f; dist <= view.railLength; dist += tickStep, ++tick ) {
-        const float x = toX(dist);
-        draw->AddLine(ImVec2(x, lineY - 4.0f), ImVec2(x, lineY + 4.0f), kColorGrid);
-        if ( tick % kLabelEvery == 0 ) {
-            char text[16];
-            std::snprintf(text, sizeof(text), "%.0f", dist);
-            draw->AddText(ImVec2(x - 6.0f, origin.y + kStripHeight - 17.0f), kColorGrid, text);
-        }
-    }
-    draw->AddLine(ImVec2(left, lineY), ImVec2(right, lineY), kColorTrack, 3.0f);
-
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const int selected = editor->GetSelectedPathWave();
-    int hoverMarker = -1;
-    float bestX = kMarkerPickX;
-    for ( int i = 0; i < ( int ) zones.size(); ++i ) {
-        const PathWaveData& zone = zones[i];
-        if ( zone.rail != view.rail ) { continue; }
-        const float x = toX(zone.dist);
-        const PathWaves::State state = ( view.playing && context.battle ) ? context.battle->PathWaveState(i) : PathWaves::State::Waiting;
-        const ImU32 color = ToColor(StateColor(state));
-        if ( i == selected ) { // 合図の広さと、敵が出る場所
-            draw->AddLine(ImVec2(toX(zone.dist - zone.range), lineY), ImVec2(toX(zone.dist + zone.range), lineY), kColorRange, 9.0f);
-            for ( int s = 0; s < ( int ) zone.steps.size(); ++s ) {
-                const int count = std::clamp(zone.steps[s].count, 1, PathWaveStep::kMaxCount);
-                for ( int member = 0; member < count; ++member ) {
-                    const float dist = PathWaves::SpawnOf(zone, zone.steps[s], member, view.railLength).distance;
-                    draw->AddCircleFilled(ImVec2(toX(dist), lineY + kDotY), kDotRadius, ToColor(StepColor(s)));
-                }
-            }
-        }
-        const ImVec2 top(x, lineY - kMarkerHalf), rightPoint(x + kMarkerHalf, lineY), bottom(x, lineY + kMarkerHalf), leftPoint(x - kMarkerHalf, lineY);
-        draw->AddQuadFilled(top, rightPoint, bottom, leftPoint, color);
-        if ( i == selected ) { draw->AddQuad(top, rightPoint, bottom, leftPoint, kColorSelect, 2.0f); }
-        char text[8];
-        std::snprintf(text, sizeof(text), "%d", PathWaves::TotalOf(zone));
-        draw->AddText(ImVec2(x - 3.0f, lineY - kMarkerHalf - 16.0f), color, text);
-        const float dx = std::abs(mouse.x - x);
-        if ( hovered && dx < bestX && std::abs(mouse.y - lineY) < kMarkerPickY ) { bestX = dx; hoverMarker = i; }
-    }
-    if ( view.playing && view.playerRail == view.rail ) { // 恐竜の今の位置
-        const float x = toX(view.playerDistance);
-        draw->AddTriangleFilled(ImVec2(x, lineY + 6.0f), ImVec2(x - 6.0f, lineY + 16.0f), ImVec2(x + 6.0f, lineY + 16.0f), kColorPlayer);
-        draw->AddLine(ImVec2(x, origin.y + 4.0f), ImVec2(x, lineY + 6.0f), kColorPlayer);
-    }
-
-    // つかむ・足す
-    if ( hovered && hoverMarker >= 0 && ImGui::IsMouseClicked(0) ) {
-        dragMarker_ = hoverMarker;
-        editor->SelectPathWave(hoverMarker);
-    } else if ( hovered && hoverMarker < 0 && ImGui::IsMouseDoubleClicked(0) ) {
-        AddZone(context, view.rail, toDist(mouse.x));
-        return;
-    }
-    if ( dragMarker_ >= 0 ) {
-        if ( ImGui::IsMouseDown(0) && dragMarker_ < ( int ) zones.size() ) {
-            PathWaveData zone = zones[dragMarker_];
-            zone.dist = toDist(mouse.x);
-            editor->SetPathWave(dragMarker_, zone);
-            ImGui::SetTooltip("合図 %d の場所：%.1fm", dragMarker_ + 1, zone.dist);
-        } else {
-            dragMarker_ = -1;
-        }
-    } else if ( hoverMarker >= 0 ) {
-        ImGui::SetTooltip("合図 %d：%.0fm　%d 組・%d 体\n（ドラッグで場所を動かす）", hoverMarker + 1, zones[hoverMarker].dist,
-            ( int ) zones[hoverMarker].steps.size(), PathWaves::TotalOf(zones[hoverMarker]));
-    } else if ( hovered ) {
-        ImGui::SetTooltip("%.0fm（ダブルクリックで、ここに合図を足す）%s", toDist(mouse.x), view.playing ? "\n緑の三角＝恐竜の今の位置" : "");
-    }
-}
-
 // 一覧：マップ全部の合図
 void PathWavePanel::DrawList(const SceneEditContext& context, const View& view){
     RailEditor* editor = context.railEditor;
     const auto& zones = editor->GetPathWaves();
     if ( zones.empty() ) {
-        ImGui::TextDisabled("合図はまだありません（上のボタンか、帯のダブルクリックで足す）");
+        ImGui::TextDisabled("合図はまだありません（展開図をクリックして置く）");
         return;
     }
     const int selected = editor->GetSelectedPathWave();
@@ -309,7 +184,7 @@ void PathWavePanel::DrawDetail(const SceneEditContext& context, const View& view
     ImGui::SliderFloat("合図の場所", &zone.dist, 0.0f, railLength, "%.1fm");
     NextItemWidth();
     ImGui::SliderFloat("合図の広さ", &zone.range, 0.3f, kMaxRange, "前後 %.1fm");
-    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("恐竜が、合図の場所の前後この中に入ったら始まる（同じ道の上にいる時だけ）"); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("恐竜が、合図の場所の前後この中に入ったら始まる（同じ道の上にいる時だけ）。\n展開図の、道の上の小さいつまみをドラッグしても変えられる"); }
     NextItemWidth();
     ImGui::SliderInt("ごほうび", &zone.coins, 0, kMaxCoins, "コイン %d 枚");
     if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("最後の組まで倒した時に出るコイン（0＝なし）"); }
@@ -346,10 +221,10 @@ bool PathWavePanel::DrawStep(PathWaveStep& step, int number, bool& remove){
     ImGui::SliderInt("数", &step.count, 1, PathWaveStep::kMaxCount, "%d 体");
     NextItemWidth();
     ImGui::SliderFloat("出す所", &step.ahead, -kMaxAhead, kMaxAhead, "合図から %.1fm");
-    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("1 体目を出す所。合図の場所から、道の先（距離が増える向き）へ何 m か。−で手前。\n帯の小さい丸と、Game View の玉で確かめられる。\n近すぎると、走って来た恐竜が出たての敵にぶつかる（6m より先がおすすめ。現れ切るまでの 0.45 秒は当たらない）"); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("1 体目を出す所。合図の場所から、道の先（距離が増える向き）へ何 m か。−で手前。\n展開図の敵の丸（1 体目をドラッグしても変えられる）と、Game View の玉で確かめられる。\n近すぎると、走って来た恐竜が出たての敵にぶつかる（6m より先がおすすめ。現れ切るまでの 0.45 秒は当たらない）"); }
     NextItemWidth();
     ImGui::SliderFloat("間隔", &step.spacing, -kMaxSpacing, kMaxSpacing, "%.1fm");
-    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("2 体目からを、この間隔で道の先へ並べる（−で手前へ）"); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("2 体目からを、この間隔で道の先へ並べる（−で手前へ）。展開図の 2 体目からの丸をドラッグしても変えられる"); }
     step.move = std::clamp(step.move, 0, PathWaveStep::kMoveCount - 1);
     NextItemWidth();
     ImGui::Combo("動き", &step.move, kMoveNames, ( int ) std::size(kMoveNames));
@@ -385,9 +260,9 @@ void PathWavePanel::DrawMarkers(const SceneEditContext& context){
         // 合図の広さ
         const Vector3 from = rail.GetPositionByDistance(std::clamp(zone.dist - zone.range, 0.0f, railLength));
         const Vector3 to = rail.GetPositionByDistance(std::clamp(zone.dist + zone.range, 0.0f, railLength));
-        draw->Line({ from.x, from.y + kRangeLift, from.z }, { to.x, to.y + kRangeLift, to.z }, kColorWaiting);
-        draw->Line(from, { from.x, from.y + 1.0f, from.z }, kColorWaiting);
-        draw->Line(to, { to.x, to.y + 1.0f, to.z }, kColorWaiting);
+        draw->Line({ from.x, from.y + kRangeLift, from.z }, { to.x, to.y + kRangeLift, to.z }, wavecolor::kWaiting);
+        draw->Line(from, { from.x, from.y + 1.0f, from.z }, wavecolor::kWaiting);
+        draw->Line(to, { to.x, to.y + 1.0f, to.z }, wavecolor::kWaiting);
         // 敵が出る場所
         for ( int s = 0; s < ( int ) zone.steps.size(); ++s ) {
             const int count = std::clamp(zone.steps[s].count, 1, PathWaveStep::kMaxCount);
@@ -403,6 +278,6 @@ void PathWavePanel::DrawMarkers(const SceneEditContext& context){
 
 #else
 
-void PathWavePanel::DrawBody(const SceneEditContext&){}
+int PathWavePanel::DrawBody(const SceneEditContext&, int){ return -1; }
 
 #endif

@@ -533,7 +533,6 @@ void LevelEditor::DrawDebugUI([[maybe_unused]] bool showHierarchy, [[maybe_unuse
 
 	// 7. 配置エディタ（コイン・ブロック。専用ウィンドウ）
 	if ( showItems ) { railEditor_->DrawItemWindow(); }
-	else { railEditor_->ClearItemWindowExtra(); } // 窓を出さないフレーム：ゲーム側の頼みを持ち越さない
 
 #endif
 }

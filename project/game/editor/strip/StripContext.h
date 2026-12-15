@@ -10,6 +10,7 @@ class LevelEditor;
 }
 class EnemyEditor;
 class BlockSystem;
+class EggBattle;
 
 // =====================================================================
 //  StripContext：配置ビュー（レール展開図）が毎フレーム、シーンから受け取るもの
@@ -31,4 +32,7 @@ struct StripContext {
     int   playerRail = -1;
     KazumimiEngine::Vector3 playerPos { 0.0f, 0.0f, 0.0f };
     std::function<void()> onCoinsChanged;           // コインを変えた後に呼ぶ（CoinSystem の作り直し）
+    const EggBattle* battle = nullptr;              // プレイ中のウェーブの様子（合図の色・もう出たウェーブを薄く。無ければ nullptr）
+    // 道具「ウェーブ」の設定を描く（引数＝開いているレール。戻り値＝開いてほしいレール。-1＝なし）。中身は game/editor/WaveSettings
+    std::function<int(int)> drawWaveSettings;
 };

@@ -11,6 +11,7 @@
 #include "game/combat/EggBattle.h"
 #include "game/combat/TrainRewardTuning.h"
 #include "game/editor/SceneEditContext.h"
+#include "game/editor/WaveColors.h"
 #include "game/rail/TrainRide.h"
 #include "game/rail/TrainRoute.h"
 #include "externals/imgui/imgui.h"
@@ -39,27 +40,12 @@ namespace {
         "空から車両の屋根へ降りて来て、駅に着くまで居すわる（「いる時間」は使わない）。ドングリンは歩く・踏める、カミバナは噛みつく、ブメリンはブーメランを投げる。"
         "置き場所＝屋根の上の前後だけ。「出る所」を 0m にすると、発車の時にもう乗っている",
     };
-    // 飛び方ごとの色（Game View の旗と同じ）：体当たり＝赤 / 横切る＝水色 / 編隊＝緑 / 回り込む＝むらさき / 突っ込む＝オレンジ / 運んで落とす＝黄 / 列車に乗る＝茶
-    constexpr Vector4 kMoveColors[] = {
-        { 1.0f, 0.35f, 0.3f, 1.0f }, { 0.35f, 0.8f, 1.0f, 1.0f }, { 0.45f, 0.95f, 0.45f, 1.0f }, { 0.8f, 0.5f, 1.0f, 1.0f }, { 1.0f, 0.65f, 0.2f, 1.0f },
-        { 1.0f, 0.92f, 0.3f, 1.0f }, { 0.72f, 0.5f, 0.3f, 1.0f },
-    };
     constexpr float kItemWidth = 220.0f;        // つまみの幅の上限(px)
     constexpr float kItemWidthRate = 0.6f;      // つまみの幅：パネルの幅のこの割合まで（狭いパネルでも、右の名前が切れないように）
     constexpr float kViewBefore = 12.0f;        // 「このウェーブを見る」：出る所のこの距離(m)だけ手前から走らせる
-    constexpr float kAddStep = 25.0f;           // 「ウェーブを足す」：最後のウェーブのこの距離(m)だけ先に足す
     constexpr float kCopyStep = 15.0f;          // 「写しを足す」：元のこの距離(m)だけ先に足す
     constexpr int   kListRows = 6;              // 一覧に、流さずに見せる行の数
-    // 帯
-    constexpr float kTimelineHeight = 62.0f;
-    constexpr float kTimelinePad = 16.0f;       // 帯の左右のすき間(px)
-    constexpr float kTimelineLineY = 36.0f;     // 線路の線の高さ(px。帯の上から)
-    constexpr float kTickMeters = 25.0f;        // 目盛りの間(m)
-    constexpr int   kLabelEvery = 2;            // 目盛りの何本ごとに、距離の数字を書くか
-    constexpr float kMarkerHalf = 7.0f;         // ひし形の半分の大きさ(px)
-    constexpr float kMarkerPickX = 9.0f;        // ひし形をつかめる、横の距離(px)
-    constexpr float kMarkerPickY = 16.0f;       // 同じく、縦の距離(px)
-    constexpr float kFiredAlpha = 0.35f;        // この周にもう始まったウェーブの濃さ
+    constexpr float kFiredAlpha = 0.35f;        // この周にもう始まったウェーブの濃さ（一覧の印）
     // 配置図
     constexpr float kTopViewHeight = 170.0f;
     constexpr float kSideViewHeight = 120.0f;
@@ -88,9 +74,6 @@ namespace {
     constexpr ImU32 kColorFrame = IM_COL32(90, 100, 120, 255);
     constexpr ImU32 kColorGrid = IM_COL32(60, 68, 84, 255);
     constexpr ImU32 kColorText = IM_COL32(200, 208, 224, 255);
-    constexpr ImU32 kColorTrack = IM_COL32(150, 130, 100, 255);
-    constexpr ImU32 kColorTrain = IM_COL32(255, 235, 120, 255);
-    constexpr ImU32 kColorPassed = IM_COL32(70, 110, 80, 255);
     constexpr ImU32 kColorDeck = IM_COL32(200, 80, 70, 255);
     constexpr ImU32 kColorDeckLine = IM_COL32(60, 30, 30, 255);
     constexpr ImU32 kColorEngine = IM_COL32(50, 50, 60, 255);
@@ -103,9 +86,6 @@ namespace {
     // 次のつまみの幅を決める（パネルの幅に合わせる）
     void NextItemWidth(){ ImGui::SetNextItemWidth(( std::min )( kItemWidth, ImGui::GetContentRegionAvail().x * kItemWidthRate )); }
     int MoveOf(const TrainWave& wave){ return std::clamp(wave.move, 0, TrainWave::kMoveCount - 1); }
-    ImU32 ToColor(const Vector4& color, float alpha = 1.0f){
-        return ImGui::ColorConvertFloat4ToU32(ImVec4(color.x, color.y, color.z, color.w * alpha));
-    }
     // 敵の場所を全部「自分で置く」にする（今の並びのまま）
     void Materialize(TrainWave& wave, int index, float deckLength){
         const int count = CountOf(wave);
@@ -122,12 +102,11 @@ namespace {
 }
 
 // 対象の列車を決めて、線路・足場の長さと向きを測る。列車が決まらなければ false
-bool TrainWavePanel::MakeView(const SceneEditContext& context, View& view){
+bool TrainWavePanel::MakeView(const SceneEditContext& context, View& view, int rail){
     const auto& rails = context.Rails();
     const auto& trains = context.railEditor->GetRailTrains();
     view.playing = !context.editing;
     const int ride = context.battle ? context.battle->TrainRideRail() : -1;
-    const int rail = ( view.playing && ride >= 0 ) ? ride : context.railEditor->GetCurrentRailIndex();
     if ( rail < 0 || rail >= ( int ) rails.size() || rail >= ( int ) trains.size() || trains[rail].enabled == 0 || !rails[rail].IsTrain() ) { return false; }
     view.rail = rail;
     view.deckLength = rails[rail].GetLength();
@@ -160,16 +139,14 @@ bool TrainWavePanel::MakeView(const SceneEditContext& context, View& view){
     return true;
 }
 
-void TrainWavePanel::DrawBody(const SceneEditContext& context){
-    if ( !context.editor || !context.railEditor || !context.rails ) { return; }
+int TrainWavePanel::DrawBody(const SceneEditContext& context, int trainRail, bool onGuide){
+    if ( !context.editor || !context.railEditor || !context.rails ) { return -1; }
     View view;
-    if ( !MakeView(context, view) ) {
-        dragMarker_ = -1;
+    if ( !MakeView(context, view, trainRail) ) {
         dragSlot_ = -1;
-        DrawTrainPicker(context);
-        DrawRewards();
-        return;
+        return -1;
     }
+    int request = -1;
     RailEditor* editor = context.railEditor;
     bool targetGame = editor->GetRailTrains()[view.rail].targetGame != 0;
     ImGui::Text("列車：路線 %d", view.rail);
@@ -177,12 +154,17 @@ void TrainWavePanel::DrawBody(const SceneEditContext& context){
     if ( ImGui::Checkbox("敵と撃ち合う（列車パート）##wavePanel", &targetGame) ) { editor->SetTrainTargetGame(view.rail, targetGame); }
     if ( !targetGame ) {
         ImGui::TextWrapped("チェックを入れると、この列車に乗っている間、ウェーブの敵が出て来ます。");
-        DrawRewards();
-        return;
+        return -1;
     }
     if ( view.guide < 0 ) {
         ImGui::TextDisabled("（列車の線路（ガイド）が決まると使えます）");
-        return;
+        return -1;
+    }
+    if ( !onGuide ) { // 展開図が開いているのは列車（足場）：ウェーブの「出る所」は、線路の展開図に置く
+        char label[64];
+        std::snprintf(label, sizeof(label), "線路（Rail %d）を展開図で開く##openGuide", view.guide);
+        if ( ImGui::Button(label) ) { request = view.guide; }
+        if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("ウェーブの「出る所」は線路の上の距離なので、線路の展開図に置きます"); }
     }
     {
         const RailTrain& train = editor->GetRailTrains()[view.rail];
@@ -191,51 +173,24 @@ void TrainWavePanel::DrawBody(const SceneEditContext& context){
         else if ( view.playing ) { ImGui::TextDisabled("プレイ中（この列車に乗って走り出すと、その場で足せます）"); }
         else                     { ImGui::TextDisabled("編集中（線路の長さ %.0fm）", view.guideLength); }
     }
-    DrawTimeline(context, view);
 
-    // 足す
-    if ( ImGui::Button(view.running ? "今の所に足す（すぐ出る）###waveAdd" : "ウェーブを足す###waveAdd") ) {
-        const auto& waves = editor->GetRailTrains()[view.rail].waves;
-        const float last = waves.empty() ? 0.0f : waves.back().dist;
-        AddWave(context, view, view.running ? view.trainDist : ( std::min )( last + kAddStep, view.guideLength ), view.running);
+    // 足す：ふだんは展開図をクリック。走っている最中は、列車の今いる所に足して、すぐ出せる
+    if ( view.running ) {
+        if ( ImGui::Button("今の所に足す（すぐ出る）##waveAdd") ) { AddWave(context, view, view.trainDist, true); }
+        if ( ImGui::IsItemHovered() ) {
+            ImGui::SetTooltip("列車が今いる所に、ウェーブを足して、すぐ敵を出す。\n選んでいるウェーブがあれば、その設定の写しを足す（無ければフワリン 3 体）。\n次の周からは、列車がここを通ると出る");
+        }
+    } else {
+        ImGui::TextDisabled("線路の展開図をクリックすると、そこに足せます");
     }
-    if ( ImGui::IsItemHovered() ) {
-        ImGui::SetTooltip("%s", view.running
-            ? "列車が今いる所に、ウェーブを足して、すぐ敵を出す。\n選んでいるウェーブがあれば、その設定の写しを足す（無ければフワリン 3 体）。\n次の周からは、列車がここを通ると出る"
-            : "最後のウェーブの 25m 先に足す。選んでいるウェーブがあれば、その設定の写しを足す（無ければフワリン 3 体）。\nプレイ中に列車が走っている間は、このボタンが「今の所に足す」に変わる");
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("帯をダブルクリックしても足せます");
 
     DrawWaveList(context, view);
     const int count = ( int ) editor->GetRailTrains()[view.rail].waves.size();
     const int selected = editor->GetSelectedTrainWaveOf(view.rail);
     if ( selected != lastSelected_ ) { lastSelected_ = selected; member_ = 0; dragSlot_ = -1; }
     if ( selected >= 0 && selected < count ) { DrawWaveDetail(context, view, selected); }
-    else { ImGui::TextDisabled("ウェーブを選ぶと、設定と敵の置き場所が出ます"); }
-    DrawRewards();
-}
-
-// 列車が選ばれていない時：列車の一覧から選ぶ
-void TrainWavePanel::DrawTrainPicker(const SceneEditContext& context){
-    ImGui::TextWrapped("列車（足場のレール）を選ぶと、その列車の敵を編集できます。");
-    const auto& trains = context.railEditor->GetRailTrains();
-    const auto& rails = context.Rails();
-    int shown = 0;
-    for ( int rail = 0; rail < ( int ) trains.size() && rail < ( int ) rails.size(); ++rail ) {
-        if ( trains[rail].enabled == 0 || !rails[rail].IsTrain() ) { continue; }
-        const char* kind = trains[rail].targetGame != 0 ? "敵と撃ち合う" : "移動だけ";
-        if ( context.editing ) {
-            char label[96];
-            std::snprintf(label, sizeof(label), "路線 %d を選ぶ（%s・ウェーブ %d 個）##pickTrain%d", rail, kind, ( int ) trains[rail].waves.size(), rail);
-            if ( ImGui::Button(label) ) { context.railEditor->SelectWholeRail(rail); }
-        } else {
-            ImGui::BulletText("路線 %d（%s）", rail, kind);
-        }
-        ++shown;
-    }
-    if ( shown == 0 ) { ImGui::TextDisabled("（列車がありません。レールエディタの「動き」タブで、足場を列車にします）"); }
-    else if ( !context.editing ) { ImGui::TextDisabled("プレイ中は、「敵と撃ち合う」列車に乗ると、その列車が出ます"); }
+    else { ImGui::TextDisabled("展開図の旗か、上の一覧を選ぶと、設定と敵の置き場所が出ます"); }
+    return request;
 }
 
 void TrainWavePanel::AddWave(const SceneEditContext& context, const View& view, float dist, bool spawnNow){
@@ -250,89 +205,11 @@ void TrainWavePanel::AddWave(const SceneEditContext& context, const View& view, 
     if ( spawnNow && context.battle ) { context.battle->SpawnTrainWaveNow(wave, true); }
 }
 
-// 帯：線路の始まりから終わりまで。ひし形＝ウェーブ（色＝飛び方・上の数字＝数）。三角＝列車の今の位置
-void TrainWavePanel::DrawTimeline(const SceneEditContext& context, const View& view){
-    RailEditor* editor = context.railEditor;
-    const auto& waves = editor->GetRailTrains()[view.rail].waves;
-    const float width = ( std::max )( ImGui::GetContentRegionAvail().x, kTimelinePad * 4.0f );
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("##waveTimeline", ImVec2(width, kTimelineHeight));
-    const bool hovered = ImGui::IsItemHovered();
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    const float left = origin.x + kTimelinePad, right = origin.x + width - kTimelinePad;
-    const float lineY = origin.y + kTimelineLineY;
-    const auto toX = [&](float dist){ return left + ( right - left ) * std::clamp(dist / view.guideLength, 0.0f, 1.0f); };
-    const auto toDist = [&](float x){ return std::clamp(( x - left ) / ( right - left ), 0.0f, 1.0f) * view.guideLength; };
-
-    draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + kTimelineHeight), kColorBack, 4.0f);
-    draw->AddRect(origin, ImVec2(origin.x + width, origin.y + kTimelineHeight), kColorFrame, 4.0f);
-    int tick = 0;
-    for ( float dist = 0.0f; dist <= view.guideLength; dist += kTickMeters, ++tick ) {
-        const float x = toX(dist);
-        draw->AddLine(ImVec2(x, lineY - 4.0f), ImVec2(x, lineY + 4.0f), kColorGrid);
-        if ( tick % kLabelEvery == 0 ) {
-            char text[16];
-            std::snprintf(text, sizeof(text), "%.0f", dist);
-            draw->AddText(ImVec2(x - 6.0f, origin.y + kTimelineHeight - 17.0f), kColorGrid, text);
-        }
-    }
-    draw->AddLine(ImVec2(left, lineY), ImVec2(right, lineY), kColorTrack, 3.0f);
-    if ( view.running ) { draw->AddLine(ImVec2(left, lineY), ImVec2(toX(view.trainDist), lineY), kColorPassed, 3.0f); } // 通り過ぎた所
-
-    // ウェーブ
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const int selected = editor->GetSelectedTrainWaveOf(view.rail);
-    int hoverMarker = -1;
-    float bestX = kMarkerPickX;
-    for ( int i = 0; i < ( int ) waves.size(); ++i ) {
-        const TrainWave& wave = waves[i];
-        const float x = toX(wave.dist);
-        const bool fired = view.running && context.battle->TrainWaveFired(i);
-        const ImU32 color = ToColor(kMoveColors[MoveOf(wave)], fired ? kFiredAlpha : 1.0f);
-        const ImVec2 top(x, lineY - kMarkerHalf), rightPoint(x + kMarkerHalf, lineY), bottom(x, lineY + kMarkerHalf), leftPoint(x - kMarkerHalf, lineY);
-        draw->AddQuadFilled(top, rightPoint, bottom, leftPoint, color);
-        if ( i == selected ) { draw->AddQuad(top, rightPoint, bottom, leftPoint, kColorSelect, 2.0f); }
-        char text[8];
-        std::snprintf(text, sizeof(text), "%d", CountOf(wave));
-        draw->AddText(ImVec2(x - 3.0f, lineY - kMarkerHalf - 16.0f), color, text);
-        const float dx = std::abs(mouse.x - x);
-        if ( hovered && dx < bestX && std::abs(mouse.y - lineY) < kMarkerPickY ) { bestX = dx; hoverMarker = i; }
-    }
-    // 列車の今の位置
-    const float trainX = toX(view.trainDist);
-    draw->AddTriangleFilled(ImVec2(trainX, lineY + 6.0f), ImVec2(trainX - 6.0f, lineY + 16.0f), ImVec2(trainX + 6.0f, lineY + 16.0f), kColorTrain);
-    draw->AddLine(ImVec2(trainX, origin.y + 4.0f), ImVec2(trainX, lineY + 6.0f), kColorTrain);
-
-    // つかむ・足す
-    if ( hovered && hoverMarker >= 0 && ImGui::IsMouseClicked(0) ) {
-        dragMarker_ = hoverMarker;
-        editor->SelectTrainWaveOf(view.rail, hoverMarker);
-    } else if ( hovered && hoverMarker < 0 && ImGui::IsMouseDoubleClicked(0) ) {
-        AddWave(context, view, toDist(mouse.x), false);
-        return; // 並びが変わったので、このフレームはここまで
-    }
-    if ( dragMarker_ >= 0 ) {
-        if ( ImGui::IsMouseDown(0) && dragMarker_ < ( int ) waves.size() ) {
-            const float dist = toDist(mouse.x);
-            editor->SetTrainWaveDist(view.rail, dragMarker_, dist);
-            ImGui::SetTooltip("ウェーブ %d の出る所：%.1fm", dragMarker_ + 1, dist);
-        } else {
-            dragMarker_ = -1; // 離した：確定（並べ直しは、レールエディタがする）
-        }
-    } else if ( hoverMarker >= 0 ) {
-        char label[160];
-        WaveLabel(label, sizeof(label), hoverMarker, waves[hoverMarker]);
-        ImGui::SetTooltip("%s\n（ドラッグで出る所を動かす）", label);
-    } else if ( hovered ) {
-        ImGui::SetTooltip("%.0fm（ダブルクリックで、ここにウェーブを足す）\n黄色の三角＝列車の今の位置", toDist(mouse.x));
-    }
-}
-
 void TrainWavePanel::DrawWaveList(const SceneEditContext& context, const View& view){
     RailEditor* editor = context.railEditor;
     const auto& waves = editor->GetRailTrains()[view.rail].waves;
     if ( waves.empty() ) {
-        ImGui::TextDisabled("（まだウェーブがありません。「ウェーブを足す」で 1 つ目を足します）");
+        ImGui::TextDisabled("（まだウェーブがありません。線路の展開図をクリックして置きます）");
         return;
     }
     const int selected = editor->GetSelectedTrainWaveOf(view.rail);
@@ -343,7 +220,7 @@ void TrainWavePanel::DrawWaveList(const SceneEditContext& context, const View& v
         for ( int i = 0; i < ( int ) waves.size(); ++i ) {
             ImGui::PushID(i);
             const bool fired = view.running && context.battle->TrainWaveFired(i);
-            const Vector4& moveColor = kMoveColors[MoveOf(waves[i])];
+            const Vector4& moveColor = wavecolor::Move(MoveOf(waves[i]));
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(moveColor.x, moveColor.y, moveColor.z, fired ? kFiredAlpha : 1.0f));
             ImGui::TextUnformatted("◆");
             ImGui::PopStyleColor();
@@ -398,7 +275,7 @@ void TrainWavePanel::DrawWaveDetail(const SceneEditContext& context, const View&
     }
     NextItemWidth();
     ImGui::SliderFloat("出る所", &wave.dist, 0.0f, view.guideLength, "%.1fm");
-    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("列車が線路（ガイド）のこの距離を通ったら、このウェーブが始まる。\n上の帯や、Game View のひし形の旗をドラッグしても動かせる"); }
+    if ( ImGui::IsItemHovered() ) { ImGui::SetTooltip("列車が線路（ガイド）のこの距離を通ったら、このウェーブが始まる。\n展開図の旗や、Game View のひし形の旗をドラッグしても動かせる"); }
     NextItemWidth();
     ImGui::Combo("敵の種類", &wave.type, kTypeNames, ( int ) std::size(kTypeNames));
     NextItemWidth();
@@ -441,7 +318,7 @@ void TrainWavePanel::DrawLayout(const View& view, TrainWave& wave, int index){
         if ( mode == 0 ) { wave.slots.clear(); }
         else { Materialize(wave, index, view.deckLength); }
     }
-    ImGui::TextDisabled("図の丸をドラッグすると、その敵の場所を決められます（青＝自動・オレンジ＝自分で置いた）");
+    ImGui::TextDisabled("図の丸か、展開図の敵の丸をドラッグすると、その敵の場所を決められます（青＝自動・オレンジ＝自分で置いた）");
     DrawLayoutCanvas(view, wave, index, false);
     if ( !onDeck ) { DrawLayoutCanvas(view, wave, index, true); }
     if ( wave.slots.empty() ) { return; }
@@ -588,7 +465,7 @@ void TrainWavePanel::DrawGhosts(const SceneEditContext& context, const View& vie
     const SplineRail& guide = context.Rails()[view.guide];
     DebugDraw* draw = DebugDraw::GetInstance();
     const bool onDeck = MoveOf(wave) == TrainWave::kMoveRide;
-    const Vector4& moveColor = kMoveColors[MoveOf(wave)];
+    const Vector4& moveColor = wavecolor::Move(MoveOf(wave));
     const float radius = kGhostRadius * ( std::max )( wave.scale, 1.0f );
     // その時の車両（足場の長さの線）
     const float half = view.deckLength * 0.5f;
@@ -639,6 +516,7 @@ void TrainWavePanel::DrawRewards(){
 
 #else
 
-void TrainWavePanel::DrawBody(const SceneEditContext&){}
+int  TrainWavePanel::DrawBody(const SceneEditContext&, int, bool){ return -1; }
+void TrainWavePanel::DrawRewards(){}
 
 #endif
