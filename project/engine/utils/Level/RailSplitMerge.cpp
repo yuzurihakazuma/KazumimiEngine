@@ -232,6 +232,7 @@ int SplitAtNode(LevelData& data, int rail, int node){
     };
     for ( auto& coin : data.coins ) { relocate(coin.rail, coin.dist); }
     for ( auto& flower : data.eggFlowers ) { relocate(flower.rail, flower.dist); }
+    for ( auto& zone : data.pathWaves ) { relocate(zone.rail, zone.dist); }
     for ( auto& block : data.blocks ) {
         if ( relocate(block.rail, block.dist) ) { block.anchorNode = -1; } // 錨はゲーム側で引き直す
     }
@@ -408,6 +409,16 @@ bool MergeInto(LevelData& data, int a, int b){
             flower.rail = a;
             flower.dist = MapDistance(beforeB, after, mapB, flower.dist);
             if ( mapB.reversed ) { flower.side = -flower.side; }
+        }
+    }
+    for ( auto& zone : data.pathWaves ) { // 道のウェーブ：向きが逆になる時は、敵の出る向き（先へ・間隔）も逆に
+        if ( zone.rail == a ) { zone.dist = MapDistance(beforeA, after, mapA, zone.dist); }
+        else if ( zone.rail == b ) {
+            zone.rail = a;
+            zone.dist = MapDistance(beforeB, after, mapB, zone.dist);
+            if ( mapB.reversed ) {
+                for ( auto& step : zone.steps ) { step.ahead = -step.ahead; step.spacing = -step.spacing; }
+            }
         }
     }
     for ( auto& block : data.blocks ) {

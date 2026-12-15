@@ -474,6 +474,12 @@
     <ClCompile Include="game\combat\HitFeel.cpp">
       <Filter>game\combat</Filter>
     </ClCompile>
+    <ClCompile Include="game\combat\PathWaves.cpp">
+      <Filter>game\combat</Filter>
+    </ClCompile>
+    <ClCompile Include="game\combat\TrainRewardTuning.cpp">
+      <Filter>game\combat</Filter>
+    </ClCompile>
     <ClCompile Include="game\demo\DemoShowcase.cpp">
       <Filter>game\demo</Filter>
     </ClCompile>
@@ -499,6 +505,9 @@
       <Filter>game\editor</Filter>
     </ClCompile>
     <ClCompile Include="game\editor\MinimapPanel.cpp">
+      <Filter>game\editor</Filter>
+    </ClCompile>
+    <ClCompile Include="game\editor\PathWavePanel.cpp">
       <Filter>game\editor</Filter>
     </ClCompile>
     <ClCompile Include="game\editor\PlaceContextMenu.cpp">
@@ -550,6 +559,12 @@
       <Filter>game\editor</Filter>
     </ClCompile>
     <ClCompile Include="game\editor\TrainWaveFlagTool.cpp">
+      <Filter>game\editor</Filter>
+    </ClCompile>
+    <ClCompile Include="game\editor\TrainWavePanel.cpp">
+      <Filter>game\editor</Filter>
+    </ClCompile>
+    <ClCompile Include="game\editor\WaveSections.cpp">
       <Filter>game\editor</Filter>
     </ClCompile>
     <ClCompile Include="game\effect\PaperFx.cpp">
@@ -1223,6 +1238,12 @@
     <ClInclude Include="game\combat\HitFeel.h">
       <Filter>game\combat</Filter>
     </ClInclude>
+    <ClInclude Include="game\combat\PathWaves.h">
+      <Filter>game\combat</Filter>
+    </ClInclude>
+    <ClInclude Include="game\combat\TrainRewardTuning.h">
+      <Filter>game\combat</Filter>
+    </ClInclude>
     <ClInclude Include="game\demo\DemoShowcase.h">
       <Filter>game\demo</Filter>
     </ClInclude>
@@ -1248,6 +1269,9 @@
       <Filter>game\editor</Filter>
     </ClInclude>
     <ClInclude Include="game\editor\MinimapPanel.h">
+      <Filter>game\editor</Filter>
+    </ClInclude>
+    <ClInclude Include="game\editor\PathWavePanel.h">
       <Filter>game\editor</Filter>
     </ClInclude>
     <ClInclude Include="game\editor\PlaceContextMenu.h">
@@ -1314,6 +1338,12 @@
       <Filter>game\editor</Filter>
     </ClInclude>
     <ClInclude Include="game\editor\TrainWaveFlagTool.h">
+      <Filter>game\editor</Filter>
+    </ClInclude>
+    <ClInclude Include="game\editor\TrainWavePanel.h">
+      <Filter>game\editor</Filter>
+    </ClInclude>
+    <ClInclude Include="game\editor\WaveSections.h">
       <Filter>game\editor</Filter>
     </ClInclude>
     <ClInclude Include="game\effect\PaperFx.h">

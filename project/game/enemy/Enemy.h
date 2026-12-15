@@ -126,6 +126,12 @@ public:
     void StartTrainFlight(const EnemyTrainFlyer::Plan& plan); // 列車の敵として飛ばし始める（配置データを入れた後に呼ぶ）
     void DismissTrainFlight();                                // 帰らせる（列車が駅に着いた）
     bool TrainFlightFinished() const;                         // 帰った・倒されて溶け終わった（片付けてよい）
+    // --- 道のウェーブの敵（歩く道の合図が、その場で生んだ敵。ステージには置いていない）---
+    void StartPathWave(int zone);                             // 道のウェーブの敵にする（配置データを入れた後に呼ぶ。じわっと現れる）
+    int  PathWave() const{ return pathWave_; }                // どの合図の敵か（-1＝ふつうの敵）
+    bool PathWaveFinished() const;                            // 倒されて溶け終わった（片付けてよい）
+    // 道のウェーブの敵で、まだ倒されていない（現れている途中・食べられている途中も数に入れる）
+    bool PathWaveStanding() const{ return pathWave_ >= 0 && alive_ && !consumed_; }
     // 卵で倒された後：はじけ飛ばす（velocity m/秒）。飛んでいる間、途中の敵や背景に当たると連鎖する
     //   chain＝連鎖の何番目か（0＝卵が直に当たった）。倒した後に呼ぶ
     void Blast(const KazumimiEngine::Vector3& velocity, int chain);
@@ -252,6 +258,9 @@ private:
     std::unique_ptr<EnemyTrainFlyer> flyer_;
     std::unique_ptr<EnemyCargo> cargo_; // 運んでいる荷物（「運んで落とす」の敵だけ。位置は flyer_ が決める）
     void UpdateCargo(float dt);         // 荷物を、飛び方の決めた所へ置く
+    // --- 道のウェーブの敵 ---
+    int   pathWave_ = -1;             // どの合図の敵か（-1＝ふつうの敵）
+    float appearT_ = -1.0f;           // 現れはじめてからの秒（-1＝現れ終わった・ふつうの敵）
     // --- 卵で倒された後のはじけ飛び ---
     bool blasting_ = false;
     bool eggDefeated_ = false;        // 卵で倒された（ConsumeEggDefeat）

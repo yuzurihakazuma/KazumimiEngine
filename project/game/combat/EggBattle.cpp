@@ -5,6 +5,7 @@
 #include "engine/rail/SplineRail.h"
 #include "game/clear/ClearFlow.h"
 #include "game/combat/CombatSystem.h"
+#include "game/combat/TrainRewardTuning.h"
 #include "game/egg/EggCombo.h"
 #include "game/egg/EggSystem.h"
 #include "game/enemy/Enemy.h"
@@ -21,19 +22,19 @@
 using namespace KazumimiEngine;
 
 namespace {
-    constexpr int kPerfectCoins = 10;           // パーフェクトでもらえるコイン
     constexpr float kPerfectSeVolume = 0.8f;    // その時の音の大きさ
     constexpr float kChainSeVolume = 0.6f;      // 連鎖で敵が倒れた音の大きさ
     constexpr const char* kPerfectSe = "resources/kamishibai/se_pon.wav";
     constexpr const char* kChainSe = "resources/se/eggHit.wav";
-    constexpr int   kHeartHeal = 3;             // ♡を 1 つ拾って戻る体力（体力の輪の♡ 3 個＝1 回ぶつかった分）
-    constexpr int   kHeartCoins = 5;            // 体力が満タンの時、♡の代わりにもらえるコイン
     constexpr float kHeartSeVolume = 0.7f;      // ♡を拾った音の大きさ
     constexpr const char* kHeartSe = "resources/kamishibai/se_pon.wav";
+    constexpr float kPathWaveSeVolume = 0.7f;   // 道のウェーブを全部倒した音の大きさ
+    constexpr const char* kPathWaveSe = "resources/kamishibai/se_pon.wav";
 }
 
 void EggBattle::Initialize(const Context& context){
     context_ = context;
+    TrainRewardTuning::Register(); // ごほうびの調整値（♡の間隔・回復の量など。パネル「列車の敵」で直せる）
     telegraph_.Initialize();
     hearts_.Initialize();
     // 「列車の的」の背景がはじけた：乗っている間だけ数えて、コンボも伸ばす
@@ -60,13 +61,18 @@ void EggBattle::Initialize(const Context& context){
     combo_.OnCoins().Connect([this](int coins, const Vector3& at){ context_.coins->AddBonus(coins, at); });
     // ♡のごほうび：倒した所から♡が飛び出す（拾うと戻る。UpdateVisuals）。体力が満タンの時は、♡の代わりにコイン
     combo_.OnHeart().Connect([this](const Vector3& at){
-        if ( context_.health->Hearts() >= context_.health->MaxHearts() ) { context_.coins->AddBonus(kHeartCoins, at); }
+        if ( context_.health->Hearts() >= context_.health->MaxHearts() ) { context_.coins->AddBonus(TrainRewardTuning::Read().heartCoins, at); }
         else { hearts_.Spawn(at); }
     });
     context_.health->OnDamaged().Connect([this]{ combo_.Break(); }); // 体当たり・ブーメランを受けたら、コンボは 0 に戻る
+    // 道のウェーブを、最後の組まで倒した：ごほうびのコイン
+    pathWaves_.OnCleared().Connect([this](int coins){
+        if ( coins > 0 && context_.player ) { context_.coins->AddBonus(coins, context_.player->GetPosition()); }
+        AudioManager::GetInstance()->PlayWave(kPathWaveSe, false, kPathWaveSeVolume);
+    });
     // 出た敵を全部倒して駅に着いた
     ride_.OnPerfect().Connect([this]{
-        if ( context_.player ) { context_.coins->AddBonus(kPerfectCoins, context_.player->GetPosition()); }
+        if ( context_.player ) { context_.coins->AddBonus(TrainRewardTuning::Read().perfectCoins, context_.player->GetPosition()); }
         StageRecords::GetInstance()->NoteTrainPerfect(context_.stage);
         AudioManager::GetInstance()->PlayWave(kPerfectSe, false, kPerfectSeVolume);
     });
@@ -76,6 +82,7 @@ void EggBattle::Reset(){
     ride_.Reset();
     combo_.Reset();
     hearts_.Clear();
+    pathWaves_.Reset(context_.enemies);
 }
 
 void EggBattle::FeedEnemies(){
@@ -96,7 +103,11 @@ void EggBattle::FeedAim(){
     context_.aim->SetCarrierVelocity(ride_.CarrierVelocity()); // 卵は列車の速さを持って飛ぶ
 }
 
-void EggBattle::UpdateVisuals(bool playing, const std::vector<SplineRail>& rails, const std::vector<RailTrain>& trains){
+void EggBattle::UpdateVisuals(bool playing, const std::vector<SplineRail>& rails, const std::vector<RailTrain>& trains,
+                              const std::vector<PathWaveData>& pathWaves){
+    const TrainRewardTuning::Values reward = TrainRewardTuning::Read(); // 直したら、すぐ効く
+    combo_.SetHeartEvery(reward.heartEvery);
+    hearts_.SetLifeSeconds(reward.heartSeconds);
     if ( playing ) {
         TrainRide::Frame frame;
         frame.playerRail = context_.player->GetCurrentRail();
@@ -107,6 +118,17 @@ void EggBattle::UpdateVisuals(bool playing, const std::vector<SplineRail>& rails
         frame.deltaTime = Time::GetInstance()->GetUnscaledDeltaTime();
         frame.gameDeltaTime = Time::GetInstance()->GetDeltaTime();
         ride_.Update(frame);
+        // 道のウェーブ：合図へ来たら敵が出る・倒し切ったら次の組
+        PathWaves::Frame waves;
+        waves.rails = &rails;
+        waves.zones = &pathWaves;
+        waves.enemies = context_.enemies;
+        waves.playerRail = context_.player->GetCurrentRail();
+        waves.playerDistance = context_.player->GetRailDistance();
+        waves.playerFoot = context_.player->GetPosition();
+        waves.deltaTime = Time::GetInstance()->GetDeltaTime();
+        waves.hudDeltaTime = Time::GetInstance()->GetUnscaledDeltaTime();
+        pathWaves_.Update(waves);
     }
     // 敵の攻撃の予測線：このフレームに出ている線を集めて、画面に置く
     telegraph_.Clear();
@@ -125,15 +147,20 @@ void EggBattle::UpdateVisuals(bool playing, const std::vector<SplineRail>& rails
         drops.deltaTime = Time::GetInstance()->GetDeltaTime();
         const int picked = hearts_.Update(drops);
         for ( int i = 0; i < picked; ++i ) { // 拾った時にもう満タンなら（先に別の♡を拾った）、コインに変わる
-            if ( context_.health->Hearts() >= context_.health->MaxHearts() ) { context_.coins->AddBonus(kHeartCoins, drops.playerFoot); }
-            else { context_.health->Heal(kHeartHeal); }
+            if ( context_.health->Hearts() >= context_.health->MaxHearts() ) { context_.coins->AddBonus(reward.heartCoins, drops.playerFoot); }
+            else { context_.health->Heal(reward.heartHeal); }
         }
         if ( picked > 0 ) { AudioManager::GetInstance()->PlayWave(kHeartSe, false, kHeartSeVolume); }
     } else {
         hearts_.Clear();
     }
     GameHud& hud = *context_.hud;
-    hud.SetTrainTargets(ride_.Hit(), ride_.Total(), playing ? ride_.Shown() : 0.0f, ride_.Pop());
+    // 右上の「倒した数 / 全部」：列車パートの間は列車の数。ほかは、道のウェーブの数
+    if ( playing && ride_.Shown() <= 0.0f && pathWaves_.Shown() > 0.0f ) {
+        hud.SetTrainTargets(pathWaves_.Hit(), pathWaves_.Total(), pathWaves_.Shown(), pathWaves_.Pop());
+    } else {
+        hud.SetTrainTargets(ride_.Hit(), ride_.Total(), playing ? ride_.Shown() : 0.0f, ride_.Pop());
+    }
     hud.SetTrainPerfect(playing ? ride_.PerfectShown() : 0.0f);
     // コンボの表示：敵の時間コンボが出ている間は、そちら。無ければ、背景をはじき飛ばすコンボ
     if ( combo_.Alpha() > 0.0f ) { hud.SetCombo(combo_.Count(), combo_.Alpha(), combo_.Pop()); }

@@ -12,6 +12,7 @@ namespace {
 constexpr int kJsonIndent = 4; // マップ JSON の字下げ(文字。人が読める形に)
 constexpr size_t kVec3Size = 3; // Vector3 の JSON 配列に要る要素数
 constexpr size_t kVec4Size = 4; // Vector4 の JSON 配列に要る要素数
+constexpr size_t kTrainWaveSlotAxes = 3; // 列車の敵の置き場所 1 つの JSON 配列に要る要素数（前後・離れ・高さ）
 } // namespace
 
 void LevelManager::Save(const std::string& fileName, const LevelData& levelData){
@@ -162,6 +163,21 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
     }
     rootJson["eggFlowers"] = flowerArray;
 
+    // 道のウェーブ（歩く道に置く合図）。無ければ書かない
+    if ( !levelData.pathWaves.empty() ) {
+        json pathWaveArray = json::array();
+        for ( const auto& zone : levelData.pathWaves ) {
+            json stepArray = json::array();
+            for ( const auto& step : zone.steps ) {
+                stepArray.push_back({ { "type", step.type }, { "count", step.count }, { "ahead", step.ahead }, { "spacing", step.spacing },
+                                      { "move", step.move }, { "scale", step.scale }, { "delay", step.delay } });
+            }
+            pathWaveArray.push_back({ { "rail", zone.rail }, { "dist", zone.dist }, { "range", zone.range },
+                                      { "coins", zone.coins }, { "steps", stepArray } });
+        }
+        rootJson["pathWaves"] = pathWaveArray;
+    }
+
     // ブロック（乗れる/ぶつかる1m角）の配置
     json blockArray = json::array();
     for ( const auto& block : levelData.blocks ) {
@@ -250,8 +266,14 @@ void LevelManager::Save(const std::string& fileName, const LevelData& levelData)
         if ( !train.waves.empty() ) { // 列車の敵のウェーブ（在る時だけ書く）
             json waveArray = json::array();
             for ( const TrainWave& wave : train.waves ) {
-                waveArray.push_back({ { "dist", wave.dist }, { "type", wave.type }, { "count", wave.count }, { "interval", wave.interval },
-                                      { "from", wave.from }, { "move", wave.move }, { "stay", wave.stay }, { "scale", wave.scale }, { "hp", wave.hp } });
+                json waveJson = { { "dist", wave.dist }, { "type", wave.type }, { "count", wave.count }, { "interval", wave.interval },
+                                  { "from", wave.from }, { "move", wave.move }, { "stay", wave.stay }, { "scale", wave.scale }, { "hp", wave.hp } };
+                if ( !wave.slots.empty() ) { // 自分で置いた場所（在る時だけ書く。1 体＝[前後, 離れ, 高さ]）
+                    json slotArray = json::array();
+                    for ( const TrainWaveSlot& slot : wave.slots ) { slotArray.push_back({ slot.ahead, slot.side, slot.height }); }
+                    waveJson["slots"] = slotArray;
+                }
+                waveArray.push_back(waveJson);
             }
             trainJson["waves"] = waveArray;
         }
@@ -520,6 +542,30 @@ LevelData LevelManager::Load(const std::string& fileName){
             levelData.eggFlowers.push_back(flower);
         }
     }
+    // 道のウェーブ（キーが無いマップは、なし）
+    if ( rootJson.contains("pathWaves") && rootJson["pathWaves"].is_array() ) {
+        for ( const auto& zoneJson : rootJson["pathWaves"] ) {
+            PathWaveData zone;
+            zone.rail  = zoneJson.value("rail", zone.rail);
+            zone.dist  = zoneJson.value("dist", zone.dist);
+            zone.range = zoneJson.value("range", zone.range);
+            zone.coins = zoneJson.value("coins", zone.coins);
+            if ( zoneJson.contains("steps") && zoneJson["steps"].is_array() ) {
+                for ( const auto& stepJson : zoneJson["steps"] ) {
+                    PathWaveStep step;
+                    step.type    = stepJson.value("type", step.type);
+                    step.count   = stepJson.value("count", step.count);
+                    step.ahead   = stepJson.value("ahead", step.ahead);
+                    step.spacing = stepJson.value("spacing", step.spacing);
+                    step.move    = stepJson.value("move", step.move);
+                    step.scale   = stepJson.value("scale", step.scale);
+                    step.delay   = stepJson.value("delay", step.delay);
+                    zone.steps.push_back(step);
+                }
+            }
+            levelData.pathWaves.push_back(zone);
+        }
+    }
     // ブロックを読み込む（キーが無い旧JSONはブロックなし）
     if ( rootJson.contains("blocks") && rootJson["blocks"].is_array() ) {
         for ( const auto& blockJson : rootJson["blocks"] ) {
@@ -641,6 +687,16 @@ LevelData LevelManager::Load(const std::string& fileName){
                         wave.stay     = waveJson.value("stay", wave.stay);
                         wave.scale    = waveJson.value("scale", wave.scale);
                         wave.hp       = waveJson.value("hp", wave.hp);
+                        if ( waveJson.contains("slots") && waveJson["slots"].is_array() ) {
+                            for ( const auto& slotJson : waveJson["slots"] ) {
+                                if ( !slotJson.is_array() || slotJson.size() < kTrainWaveSlotAxes ) { continue; }
+                                TrainWaveSlot slot;
+                                slot.ahead  = slotJson[0].get<float>();
+                                slot.side   = slotJson[1].get<float>();
+                                slot.height = slotJson[2].get<float>();
+                                wave.slots.push_back(slot);
+                            }
+                        }
                         train.waves.push_back(wave);
                     }
                 }

@@ -40,6 +40,8 @@ public:
     ~HeartDrops(); // unique_ptr<Sprite> のため cpp 側で定義
 
     void Initialize(); // スプライトを作る（シーンの初期化で）
+    // 落ちた♡が消えるまでの時間を変える（調整値 TrainRewardTuning から）
+    void SetLifeSeconds(float seconds){ lifeSeconds_ = seconds; }
     void Clear();      // 全部消す（プレイ開始・やりなおし・編集へ戻る）
     // ♡を 1 つ出す（from＝倒した敵のいた所）。いっぱいの時は、いちばん古い物と入れ替える
     void Spawn(const KazumimiEngine::Vector3& from);
@@ -49,6 +51,8 @@ public:
 
 private:
     static constexpr int kMaxDrops = 4; // 同時に出せる♡の数
+    static constexpr float kDefaultLifeSeconds = 12.0f; // 落ちてから消えるまでの時間の初めの値(秒)
+    float lifeSeconds_ = kDefaultLifeSeconds;
     // ♡ 1 つ
     struct Drop {
         std::unique_ptr<KazumimiEngine::Sprite> sprite;

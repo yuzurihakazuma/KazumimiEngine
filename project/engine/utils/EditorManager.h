@@ -94,7 +94,7 @@ public:
         Panel_Transform,   // インスペクター（Transform）
         Panel_Rail,        // レールエディタ
         Panel_Camera,      // カメラエディタ
-        Panel_Items,       // 配置エディタ（コイン/ブロック）
+        Panel_Items,       // 配置エディタ（コイン/ブロック。その下の見出し「列車の敵」「道のウェーブ」はゲーム側の game/editor/WaveSections が足す）
         Panel_Enemy,       // 敵配置エディタ
         Panel_GpuParticle, // GPUパーティクル
         Panel_Sdf,         // SDF（フォント/画像）
@@ -251,6 +251,7 @@ public:
 	const std::vector<LevelCameraZone>& GetEditorCameraZones() const; // カメラ演出ゾーン
 	const std::vector<RailCamera>& GetEditorRailCameras() const;      // レールごとのカメラ
 	const std::vector<RailTrain>& GetEditorRailTrains() const;        // レールごとの列車の設定
+	const std::vector<PathWaveData>& GetEditorPathWaves() const;      // 道のウェーブ（歩く道に置く合図）
 
 	// --- 敵の配置（マップと一緒に保存/読込）。シーンの EnemyEditor と同期する ---
 	void SetEditorEnemyData(const std::vector<LevelEnemyData>& e); // シーン→エディタ（保存に乗せる）

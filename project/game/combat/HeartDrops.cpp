@@ -27,7 +27,6 @@ namespace {
     constexpr float kFlySeconds = 0.8f;      // 飛び出してから落ちるまでの時間(秒)
     constexpr float kFlyArc = 2.2f;          // その山なりの高さ(m)
     constexpr float kWaitRise = 0.6f;        // 恐竜が空中の間、倒した所で浮いて待つ高さ(m)
-    constexpr float kLifeSeconds = 12.0f;    // 落ちてから消えるまでの時間(秒)
     constexpr float kBlinkSeconds = 3.0f;    // 消える前に点滅する時間(秒)
     constexpr float kBlinkSpeed = 22.0f;     // 点滅の速さ(rad/秒)
     constexpr float kPickRadius = 0.5f;      // ♡の当たりの半径(m)
@@ -124,7 +123,7 @@ void HeartDrops::PutOnScreen(Drop& drop, const Frame& frame){
     Vector2 center, edge;
     if ( !ToScreen(*frame.camera, drop.position, screenWidth, screenHeight, center) ) { return; }
     // 消える前は点滅する
-    const float left = kLifeSeconds - ( drop.flight - kFlySeconds );
+    const float left = lifeSeconds_ - ( drop.flight - kFlySeconds );
     if ( drop.placed && left < kBlinkSeconds && std::sin(left * kBlinkSpeed) < 0.0f ) { return; }
     // 大きさ：ワールドの大きさを画面へ映す（遠くても、下限より小さくしない）
     float sizePx = kMinSizePx * UiScale::FromHeight(screenHeight);
@@ -160,7 +159,7 @@ int HeartDrops::Update(const Frame& frame){
             rest.y += kHover + kBobHeight * std::sin(clock_ * kBobSpeed);
             const float t = Easing::Clamp01(drop.flight / kFlySeconds);
             drop.position = Math::Lerp(drop.from, rest, t) + Vector3 { 0.0f, kFlyArc * std::sin(t * Math::kPi), 0.0f };
-            if ( drop.flight > kFlySeconds + kLifeSeconds ) { drop.active = false; drop.visible = false; continue; } // 拾われなかった
+            if ( drop.flight > kFlySeconds + lifeSeconds_ ) { drop.active = false; drop.visible = false; continue; } // 拾われなかった
             if ( t >= 1.0f && Touched(drop, frame) ) { // 落ちた後だけ拾える
                 drop.active = false;
                 drop.visible = false;

@@ -89,7 +89,7 @@ namespace {
         { "\xEE\x9C\x8F\n変形", "インスペクター（Transform：ギズモ対象の編集）", "インスペクター (Transform)" },      // E70F 鉛筆
         { "\xEE\x9D\xB4\n線路", "レールエディタ（管理/作成/動き/配置物/接続）", "レールエディタ" },                  // E774 地球（コース）
         { "\xEE\x9C\xA2\nカメラ", "カメラ演出（レールの上のゾーンで、カメラの向き・距離・固定を切り替える）", "カメラエディタ" },                              // E722 カメラ
-        { "\xEE\x9C\x99\n配置", "配置エディタ（コイン / ブロック）", "配置エディタ (Coin/Block)" },                // E719 バッグ
+        { "\xEE\x9C\x99\n配置", "配置エディタ（コイン / ブロック / 列車の敵 / 道のウェーブ）", "配置エディタ (Coin/Block)" },                // E719 バッグ
         { "\xEE\x9D\xBB\n敵",   "敵配置エディタ", "敵配置エディタ (Enemy Editor)" },                              // E77B 人物
         { "\xEE\x9C\xB4\n粒子", "GPUパーティクルエディタ", "GPU Particle Editor" },                              // E734 星
         { "\xEE\xA3\x92\n文字", "SDF（フォント / 画像）", "SDF (フォント/画像)" },                                // E8D2 フォント
@@ -109,7 +109,7 @@ namespace {
 
     // パネルを目的ごとに分けた並び（アイコン列・メニューバーの「パネル表示」で使う）。
     //   「操作（Play / Stop）」はどの作業でも使うので、組には入れず一番上に置く
-    struct PanelGroupDef { const char* title; int panels[8]; int count; };
+    struct PanelGroupDef { const char* title; int panels[12]; int count; };
     constexpr PanelGroupDef kPanelGroups[] = {
         { "ステージを作る", { EditorManager::Panel_Rail, EditorManager::Panel_Layout, EditorManager::Panel_Items, EditorManager::Panel_Enemy,
                               EditorManager::Panel_Backdrop, EditorManager::Panel_Camera, EditorManager::Panel_WorldFlip, EditorManager::Panel_Lever }, 8 },
@@ -2212,6 +2212,11 @@ const std::vector<LevelCameraZone>& EditorManager::GetEditorCameraZones() const{
 const std::vector<RailCamera>& EditorManager::GetEditorRailCameras() const{
     static const std::vector<RailCamera> kEmpty;
     return levelEditor_ ? levelEditor_->GetRailEditor()->GetRailCameras() : kEmpty;
+}
+
+const std::vector<PathWaveData>& EditorManager::GetEditorPathWaves() const{
+    static const std::vector<PathWaveData> kEmpty;
+    return levelEditor_ ? levelEditor_->GetRailEditor()->GetPathWaves() : kEmpty;
 }
 
 const std::vector<RailTrain>& EditorManager::GetEditorRailTrains() const{

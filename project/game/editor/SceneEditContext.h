@@ -17,6 +17,7 @@ namespace KazumimiEngine { class Camera; }
 class Player;
 class StageBackdrop;
 class WorldFlip;
+class EggBattle;
 struct EnemySpawnData;
 
 // =====================================================================
@@ -44,6 +45,7 @@ struct SceneEditContext {
     const char*                         stageName   = nullptr; // 今のステージの名前（背景の手直しファイル名に使う）
     const std::vector<KazumimiEngine::Vector3>*         roadJoints  = nullptr; // 道のつなぎ目の部品の場所（右クリックで消す）
     WorldFlip*                          flip        = nullptr; // カメラ反転（切り替えポイントを右クリックで消す）
+    EggBattle*                          battle      = nullptr; // 列車パートの進行（パネル「列車の敵」が、走っている途中に敵を出す）
 
     const std::vector<KazumimiEngine::SplineRail>& Rails() const { return *rails; }
     const KazumimiEngine::EditorManager::GameViewMouse& View() const { return *gameView; }

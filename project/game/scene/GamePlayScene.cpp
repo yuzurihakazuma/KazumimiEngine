@@ -783,7 +783,7 @@ void GamePlayScene::UpdateSceneVisuals(EngineMode mode){
 	UpdateHudAndCoins(playing, playerPos);
 	hud_.SetFlowers(eggCombo_.FlowersFound(), eggCombo_.FlowersTotal(), eggCombo_.FlowerPop());
 	hud_.SetComboFlowers(eggCombo_.ComboFlowersFound(), eggCombo_.ComboFlowersTotal(), eggCombo_.ComboFlowerPop());
-	battle_.UpdateVisuals(playing, railField_.GetRails(), editorManager->GetEditorRailTrains()); // 列車パートの進行・HUD の「敵 n/m」・コンボ
+	battle_.UpdateVisuals(playing, railField_.GetRails(), editorManager->GetEditorRailTrains(), editorManager->GetEditorPathWaves()); // 列車パートと道のウェーブの進行・HUD の「敵 n/m」・コンボ
 	if ( playing ) { StageRecords::GetInstance()->NoteCoins(kStageName, coinSystem_.CollectedCount()); } // ワールドマップの「コイン」
 	seeThrough_.Update(backdrop_, playerPos, GetCamera()->GetWorldPosition(), playing, Time::GetInstance()->GetUnscaledDeltaTime()); // 恐竜を隠す木を透かす
 	backdrop_.Update(GetCamera());
@@ -1018,6 +1018,7 @@ SceneEditContext GamePlayScene::MakeEditContext(){
 	context.stageName   = kStageName;
 	context.roadJoints  = &roadMesh_.JointPositions();
 	context.flip        = &flip_;
+	context.battle      = &battle_;
 	return context;
 }
 

@@ -19,6 +19,9 @@ public:
     // 途切れる（ダメージを受けた）
     void Break();
 
+    // ♡が飛び出す間隔を変える（調整値 TrainRewardTuning から。1 より小さい値は 1）
+    void SetHeartEvery(int every){ heartEvery_ = every > 1 ? every : 1; }
+
     int   Count() const{ return shown_; }   // 今見せている数（0＝出さない）
     float Alpha() const;                    // 札の濃さ（切れた後に縮んで消える）
     float Pop() const{ return pop_; }       // 倒した瞬間 1 → 0（札をぽんと大きく）
@@ -28,6 +31,8 @@ public:
     KazumimiEngine::Signal<const KazumimiEngine::Vector3&>& OnHeart(){ return onHeart_; }           // ♡のごほうび（出す所）
 
 private:
+    static constexpr int kDefaultHeartEvery = 4; // ♡が飛び出す間隔の初めの値（コンボがこの数だけ伸びるごとに 1 つ）
+    int   heartEvery_ = kDefaultHeartEvery;
     int   count_ = 0;     // 今のコンボ
     int   shown_ = 0;     // 札に出している数（切れた後も、消えるまで残す）
     float timer_ = 0.0f;  // 最後に倒してからの秒

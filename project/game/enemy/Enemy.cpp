@@ -25,6 +25,8 @@ using namespace KazumimiEngine;
 
 namespace {
     constexpr float kMeltTime = 0.7f;        // 倒されてから溶け切るまで(秒)
+    constexpr float kAppearSeconds = 0.45f;  // 道のウェーブの敵が、現れ切るまで(秒)
+    constexpr float kAppearSquash = 0.4f;    // 現れはじめの縦の大きさ（ここから伸び上がる）
     constexpr float kSwallowTime = 0.25f;    // 食べられる時に口へ吸い込まれる長さ(秒)（その間に溶ける）
     constexpr const char* kMeltNoise = "Resources/noise0.png"; // 溶けて穴があく模様
     constexpr float kDefaultBiteRange = 2.6f;   // 噛みつく距離の既定値(m)
@@ -178,6 +180,8 @@ void Enemy::ApplySpawn(const EnemySpawnData& spawn){
     popPrevTrainDist_ = -1.0f;
     popDefeated_ = false;
     flyer_.reset(); // 列車の敵（ウェーブ）は、この後 StartTrainFlight で付ける
+    pathWave_ = -1; // 道のウェーブの敵は、この後 StartPathWave で付ける
+    appearT_ = -1.0f;
     blasting_ = false;
     rotation_.x = 0.0f; // はじけ飛んだ時の回りを戻す
     eggDefeated_ = false;
@@ -276,6 +280,7 @@ bool Enemy::Reapply(const EnemySpawnData& spawn){
 
 bool Enemy::IsAlive() const{
     if ( flyer_ ) { return alive_ && !swallowing_ && flyer_->Shown(); } // 出て来ている間だけ
+    if ( appearT_ >= 0.0f ) { return false; } // 道のウェーブの敵：現れ切るまでは、当たらない・踏めない（目の前に出ても、ぶつからない）
     return alive_ && !swallowing_ && ( popTrain_ < 0 || popUp_ >= kPopHittableUp );
 }
 
@@ -304,6 +309,15 @@ void Enemy::DismissTrainFlight(){
 }
 
 // 列車の敵が、もう片付けてよいか（帰った・倒されて溶け終わった）
+void Enemy::StartPathWave(int zone){
+    pathWave_ = zone;
+    appearT_ = 0.0f;
+}
+
+bool Enemy::PathWaveFinished() const{
+    return pathWave_ >= 0 && !alive_ && meltT_ < -1.0f;
+}
+
 bool Enemy::TrainFlightFinished() const{
     if ( !flyer_ ) { return false; }
     return alive_ ? flyer_->Finished() : meltT_ < -1.0f;
@@ -650,7 +664,17 @@ void Enemy::Update(const std::vector<SplineRail>& rails, const Vector3& playerPo
 
     // 当たり判定と見た目を追従（モデルは足元原点なので footPos に置く）
     collider_.SetCenter(position_);
-    ApplyLook(1.0f, 0.0f);
+    // 道のウェーブの敵：模様のとおりに、じわっと現れながら伸び上がる
+    float grow = 1.0f;
+    float fade = 0.0f;
+    if ( appearT_ >= 0.0f ) {
+        appearT_ += dt;
+        const float k = ( std::min )( appearT_ / kAppearSeconds, 1.0f );
+        grow = kAppearSquash + ( 1.0f - kAppearSquash ) * k;
+        fade = 1.0f - k;
+        if ( k >= 1.0f ) { appearT_ = -1.0f; }
+    }
+    ApplyLook(grow, fade);
 }
 
 // 見た目の行列と溶け具合。squash＝縦の大きさ（溶ける時につぶれる）、melt＝溶け具合（穴があいていく）

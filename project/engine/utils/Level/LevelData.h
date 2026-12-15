@@ -140,6 +140,14 @@ struct RailCamera {
     bool operator==(const RailCamera&) const = default;
 };
 
+// ウェーブの敵 1 体を、手で決めて置く場所（列車から見た場所。パネル「列車の敵」の配置図で決める）
+struct TrainWaveSlot {
+    float ahead = 0.0f;   // 前後(m)：足場（車両の並び）の真ん中から。＋＝足場の終わりの側。足場の外へはみ出してよい
+    float side = 4.2f;    // 離れ(m)：線路から内側へ
+    float height = 1.4f;  // 高さ(m)：屋根から
+    bool operator==(const TrainWaveSlot&) const = default;
+};
+
 // 列車の敵のウェーブ（列車パート 企画書）：列車が線路の dist を通ったら、敵を count 体その場で生む。
 //   敵はステージには置かない。位置は列車の席の横を原点に決まるので、列車と一緒に動く（RailTrain::waves。並びは出る所の近い順）
 struct TrainWave {
@@ -168,7 +176,37 @@ struct TrainWave {
     float stay = 4.0f;      // いる時間(秒)。倒されなければ、この時間で帰る（体当たりは、この時間のあとに突っ込む）
     float scale = 1.5f;     // 大きさ（大きな敵は 3 など）
     int   hp = 0;           // 体力（卵を当てる回数）。0＝大きさで決める（大きさ 2.5 以上は 3 回・ほかは 1 回）
+    // 自分で置く：敵 1 体ずつの場所（番号＝出る順）。空＝自動（数に合わせて広く散らす）。足りない分の敵は自動
+    std::vector<TrainWaveSlot> slots;
     bool operator==(const TrainWave&) const = default;
+};
+
+// 道のウェーブの 1 組（前の組を全部倒すと、次の組が出る）
+struct PathWaveStep {
+    static constexpr int kMoveStay   = 0; // その場にいる
+    static constexpr int kMovePatrol = 1; // 出た所の前後を行ったり来たり
+    static constexpr int kMoveChase  = 2; // 恐竜を追いかける
+    static constexpr int kMoveCount  = 3;
+    static constexpr int kMaxCount = 8;   // 1 組で出せる数
+    int   type = 0;        // 敵の種類（EnemyType の番号。初め＝ドングリン）
+    int   count = 3;       // 数（1〜kMaxCount）
+    float ahead = 8.0f;    // 合図の場所から、道の先へ何 m の所に 1 体目を出すか（−＝手前）。近すぎると、走って来た恐竜が出たての敵にぶつかる
+    float spacing = 2.0f;  // 並べる間隔(m。−＝手前へ並べる)
+    int   move = kMoveChase;
+    float scale = 1.0f;    // 大きさ
+    float delay = 0.5f;    // 前の組を倒してから（1 組目は合図に来てから）出るまで(秒)
+    bool operator==(const PathWaveStep&) const = default;
+};
+
+// 道のウェーブ（歩く道に置く合図）：恐竜がレール rail の dist へ来たら、敵が 1 組目から順に出る。
+//   その組を全部倒すと次の組が出て、最後の組まで倒すとごほうびのコインが出る。敵はステージには置かない（LevelData::pathWaves）
+struct PathWaveData {
+    int   rail = 0;        // 合図を置くレール
+    float dist = 0.0f;     // 合図の場所（レールの上の距離 m）
+    float range = 1.5f;    // 合図の広さ（前後 m。この中に恐竜が入ったら始まる）
+    int   coins = 5;       // 全部倒した時のコイン（0＝なし）
+    std::vector<PathWaveStep> steps; // 組（出る順）
+    bool operator==(const PathWaveData&) const = default;
 };
 
 // レールごとの列車の設定（railLines と同じ並び）。enabled の足場（ガイド追従のレール）は列車になる：
@@ -304,6 +342,8 @@ struct LevelData{
     std::vector<int> railAppearTriggers;
     // たまご花（卵が何度でも実る補充ポイント）の配置。JSON の "eggFlowers"
     std::vector<EggFlowerData> eggFlowers;
+    // 道のウェーブ（歩く道に置く合図。恐竜が来たら敵が組ごとに出る）。JSON の "pathWaves"
+    std::vector<PathWaveData> pathWaves;
     // railAppearTriggers の「レバーで出す」（出し入れはパネル「レバー」の「出す道」がする。これは編集の目印）
     static constexpr int kAppearByLever = -3;
 

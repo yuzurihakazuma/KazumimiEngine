@@ -47,6 +47,13 @@ public:
     void DismissTrainEnemies(int train);
     // 列車 train の敵で、まだ片付いていない数（同時に出す数を抑えるのに使う）
     int TrainEnemyCount(int train) const; // 屋根に乗っている敵は数えない（飛んでいる敵だけ）
+    // --- 道のウェーブの敵（歩く道の合図が、恐竜が来た時にその場で生む。ステージには置かない。「置いた敵」の数にも入れない）---
+    // 1 体生む（spawn＝種類・レールと距離・動き。zone＝どの合図の敵か）。片付けた実体があれば使い回す
+    void SpawnPathEnemy(const EnemySpawnData& spawn, int zone, const std::vector<KazumimiEngine::SplineRail>& rails);
+    // 合図 zone の敵で、まだ倒していない数（食べている途中の敵は、食べ終えるまで数に入れる）
+    int  PathEnemyCount(int zone) const;
+    // 道のウェーブの敵を、全部すぐに片付ける（やりなおし・編集へ戻る）。zone を渡すと、その合図の敵だけ
+    void ClearPathEnemies(int zone = -1);
     // 種類 type の実体を 1 つ作っておく（走っている途中に、モデルを読みに行かないように）
     void PrewarmTrainEnemy(EnemyType type);
     // 卵（とその連鎖）で敵を倒した知らせ（敵・連鎖の何番目か。0＝卵が直に当たった）。コンボと「敵 N / M」が受け取る

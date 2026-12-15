@@ -17,6 +17,7 @@ void PlaySceneEditor::DrawPanels(const SceneEditContext& context){
 	}
 	backdropTool_.DrawPanel(context);
 	backdropTool_.FollowMapSave(context); // パネルを閉じていても、マップの保存で手直しも保存する
+	waveSections_.Draw(context);          // 配置エディタの下に続く見出し「列車の敵」「道のウェーブ」
 }
 
 // 敵配置用エディタのUIウィンドウ。

@@ -416,6 +416,11 @@ exit 0</Command>
     <ClCompile Include="game\enemy\AttackTelegraph.cpp" />
     <ClCompile Include="game\enemy\EnemyCargo.cpp" />
     <ClCompile Include="game\combat\HeartDrops.cpp" />
+    <ClCompile Include="game\combat\TrainRewardTuning.cpp" />
+    <ClCompile Include="game\editor\TrainWavePanel.cpp" />
+    <ClCompile Include="game\combat\PathWaves.cpp" />
+    <ClCompile Include="game\editor\PathWavePanel.cpp" />
+    <ClCompile Include="game\editor\WaveSections.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="engine\particle\GPUParticleEmitterData.h" />
@@ -676,6 +681,11 @@ exit 0</Command>
     <ClInclude Include="game\enemy\AttackTelegraph.h" />
     <ClInclude Include="game\enemy\EnemyCargo.h" />
     <ClInclude Include="game\combat\HeartDrops.h" />
+    <ClInclude Include="game\combat\TrainRewardTuning.h" />
+    <ClInclude Include="game\editor\TrainWavePanel.h" />
+    <ClInclude Include="game\combat\PathWaves.h" />
+    <ClInclude Include="game\editor\PathWavePanel.h" />
+    <ClInclude Include="game\editor\WaveSections.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="externals\imgui\LICENSE.txt" />

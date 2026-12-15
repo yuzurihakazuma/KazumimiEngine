@@ -51,7 +51,7 @@ void EnemyManager::Spawn(const std::vector<EnemySpawnData>& spawns, const std::v
 int EnemyManager::CountRemaining() const{
     return static_cast<int>( std::count_if(enemies_.begin(), enemies_.end(),
         [](const std::unique_ptr<Enemy>& enemy){
-            return !enemy->IsPopup() && ( enemy->IsAlive() || enemy->IsSwallowing() ) && !enemy->IsConsumed();
+            return !enemy->IsPopup() && enemy->PathWave() < 0 && ( enemy->IsAlive() || enemy->IsSwallowing() ) && !enemy->IsConsumed();
         }) );
 }
 
@@ -75,6 +75,41 @@ void EnemyManager::SpawnTrainEnemy(const EnemySpawnData& spawn, const EnemyTrain
     enemy->StartTrainFlight(plan);
     enemy->Update(rails, { 0.0f, 0.0f, 0.0f }, 0.0f);
     enemies_.push_back(std::move(enemy));
+}
+
+void EnemyManager::SpawnPathEnemy(const EnemySpawnData& spawn, int zone, const std::vector<SplineRail>& rails){
+    if ( spawn.railIndex < 0 || spawn.railIndex >= ( int ) rails.size() || rails[spawn.railIndex].Nodes().size() < 2 ) { return; }
+    std::unique_ptr<Enemy> enemy;
+    const auto pooled = std::find_if(trainPool_.begin(), trainPool_.end(),
+        [&](const std::unique_ptr<Enemy>& candidate){ return candidate->GetType() == spawn.type; });
+    if ( pooled != trainPool_.end() ) {
+        enemy = std::move(*pooled);
+        trainPool_.erase(pooled);
+        if ( !enemy->Reapply(spawn) ) { enemy.reset(); }
+    }
+    if ( !enemy ) {
+        enemy = std::make_unique<Enemy>();
+        enemy->Initialize(spawn);
+    }
+    enemy->StartPathWave(zone);
+    enemy->Update(rails, { 0.0f, 0.0f, 0.0f }, 0.0f);
+    enemies_.push_back(std::move(enemy));
+}
+
+int EnemyManager::PathEnemyCount(int zone) const{
+    return static_cast<int>( std::count_if(enemies_.begin(), enemies_.end(),
+        [zone](const std::unique_ptr<Enemy>& enemy){
+            return enemy->PathWave() == zone && enemy->PathWaveStanding();
+        }) );
+}
+
+void EnemyManager::ClearPathEnemies(int zone){
+    for ( auto& enemy : enemies_ ) {
+        if ( enemy->PathWave() < 0 || ( zone >= 0 && enemy->PathWave() != zone ) ) { continue; }
+        if ( trainPool_.size() < kMaxTrainPool ) { trainPool_.push_back(std::move(enemy)); }
+        else { enemy.reset(); }
+    }
+    enemies_.erase(std::remove(enemies_.begin(), enemies_.end(), nullptr), enemies_.end());
 }
 
 void EnemyManager::DismissTrainEnemies(int train){
@@ -142,7 +177,7 @@ void EnemyManager::SpawnLandedCargo(const std::vector<SplineRail>& rails){
 
 void EnemyManager::RetireTrainEnemies(){
     for ( auto& enemy : enemies_ ) {
-        if ( !enemy->TrainFlightFinished() ) { continue; }
+        if ( !enemy->TrainFlightFinished() && !enemy->PathWaveFinished() ) { continue; }
         if ( trainPool_.size() < kMaxTrainPool ) { trainPool_.push_back(std::move(enemy)); }
         else { enemy.reset(); }
     }

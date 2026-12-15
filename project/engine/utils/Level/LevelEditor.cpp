@@ -211,6 +211,7 @@ void LevelEditor::LoadAndCreateMap(const std::string& fileName){
 	lastBlockVersion_ = railEditor_->GetBlockVersion();
 	lastEggFlowerVersion_ = railEditor_->GetEggFlowerVersion();
 	lastCameraVersion_ = railEditor_->GetCameraVersion();
+	lastTrainWaveVersion_ = railEditor_->GetTrainWaveVersion();
 	dirty_ = false;
 
 	++mapLoadVersion_; // シーンが敵を読み直す合図
@@ -282,6 +283,10 @@ void LevelEditor::Update(){
 	}
 	if ( railEditor_ && railEditor_->GetCameraVersion() != lastCameraVersion_ ) {
 		lastCameraVersion_ = railEditor_->GetCameraVersion();
+		dirty_ = true;
+	}
+	if ( railEditor_ && railEditor_->GetTrainWaveVersion() != lastTrainWaveVersion_ ) {
+		lastTrainWaveVersion_ = railEditor_->GetTrainWaveVersion();
 		dirty_ = true;
 	}
 
@@ -528,6 +533,7 @@ void LevelEditor::DrawDebugUI([[maybe_unused]] bool showHierarchy, [[maybe_unuse
 
 	// 7. 配置エディタ（コイン・ブロック。専用ウィンドウ）
 	if ( showItems ) { railEditor_->DrawItemWindow(); }
+	else { railEditor_->ClearItemWindowExtra(); } // 窓を出さないフレーム：ゲーム側の頼みを持ち越さない
 
 #endif
 }

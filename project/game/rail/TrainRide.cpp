@@ -66,35 +66,58 @@ int TrainRide::WaveEnemyTotal(const RailTrain& train){
     return total;
 }
 
-EnemyTrainFlyer::Plan TrainRide::PlanOf(const TrainWave& wave, int waveIndex, int member, int train, float deckLength){
+// 自動で決める場所（前後は、足場の真ん中からの距離）
+TrainWaveSlot TrainRide::AutoSlot(const TrainWave& wave, int waveIndex, int member, float deckLength){
     const int count = CountOf(wave);
+    const int from = std::clamp(wave.from, 0, TrainWave::kFromCount - 1);
+    const int move = std::clamp(wave.move, 0, TrainWave::kMoveCount - 1);
+    TrainWaveSlot slot;
+    if ( move == TrainWave::kMoveRide ) { // 列車に乗る：屋根の上に並ぶ。前から＝足場の終わりの側から順に / 後ろから＝始まりの側から順に / ほか＝等しい間で
+        const float fromEdge = kRideEdge + kRideGap * ( float ) member;
+        float seat = deckLength * ( float ) ( member + 1 ) / ( float ) ( count + 1 );
+        if ( from == TrainWave::kFromFront )     { seat = deckLength - fromEdge; }
+        else if ( from == TrainWave::kFromBack ) { seat = fromEdge; }
+        slot.ahead = std::clamp(seat, 0.0f, deckLength) - deckLength * 0.5f;
+        slot.side = 0.0f;
+        slot.height = 0.0f;
+        return slot;
+    }
+    const float grow = ( std::max )( wave.scale - kBaseScale, 0.0f );
+    // 離れ：1 体ごとに近い段・中の段・遠い段。高さ：低い・高い・真ん中の順（となりのウェーブとは少しずらす）
+    slot.side = kBaseSide + kSideStep * ( float ) ( member % kSpreadSteps ) + grow * kSidePerScale;
+    slot.height = kLowHeight + kHeightStep * ( float ) ( ( member * 2 ) % kSpreadSteps ) + ( ( waveIndex % 2 == 0 ) ? 0.0f : kWaveStagger ) + grow * kHeightPerScale;
+    // 前後：並んで体当たり・運んで落とすは、足場の前後にはみ出すくらい広く、等しい間で並ぶ。ほかは足場の真ん中を通る（列の間でずらす）
+    const bool lineUp = move == TrainWave::kMoveRam || move == TrainWave::kMoveCarry;
+    const float along = ( ( float ) ( member + 1 ) / ( float ) ( count + 1 ) - 0.5f ) * kSeatSpread;
+    slot.ahead = lineUp ? deckLength * along : 0.0f;
+    return slot;
+}
+
+TrainWaveSlot TrainRide::SlotOf(const TrainWave& wave, int waveIndex, int member, float deckLength){
+    if ( member >= 0 && member < ( int ) wave.slots.size() ) { return wave.slots[member]; }
+    return AutoSlot(wave, waveIndex, member, deckLength);
+}
+
+EnemyTrainFlyer::Plan TrainRide::PlanOf(const TrainWave& wave, int waveIndex, int member, int train, float deckLength){
     EnemyTrainFlyer::Plan plan;
     plan.train = train;
     plan.from = std::clamp(wave.from, 0, TrainWave::kFromCount - 1);
     plan.move = std::clamp(wave.move, 0, TrainWave::kMoveCount - 1);
     plan.stay = ( std::max )( wave.stay, 0.0f );
     plan.hp = wave.hp > 0 ? wave.hp : ( wave.scale >= kBigScale ? kBigHp : 1 );
-    if ( plan.move == TrainWave::kMoveRide ) { // 列車に乗る：屋根の上に並ぶ。前から＝足場の終わりの側から順に / 後ろから＝始まりの側から順に / ほか＝等しい間で
+    const TrainWaveSlot slot = SlotOf(wave, waveIndex, member, deckLength);
+    plan.seat = deckLength * 0.5f + slot.ahead;
+    if ( plan.move == TrainWave::kMoveRide ) { // 列車に乗る：屋根の上（離れ・高さは使わない）
         plan.onDeck = true;
         plan.side = 0.0f;
         plan.height = 0.0f;
         plan.walk = ( wave.type == kWalkerType ) ? kRideWalk : 0.0f;
-        const float fromEdge = kRideEdge + kRideGap * ( float ) member;
-        if ( plan.from == TrainWave::kFromFront )     { plan.seat = deckLength - fromEdge; }
-        else if ( plan.from == TrainWave::kFromBack ) { plan.seat = fromEdge; }
-        else { plan.seat = deckLength * ( float ) ( member + 1 ) / ( float ) ( count + 1 ); }
         plan.seat = std::clamp(plan.seat, 0.0f, deckLength);
         return plan;
     }
-    const float grow = ( std::max )( wave.scale - kBaseScale, 0.0f );
-    // 離れ：1 体ごとに近い段・中の段・遠い段。高さ：低い・高い・真ん中の順（となりのウェーブとは少しずらす）
-    plan.side = kBaseSide + kSideStep * ( float ) ( member % kSpreadSteps ) + grow * kSidePerScale;
-    plan.height = kLowHeight + kHeightStep * ( float ) ( ( member * 2 ) % kSpreadSteps ) + ( ( waveIndex % 2 == 0 ) ? 0.0f : kWaveStagger ) + grow * kHeightPerScale;
-    // 席：並んで体当たり・運んで落とすは、足場の前後にはみ出すくらい広く、等しい間で並ぶ。ほかは足場の真ん中を通る（列の間でずらす）
-    const bool lineUp = plan.move == TrainWave::kMoveRam || plan.move == TrainWave::kMoveCarry;
+    plan.side = slot.side;
+    plan.height = slot.height;
     if ( plan.move == TrainWave::kMoveCarry ) { plan.stay += kCarryStagger * ( float ) member; }
-    const float along = ( ( float ) ( member + 1 ) / ( float ) ( count + 1 ) - 0.5f ) * kSeatSpread;
-    plan.seat = deckLength * ( 0.5f + ( lineUp ? along : 0.0f ) );
     return plan;
 }
 
@@ -103,7 +126,10 @@ void TrainRide::Reset(){
     hitItems_.clear();
     hitBoards_.clear();
     fired_.clear();
+    seenWaves_.clear();
+    requests_.clear();
     pending_.clear();
+    lapStartDist_ = 0.0f;
     waveHit_ = 0;
     waveSpawned_ = 0;
     total_ = 0;
@@ -155,6 +181,9 @@ void TrainRide::BeginLap(const Frame& frame){
     perfect_ = -1.0f;
     const RailTrain& train = ( *frame.trains )[rideRail_];
     fired_.assign(train.waves.size(), false);
+    seenWaves_ = train.waves;
+    requests_.clear();
+    lapStartDist_ = ( *frame.rails )[rideRail_].Train().trainDist;
     if ( frame.enemies ) { // 走っている途中にモデルを読みに行かないよう、出る種類を先に 1 つずつ作っておく
         for ( const TrainWave& wave : train.waves ) {
             frame.enemies->PrewarmTrainEnemy(Enemy::TypeOf(wave.type));
@@ -168,10 +197,54 @@ void TrainRide::BeginLap(const Frame& frame){
     }
 }
 
-void TrainRide::StartWave(int index, const TrainWave& wave){
-    fired_[index] = true;
+void TrainRide::StartWave(int index, const TrainWave& wave, bool bonus){
+    if ( index >= 0 && index < ( int ) fired_.size() ) { fired_[index] = true; }
     const float gap = ( std::max )( wave.interval, LineGap(wave.move) );
-    for ( int member = 0; member < CountOf(wave); ++member ) { pending_.push_back({ index, member, gap * ( float ) member }); }
+    for ( int member = 0; member < CountOf(wave); ++member ) { pending_.push_back({ wave, ( std::max )( index, 0 ), member, gap * ( float ) member, bonus }); }
+}
+
+// ウェーブの一覧が変わった（走っている途中に、パネルで足した・消した・直した・並べ直した）：もう始まった印を、新しい並びへ付け替える。
+//   中身が同じウェーブは、前の印を引き継ぐ。中身が変わった・新しく足したウェーブは、もう通り過ぎた所にあれば「始まった」扱い
+//   （この周には、自分からは出ない。出したい時は「今すぐ出す」）
+void TrainRide::SyncWaves(const std::vector<TrainWave>& waves, float trainDist){
+    if ( fired_.size() == waves.size() && waves == seenWaves_ ) { return; }
+    const float lo = ( std::min )( lapStartDist_, trainDist ), hi = ( std::max )( lapStartDist_, trainDist );
+    std::vector<bool> fired(waves.size(), false);
+    std::vector<bool> used(seenWaves_.size(), false);
+    for ( int i = 0; i < ( int ) waves.size(); ++i ) {
+        bool matched = false;
+        for ( int old = 0; old < ( int ) seenWaves_.size() && old < ( int ) fired_.size() && !matched; ++old ) {
+            if ( used[old] || !( seenWaves_[old] == waves[i] ) ) { continue; }
+            used[old] = true;
+            fired[i] = fired_[old];
+            matched = true;
+        }
+        if ( !matched ) { fired[i] = waves[i].dist >= lo && waves[i].dist <= hi; }
+    }
+    fired_ = fired;
+    seenWaves_ = waves;
+}
+
+void TrainRide::SpawnWaveNow(const TrainWave& wave, bool isNew){
+    if ( !Running() ) { return; }
+    requests_.push_back({ wave, isNew });
+}
+
+// 「今すぐ出す」：一覧の中の同じウェーブに「始まった」印を付けて、出番待ちの列へ入れる
+void TrainRide::HandleSpawnRequests(const Frame& frame){
+    const RailTrain& train = ( *frame.trains )[rideRail_];
+    for ( const SpawnRequest& request : requests_ ) {
+        int found = -1;
+        for ( int i = 0; i < ( int ) train.waves.size() && i < ( int ) fired_.size() && found < 0; ++i ) {
+            if ( train.waves[i] == request.wave && ( request.isNew || !fired_[i] ) ) { found = i; }
+        }
+        if ( frame.enemies ) {
+            frame.enemies->PrewarmTrainEnemy(Enemy::TypeOf(request.wave.type));
+            if ( request.wave.move == TrainWave::kMoveCarry ) { frame.enemies->PrewarmTrainEnemy(EnemyType::Zako); }
+        }
+        StartWave(found, request.wave, found < 0); // 一覧に無い・もう始まっていた＝おまけ（数えない）
+    }
+    requests_.clear();
 }
 
 // 駅に着いた：残った敵を帰らせて、出た敵を全部倒していたらパーフェクト
@@ -188,7 +261,7 @@ void TrainRide::EndLap(const Frame& frame){
 // 列車が「出る所」を通ったウェーブを始める（敵は、出番待ちの列へ入れる）
 void TrainRide::FireWaves(const Frame& frame, float trainDist){
     const RailTrain& train = ( *frame.trains )[rideRail_];
-    if ( fired_.size() != train.waves.size() ) { fired_.assign(train.waves.size(), false); } // 走っている途中にウェーブを足した・消した
+    SyncWaves(train.waves, trainDist); // 走っている途中にウェーブを足した・消した・直した
     if ( prevTrainDist_ >= 0.0f && std::abs(trainDist - prevTrainDist_) < kMaxTrainStep ) {
         const float lo = ( std::min )( prevTrainDist_, trainDist ), hi = ( std::max )( prevTrainDist_, trainDist );
         for ( int i = 0; i < ( int ) train.waves.size(); ++i ) {
@@ -203,22 +276,21 @@ void TrainRide::FireWaves(const Frame& frame, float trainDist){
 void TrainRide::SpawnPending(const Frame& frame){
     if ( !frame.enemies ) { return; }
     const auto& rails = *frame.rails;
-    const RailTrain& train = ( *frame.trains )[rideRail_];
     for ( Pending& pending : pending_ ) { pending.wait -= frame.gameDeltaTime; }
     int alive = frame.enemies->TrainEnemyCount(rideRail_);
     for ( auto it = pending_.begin(); it != pending_.end(); ) {
-        const bool rider = it->wave < ( int ) train.waves.size() && train.waves[it->wave].move == TrainWave::kMoveRide; // 屋根に乗る敵は、数に数えずに出す
+        const TrainWave& wave = it->wave;
+        const bool rider = wave.move == TrainWave::kMoveRide; // 屋根に乗る敵は、数に数えずに出す
         if ( it->wait > 0.0f || ( alive >= kMaxAlive && !rider ) ) { ++it; continue; }
-        if ( it->wave < ( int ) train.waves.size() ) {
-            const TrainWave& wave = train.waves[it->wave];
-            EnemySpawnData spawn;
-            spawn.type = Enemy::TypeOf(wave.type);
-            spawn.railIndex = rideRail_;
-            spawn.scale = wave.scale;
-            frame.enemies->SpawnTrainEnemy(spawn, PlanOf(wave, it->wave, it->member, rideRail_, rails[rideRail_].GetLength()), rails);
-            ++waveSpawned_;
-            if ( !rider ) { ++alive; }
-        }
+        EnemySpawnData spawn;
+        spawn.type = Enemy::TypeOf(wave.type);
+        spawn.railIndex = rideRail_;
+        spawn.scale = wave.scale;
+        EnemyTrainFlyer::Plan plan = PlanOf(wave, it->waveIndex, it->member, rideRail_, rails[rideRail_].GetLength());
+        plan.bonus = it->bonus;
+        frame.enemies->SpawnTrainEnemy(spawn, plan, rails);
+        if ( !it->bonus ) { ++waveSpawned_; }
+        if ( !rider ) { ++alive; }
         it = pending_.erase(it);
     }
 }
@@ -240,6 +312,7 @@ void TrainRide::Update(const Frame& frame){
     if ( ride != rideRail_ ) {
         if ( rideRail_ >= 0 && frame.enemies ) { frame.enemies->DismissTrainEnemies(rideRail_); } // 降りた：敵は帰る
         pending_.clear();
+        requests_.clear();
         rideRail_ = ride;
         wasWaiting_ = true;
         prevTrainDist_ = -1.0f;
@@ -253,6 +326,7 @@ void TrainRide::Update(const Frame& frame){
         wasWaiting_ = waiting;
         if ( !waiting ) {
             FireWaves(frame, train.trainDist);
+            HandleSpawnRequests(frame);
             SpawnPending(frame);
         } else {
             prevTrainDist_ = train.trainDist;

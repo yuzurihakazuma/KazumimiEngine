@@ -11,7 +11,6 @@ namespace {
     constexpr int   kShowFrom = 2;         // 札を出し始める数（1 体だけでは出さない）
     constexpr int   kCoinComboSmall = 3;   // コインのごほうびを出す数（1 つ目）
     constexpr int   kCoinComboLarge = 5;   // コインのごほうびを出す数（2 つ目）
-    constexpr int   kHeartEvery = 4;       // ♡が飛び出す間隔（コンボがこの数だけ伸びるごとに 1 つ）
 }
 
 void EnemyCombo::Reset(){
@@ -44,7 +43,7 @@ void EnemyCombo::Add(const Vector3& at, int bonus){
     const auto crossed = [&](int mark){ return before < mark && count_ >= mark; };
     if ( crossed(kCoinComboSmall) ) { onCoins_.Emit(kCoinComboSmall, at); }
     if ( crossed(kCoinComboLarge) ) { onCoins_.Emit(kCoinComboLarge, at); }
-    for ( int mark = ( before / kHeartEvery + 1 ) * kHeartEvery; mark <= count_; mark += kHeartEvery ) { onHeart_.Emit(at); }
+    for ( int mark = ( before / heartEvery_ + 1 ) * heartEvery_; mark <= count_; mark += heartEvery_ ) { onHeart_.Emit(at); }
 }
 
 void EnemyCombo::Break(){
